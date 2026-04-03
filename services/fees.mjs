@@ -37,12 +37,9 @@ export const routes = [
       const feeReference = body?.reference;
       if (!feeReference) return text(400, 'reference is required');
 
-      const known = state.fees[feeReference];
-      if (known) {
-        store().write((s) => {
-          s.fees[feeReference].attempts += 1;
-        });
-        console.log(`[fees] fee ${feeReference} already queued (attempt ${known.attempts + 1}) — not charging twice`);
+      if (state.fees[feeReference]) {
+        const attempts = store().write((s) => (s.fees[feeReference].attempts += 1));
+        console.log(`[fees] fee ${feeReference} already queued (attempt ${attempts}) — not charging twice`);
         return empty(202);
       }
 

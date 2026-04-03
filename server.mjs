@@ -52,8 +52,15 @@ const adminRoutes = [
     pattern: /^\/__admin\/state$/,
     handler: () => json(200, Object.fromEntries(services.map((s) => [s.name, storeFor(s.name).read()]))),
   },
-  { method: 'GET', pattern: /^\/__admin\/state\/([a-z]+)$/, handler: ({ params }) => json(200, storeFor(params[0]).read()) },
-  { method: 'PUT', pattern: /^\/__admin\/state\/([a-z]+)$/, handler: ({ params, body }) => json(200, storeFor(params[0]).replace(body)) },
+  { method: 'GET', pattern: /^\/__admin\/state\/([a-z]+)$/, handler: ({ params }) => withSystem(params[0], (store) => json(200, store.read())) },
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/state\/([a-z]+)$/,
+    handler: ({ params, body }) =>
+      withSystem(params[0], (store) =>
+        body && typeof body === 'object' ? json(200, store.replace(body)) : text(400, 'PUT /__admin/state expects a JSON object'),
+      ),
+  },
 
   {
     method: 'POST',
@@ -64,7 +71,7 @@ const adminRoutes = [
       return json(200, { reset: services.map((s) => s.name) });
     },
   },
-  { method: 'POST', pattern: /^\/__admin\/reset\/([a-z]+)$/, handler: ({ params }) => json(200, storeFor(params[0]).reset()) },
+  { method: 'POST', pattern: /^\/__admin\/reset\/([a-z]+)$/, handler: ({ params }) => withSystem(params[0], (store) => json(200, store.reset())) },
 
   {
     method: 'GET',
@@ -105,6 +112,15 @@ const adminRoutes = [
 
   ...services.flatMap((service) => service.admin ?? []),
 ];
+
+/** Store lookup for the `{system}` admin paths. A name we don't recognise is a 404, not a new empty
+ *  store: `storeFor` would happily create `data/typo.json` and then serve it forever. */
+function withSystem(name, handler) {
+  if (!services.some((service) => service.name === name)) {
+    return text(404, `Unknown system '${name}'. Known: ${services.map((s) => s.name).join(', ')}`);
+  }
+  return handler(storeFor(name));
+}
 
 function index() {
   const lines = [

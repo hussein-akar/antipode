@@ -1,0 +1,175 @@
+# Mock external systems
+
+A small Node server that plays every external system MyService calls — **Directory**, **Accounts**,
+**Balances**, **Holds**, **Fees** — on one port, and *remembers what happened*. It replaces
+the canned WireMock mappings that used to sit here.
+
+## Why not WireMock
+
+The systems this app integrates with are stateful, and almost every hard decision in the codebase is
+about what happens when we call one of them **twice**:
+
+- **a tracked decision8** — bounded retries on ambiguous outcomes, made safe by an `Idempotency-Key`.
+- **a tracked decision0** — a freeze attempt staged before Holds is called, resumed by a reconciler that
+  cannot know whether the first call landed.
+- **30-payouts.md §4** — the payout reconciler resending a transfer under the payout's own key.
+
+Canned mappings answer the second call exactly like the first, so *"the retry was recognised"* and
+*"we just did it again"* are indistinguishable — the one question those designs exist to answer.
+A fixed balance has the same problem in the other direction: freezing 300 € of a 1250 € account left
+the next read saying 1250 € forever, so no local run could ever show a second freeze finding less
+money than the first.
+
+Here, a hold reduces the balance, a replayed key returns the original reference, and everything is a
+JSON file you can read, edit while the server runs, and reset.
+
+## Running
+
+`docker compose up` starts it on **http://localhost:8090** (the `mockserver` service), the same port
+the WireMock instance used — so `application-local.yaml` is unchanged. Run the app with the `local`
+profile to point every real adapter at it:
+
+```bash
+./gradlew bootRun --args='--spring.profiles.active=local'
+```
+
+Standalone, without Docker (Node 18+, no `npm install` — there are no dependencies):
+
+```bash
+cd mocks && node server.mjs                       # or: MOCK_PORT=8091 node server.mjs
+```
+
+| Variable | Default | |
+|---|---|---|
+| `MOCK_PORT` | `8090` | |
+| `MOCK_DATA_DIR` | `./data` | where live state is written |
+| `MOCK_RABBIT_URL` | `http://rabbitmq:15672` | use `http://localhost:15672` outside Docker |
+| `MOCK_RABBIT_USER` / `MOCK_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
+
+## Layout
+
+```
+server.mjs          routing, fault injection, request log, admin API
+services/           one module per external system: its endpoints and its rules
+seed/               committed starting state, one file per system
+data/               live state — gitignored, created from seed/, safe to delete
+```
+
+`data/*.json` is re-read whenever it changes on disk, so **editing a file takes effect on the next
+request** — no restart, no admin call. Broken JSON is logged and the last good state keeps serving.
+
+## What each system does
+
+### Directory — `POST /api/customers/search`
+
+Real matching against the roster in `directory.json`, using the adapter's own rule: last name + DOB, or
+last name + city + zip when the document has no DOB (a tracked decision); a first name narrows further. None / one /
+several ⇒ `NoMatch` / `Match` / `MultipleMatches`.
+
+The seeded roster is the same four people as `StubCustomerDirectory.SEED`, so the in-process stub and
+this server answer identically.
+
+- **Anna + Bernd Schmidt** share a last name and DOB — search without a first name for
+  `MULTIPLE_MATCHES`.
+- **`lastName: "Nomatch"`** always misses (`neverMatchLastNames`).
+- **`mode: "auto-register"`** (default) adds an unknown person to the roster with a stable derived id
+  and returns them, so any name you invent in Swagger flows through to a claim — and resolves to
+  the *same* customer next time. Set `"mode": "strict"` for the honest version where unknown ⇒ manual
+  review.
+
+### Accounts — `GET /api/customers/{customerId}/accounts`
+
+A customer we have not seen gets accounts invented from `accountTemplates`, written down, and
+registered with Balances at their opening balances. Ids are derived from the customer id, so they are
+identical on every later call.
+
+Seeded: `1111…1111` (Hussein Akar) has fixed account ids including one `CLOSED` account;
+`0000…0000` has **no accounts** — eligibility hard-rejects. Flip any account to `CLOSED`/`BLOCKED` in
+`accounts.json` and `AccountsBalancesAccountFunds` drops it from the draining order.
+
+### Balances — `POST /api/accounts/balances`, `POST /api/payments`
+
+Accounts are `{ balance, held }` and report `balance - held`. Holds adds to `held` and gives it
+back on release.
+
+Payments honour `Idempotency-Key`: a resent key returns the original `paymentReference` and bumps
+`attempts` instead of transferring again. `MovementClient`'s KDoc flags that as an *assumed,
+unverified* contract — locally it is at least exercised now.
+
+Amounts come back as JSON numbers with two decimals (`1250.00`, not `1250`): the app parses them into
+`BigDecimal`, and `Money` equality is scale-sensitive.
+
+### Holds — `POST /api/holds`, `POST /api/holds/{ref}/release`
+
+- **Replayed `Idempotency-Key` ⇒ the original `holdReference`, no second hold.** This is what
+  `AcquireReservationUseCase`'s resumed attempt is betting on.
+- **Insufficient funds ⇒ 422** with a plain-text reason (in the adapter's
+  `BUSINESS_REJECTION_STATUSES`), so the use case takes the `ReservationRejected` branch and abandons the
+  staged attempt. Drop a balance in `balances.json` to trigger it. `rejectWhenInsufficientFunds: false`
+  turns the check off.
+- Releases are **not** deduplicated — matching the adapter, which mints a fresh key per release.
+  Partial releases supported; `remaining` is what is still held.
+
+### Fees — `POST /api/fees` (+ RabbitMQ callbacks)
+
+The one system whose answer does not come back in the response: 202 means *queued*, and the outcome
+arrives later on RabbitMQ for `BillingNotificationListener`. So the mock does both halves — after
+`autoChargeAfterMs` (default 10s) it publishes the `CHARGED` notification and the fee's
+`PENDING → REQUESTED → CHARGED` lifecycle completes locally. Set `autoChargeAfterMs` to `null` to
+drive it by hand.
+
+Publishing goes through RabbitMQ's HTTP management API, so there is no AMQP client to depend on. The
+queue is declared by the app, so a notification published while the app is down is dropped by the
+broker — the log says so (`routed: false`) rather than pretending.
+
+## Admin API
+
+`GET /__admin` lists everything. All state paths take a system name: `directory`, `accounts`, `balances`,
+`holds`, `fees`.
+
+| | |
+|---|---|
+| `GET /__admin/state` · `GET|PUT /__admin/state/{system}` | read / replace state |
+| `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to `seed/` |
+| `GET /__admin/requests?service=&limit=` | what the app actually sent (in memory, last 500) |
+| `DELETE /__admin/requests` | clear the log |
+| `GET|POST|DELETE /__admin/faults` | fault injection, below |
+| `PUT /__admin/balances/accounts/{accountId}` | `{"balance":"100.00"}` — set a balance directly |
+| `POST /__admin/fees/fees/{feeId}/charge` | publish `CHARGED` now |
+| `POST /__admin/fees/fees/{feeId}/refund` | publish `REFUNDED` (`{"amount":"10.00"}`) |
+| `POST /__admin/fees/noise` | a notification of a *different* fee type — the listener must ignore it |
+
+### Fault injection
+
+```bash
+# The next two hold attempts fail with a 503 — the retryable/ambiguous case
+curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
+  -d '{"service":"holds","method":"POST","path":"^/api/holds$","status":503,"times":2}'
+```
+
+`service`, `method` and `path` (a regex over the path) all narrow, and all are optional; `times`
+limits how often the rule fires (omit for unlimited); `status` + `body` + `contentType` shape the
+response; `delayMs` adds latency.
+
+**A rule with only `delayMs` is latency, not failure** — the handler still runs afterwards. That is
+how to drive a response timeout against a call that *does* eventually land, which is the ambiguous
+case the idempotency keys exist for:
+
+```bash
+curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
+  -d '{"service":"balances","path":"/api/payments","delayMs":8000,"times":1}'
+```
+
+The app times out at 5s and retries under the same key; the mock is still holding exactly one
+payment. Check with `GET /__admin/state/balances` — `attempts` counts the resends.
+
+## Not covered
+
+- **Labels** — its adapters don't make a real HTTP call yet (`RestrictionClient` is a hardcoded
+  stub, not gated by a base URL), so there is nothing to stand in for.
+- **Scanner** — file sanitization is S3 + RabbitMQ, and `StubScanner` (the `local` profile)
+  already auto-promotes dirty → clean.
+- **Inbound Kafka feeds** (Queue intake, Balances account-operations) — a producer would need a Kafka
+  client; publish with the broker's own tooling for now.
+- **Automated tests** still use in-process WireMock per test (`build.gradle.kts`); this server is for
+  local runs.
