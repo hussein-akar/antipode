@@ -1,0 +1,10 @@
+{
+  "name": "myservice-mocks",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stateful stand-in for every external system MyService calls (Directory, Accounts, Balances, Holds, Fees). No dependencies on purpose — see README.md.",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

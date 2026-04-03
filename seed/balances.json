@@ -1,0 +1,12 @@
+{
+  "currency": "EUR",
+  "defaultBalance": "1000.00",
+  "provisionUnknownAccounts": true,
+  "accounts": {
+    "22222222-2222-2222-2222-222222222221": { "balance": "1250.00", "held": "0.00", "currency": "EUR" },
+    "22222222-2222-2222-2222-222222222222": { "balance": "8400.00", "held": "0.00", "currency": "EUR" },
+    "22222222-2222-2222-2222-222222222223": { "balance": "0.00", "held": "0.00", "currency": "EUR" }
+  },
+  "payments": {},
+  "paymentsByIdempotencyKey": {}
+}

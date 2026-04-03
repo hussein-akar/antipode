@@ -1,0 +1,259 @@
+/**
+ * MyService's stand-in for every external system it calls, on one port.
+ *
+ * Replaces the WireMock instance that used to play these systems from canned mappings. The reason is
+ * in the difference between a canned answer and a state machine: the systems MyService integrates
+ * with *remember* things, and almost every hard decision in this codebase — a tracked decision8's bounded retries,
+ * a tracked decision0's staged freeze attempts, the payout reconciler — is about what happens when we call one of
+ * them **twice**. A stub that answers the second call exactly like the first cannot show you the
+ * difference between "the retry was recognised" and "we just did it again", which is the only
+ * question those designs exist to answer. So this keeps state, in a JSON file per system that you
+ * can read, edit while it runs, and reset.
+ *
+ * Layout:
+ *   services/   one module per external system: its routes and its rules
+ *   seed/       committed starting state, one file per system
+ *   data/       live state, gitignored — created from seed/, safe to edit or delete
+ *
+ * No dependencies, deliberately: it runs on a stock `node:22-alpine` with the source mounted, so
+ * there is no install step, no lockfile, and nothing to keep up to date. See README.md for the
+ * admin API and the flows worth driving through it.
+ */
+
+import { createServer } from 'node:http';
+import { existsSync, mkdirSync } from 'node:fs';
+
+import * as directory from './services/directory.mjs';
+import * as balances from './services/balances.mjs';
+import * as accounts from './services/accounts.mjs';
+import * as fees from './services/fees.mjs';
+import * as holds from './services/holds.mjs';
+
+import { empty, json, readBody, text, writeResult } from './lib/http.mjs';
+import { dataDir, knownStores, storeFor } from './lib/store.mjs';
+
+const services = [directory, balances, accounts, fees, holds];
+const port = Number(process.env.MOCK_PORT || 8090);
+const requestLogLimit = Number(process.env.MOCK_REQUEST_LOG_LIMIT || 500);
+const requestLog = [];
+
+const faults = () => storeFor('faults');
+
+// ---------------------------------------------------------------------------------------------
+// Admin API
+// ---------------------------------------------------------------------------------------------
+
+const adminRoutes = [
+  { method: 'GET', pattern: /^\/__admin\/?$/, handler: () => text(200, index()) },
+  { method: 'GET', pattern: /^\/__admin\/health$/, handler: () => json(200, { status: 'UP', services: services.map((s) => s.name) }) },
+
+  {
+    method: 'GET',
+    pattern: /^\/__admin\/state$/,
+    handler: () => json(200, Object.fromEntries(services.map((s) => [s.name, storeFor(s.name).read()]))),
+  },
+  { method: 'GET', pattern: /^\/__admin\/state\/([a-z]+)$/, handler: ({ params }) => json(200, storeFor(params[0]).read()) },
+  { method: 'PUT', pattern: /^\/__admin\/state\/([a-z]+)$/, handler: ({ params, body }) => json(200, storeFor(params[0]).replace(body)) },
+
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/reset$/,
+    handler: () => {
+      services.forEach((s) => storeFor(s.name).reset());
+      faults().reset();
+      return json(200, { reset: services.map((s) => s.name) });
+    },
+  },
+  { method: 'POST', pattern: /^\/__admin\/reset\/([a-z]+)$/, handler: ({ params }) => json(200, storeFor(params[0]).reset()) },
+
+  {
+    method: 'GET',
+    pattern: /^\/__admin\/requests$/,
+    handler: ({ query }) => {
+      const filtered = query.service ? requestLog.filter((entry) => entry.service === query.service) : requestLog;
+      return json(200, filtered.slice(-Number(query.limit || 50)));
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/__admin\/requests$/,
+    handler: () => {
+      requestLog.length = 0;
+      return empty(204);
+    },
+  },
+
+  { method: 'GET', pattern: /^\/__admin\/faults$/, handler: () => json(200, faults().read()) },
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/faults$/,
+    handler: ({ body }) =>
+      json(201, faults().write((state) => {
+        const rule = { id: `fault-${state.nextId++}`, ...body };
+        state.rules.push(rule);
+        return rule;
+      })),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/__admin\/faults$/,
+    handler: () => {
+      faults().reset();
+      return empty(204);
+    },
+  },
+
+  ...services.flatMap((service) => service.admin ?? []),
+];
+
+function index() {
+  const lines = [
+    'MyService external-system mocks',
+    '',
+    'Systems:',
+    ...services.flatMap((service) =>
+      service.routes.map((route) => `  ${route.method.padEnd(6)} ${String(route.pattern).slice(1, -1).replace(/\\/g, '')}   (${service.name})`),
+    ),
+    '',
+    'Admin:',
+    ...adminRoutes.map((route) => `  ${route.method.padEnd(6)} ${String(route.pattern).slice(1, -1).replace(/\\/g, '')}`),
+    '',
+    `State files: ${dataDir}`,
+  ];
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fault injection — see README.md
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The first rule matching this call, with its `times` budget spent.
+ *
+ * A rule with only `delayMs` is latency, not failure: the handler still runs afterwards, which is
+ * how you drive a response-timeout (and the bounded retry behind it) against a call that does
+ * eventually succeed — the ambiguous-timeout case the idempotency keys exist for.
+ */
+function faultFor(service, method, pathname) {
+  const state = faults().read();
+  const rule = state.rules.find(
+    (candidate) =>
+      (!candidate.service || candidate.service === service) &&
+      (!candidate.method || candidate.method.toUpperCase() === method) &&
+      (!candidate.path || new RegExp(candidate.path).test(pathname)) &&
+      (candidate.times === undefined || candidate.times > 0),
+  );
+  if (!rule) return null;
+  if (rule.times !== undefined) {
+    faults().write((s) => {
+      const live = s.rules.find((candidate) => candidate.id === rule.id);
+      if (live) live.times -= 1;
+      s.rules = s.rules.filter((candidate) => candidate.times === undefined || candidate.times > 0);
+    });
+  }
+  return rule;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---------------------------------------------------------------------------------------------
+// Dispatch
+// ---------------------------------------------------------------------------------------------
+
+function resolve(routes, method, pathname) {
+  for (const route of routes) {
+    if (route.method !== method) continue;
+    const match = route.pattern.exec(pathname);
+    if (match) return { route, params: match.slice(1) };
+  }
+  return null;
+}
+
+async function handle(req, res) {
+  const url = new URL(req.url, `http://localhost:${port}`);
+  const pathname = url.pathname;
+  const method = req.method.toUpperCase();
+  const started = Date.now();
+
+  if (method === 'OPTIONS') return writeResult(res, empty(204));
+
+  const body = await readBody(req);
+  const idempotencyKey = req.headers['idempotency-key'] ?? null;
+  const query = Object.fromEntries(url.searchParams);
+  const ctx = { req, body, headers: req.headers, idempotencyKey, query, params: [] };
+
+  if (pathname.startsWith('/__admin')) {
+    const matched = resolve(adminRoutes, method, pathname);
+    if (!matched) return writeResult(res, text(404, `No admin route for ${method} ${pathname}\n\n${index()}`));
+    const result = await matched.route.handler({ ...ctx, params: matched.params });
+    return writeResult(res, result);
+  }
+
+  for (const service of services) {
+    const matched = resolve(service.routes, method, pathname);
+    if (!matched) continue;
+
+    const fault = faultFor(service.name, method, pathname);
+    if (fault?.delayMs) await sleep(fault.delayMs);
+
+    const result = fault?.status
+      ? { status: fault.status, body: fault.body ?? `Injected fault ${fault.id}`, contentType: fault.contentType ?? 'text/plain' }
+      : await matched.route.handler({ ...ctx, params: matched.params });
+
+    const responseBody = writeResult(res, result);
+    record({ service: service.name, method, pathname, idempotencyKey, body, result, responseBody, fault, started });
+    return undefined;
+  }
+
+  console.warn(`[mocks] unmatched ${method} ${pathname} — no service claims this path`);
+  return writeResult(res, text(404, `No mock route for ${method} ${pathname}\nSee GET /__admin for what is mocked.`));
+}
+
+function record({ service, method, pathname, idempotencyKey, body, result, responseBody, fault, started }) {
+  const took = Date.now() - started;
+  requestLog.push({
+    at: new Date(started).toISOString(),
+    service,
+    method,
+    path: pathname,
+    status: result.status,
+    idempotencyKey,
+    request: body,
+    response: responseBody ? tryParse(responseBody) : null,
+    fault: fault?.id ?? null,
+    tookMs: took,
+  });
+  if (requestLog.length > requestLogLimit) requestLog.splice(0, requestLog.length - requestLogLimit);
+  const key = idempotencyKey ? ` key=${idempotencyKey}` : '';
+  const injected = fault ? ` (fault ${fault.id})` : '';
+  console.log(`[${service}] ${method} ${pathname} -> ${result.status}${key}${injected} ${took}ms`);
+}
+
+const tryParse = (value) => {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+};
+
+// ---------------------------------------------------------------------------------------------
+
+mkdirSync(dataDir, { recursive: true });
+services.forEach((service) => storeFor(service.name).read()); // materialise data/ from seed/ on boot
+faults().read();
+fees.armPendingNotifications();
+
+createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    console.error(`[mocks] ${req.method} ${req.url} blew up: ${e.stack}`);
+    // A 500 is the honest answer, and it is also the one the adapters treat as retryable — a bug in
+    // this mock should look like an outage, not like a business rejection.
+    if (!res.headersSent) writeResult(res, text(500, `Mock server error: ${e.message}`));
+  });
+}).listen(port, () => {
+  console.log(`MyService external-system mocks listening on http://localhost:${port}`);
+  console.log(`  systems: ${services.map((s) => s.name).join(', ')}`);
+  console.log(`  state:   ${dataDir}${existsSync(dataDir) ? '' : ' (creating)'}  · stores: ${knownStores().join(', ')}`);
+  console.log('  admin:   GET /__admin');
+});
