@@ -15,6 +15,12 @@
  *
  * Each invented account is registered with Balances at its template's opening balance, so the two
  * systems agree about which accounts exist.
+ *
+ * Every customer also carries a **`legalEntity`** — same value domain as `Market` (`GERMANY`,
+ * `FRANCE`, `ITALY`, `SPAIN`), but a distinct fact: it is the customer's own booking entity at the
+ * bank, read off Accounts, and decides which T&Cs apply to them — independent of the market a
+ * given claim claim is filed under. Derived the same way as invented account ids (stable
+ * across calls), from `legalEntities` so it stays edit-in-place like everything else here.
  */
 
 import { derivedUuid, json } from '../lib/http.mjs';
@@ -25,10 +31,22 @@ export const name = 'accounts';
 
 const store = () => storeFor('accounts');
 
-function accountsFor(customerId) {
-  const known = store().read().customers[customerId];
-  if (known) return known.accounts;
-  if (!store().read().provisionUnknownCustomers) return [];
+function legalEntityFor(customerId, legalEntities) {
+  const digest = derivedUuid(customerId, 'accounts-legal-entity').replace(/-/g, '');
+  const index = parseInt(digest.slice(0, 8), 16) % legalEntities.length;
+  return legalEntities[index];
+}
+
+function customerFor(customerId) {
+  const state = store().read();
+  const known = state.customers[customerId];
+  if (known) {
+    return {
+      legalEntity: known.legalEntity ?? legalEntityFor(customerId, state.legalEntities),
+      accounts: known.accounts,
+    };
+  }
+  if (!state.provisionUnknownCustomers) return { legalEntity: null, accounts: [] };
 
   return store().write((state) => {
     const accounts = state.accountTemplates.map((template, index) => ({
@@ -37,12 +55,15 @@ function accountsFor(customerId) {
       status: template.status,
       ...(template.status === 'CLOSED' ? { closedAt: template.closedAt ?? new Date().toISOString() } : {}),
     }));
-    state.customers[customerId] = { provisioned: true, accounts };
+    const legalEntity = legalEntityFor(customerId, state.legalEntities);
+    state.customers[customerId] = { legalEntity, provisioned: true, accounts };
     state.accountTemplates.forEach((template, index) => {
       ensureAccount(accounts[index].accountId, template.openingBalance);
     });
-    console.log(`[accounts] provisioned ${accounts.length} accounts for new customer ${customerId}`);
-    return accounts;
+    console.log(
+      `[accounts] provisioned ${accounts.length} accounts for new customer ${customerId} (legalEntity=${legalEntity})`,
+    );
+    return { legalEntity, accounts };
   });
 }
 
@@ -50,6 +71,6 @@ export const routes = [
   {
     method: 'GET',
     pattern: /^\/api\/customers\/([0-9a-fA-F-]{36})\/accounts$/,
-    handler: ({ params }) => json(200, { accounts: accountsFor(params[0]) }),
+    handler: ({ params }) => json(200, customerFor(params[0])),
   },
 ];

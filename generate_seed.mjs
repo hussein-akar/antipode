@@ -11,6 +11,9 @@ const firstNames = ["Erika", "Bernd", "Lukas", "Julia", "Felix", "Laura", "Max",
 const lastNames = ["Mustermann", "Schmidt", "Muller", "Weber", "Meyer", "Wagner", "Becker", "Hoffmann"];
 const cities = ["Berlin", "Hamburg", "Munich", "Cologne", "Frankfurt", "Stuttgart"];
 const zips = ["14193", "20095", "80331", "50667", "60311", "70173"];
+// Same value domain as com.project.myservice.shared.Market — the customer's own booking entity
+// at the bank (decides which T&Cs apply to them), not the market a given claim is filed under.
+const legalEntities = ["GERMANY", "FRANCE", "ITALY", "SPAIN"];
 
 const numCustomers = 10;
 const customerIds = Array.from({ length: numCustomers }, () => randomUUID());
@@ -30,6 +33,7 @@ const directory = {
 
 const accounts = {
   provisionUnknownCustomers: true,
+  legalEntities,
   accountTemplates: [
     { category: "MAIN", status: "ACTIVE", openingBalance: "1250.00" },
     { category: "SUB_WITH_IBAN", status: "ACTIVE", openingBalance: "300.00" },
@@ -39,6 +43,7 @@ const accounts = {
   customers: {
     "00000000-0000-0000-0000-000000000000": {
       comment: "The no-accounts customer: eligibility hard-rejects (no open account).",
+      legalEntity: "GERMANY",
       accounts: []
     }
   }
@@ -72,7 +77,8 @@ for (const cid of customerIds) {
     accounts.push({ accountId: aid, category: cat, status: "ACTIVE" });
     balances.accounts[aid] = { balance: bal, held: "0.00", currency: "EUR" };
   }
-  accounts.customers[cid] = { accounts };
+  const legalEntity = legalEntities[Math.floor(Math.random() * legalEntities.length)];
+  accounts.customers[cid] = { legalEntity, accounts };
 }
 
 writeFileSync(join(seedDir, 'directory.json'), JSON.stringify(directory, null, 2) + '\n');
