@@ -10,7 +10,7 @@ const seedDir = join(root, 'seed');
 const firstNames = ["Hussein", "Erika", "Anna", "Bernd", "Lukas", "Julia", "Felix", "Laura", "Max", "Sarah"];
 const lastNames = ["Akar", "Mustermann", "Schmidt", "Muller", "Weber", "Meyer", "Wagner", "Becker", "Hoffmann"];
 const cities = ["Berlin", "Hamburg", "Munich", "Cologne", "Frankfurt", "Stuttgart"];
-const zips = ["10115", "20095", "80331", "50667", "60311", "70173"];
+const zips = ["14193", "20095", "80331", "50667", "60311", "70173"];
 
 const numCustomers = 10;
 const customerIds = Array.from({ length: numCustomers }, () => randomUUID());
