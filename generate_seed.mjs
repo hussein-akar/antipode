@@ -19,7 +19,10 @@ const numCustomers = 10;
 const customerIds = Array.from({ length: numCustomers }, () => randomUUID());
 
 const directory = {
-  mode: "auto-register",
+  // Round 21: strict by default — an unrecognized name is a real NoMatch, same as the real bank's
+  // customer search. Use the agent-facing search (see mocks/README.md) to resolve it, or flip this
+  // back to "auto-register" for the old any-name-works convenience.
+  mode: "strict",
   neverMatchLastNames: ["Nomatch"],
   customers: customerIds.map((id) => ({
     customerId: id,

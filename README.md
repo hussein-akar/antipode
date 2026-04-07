@@ -70,12 +70,18 @@ The seeded roster is the same four people as `StubCustomerDirectory.SEED`, so th
 this server answer identically.
 
 - **Anna + Bernd Schmidt** share a last name and DOB — search without a first name for
-  `MULTIPLE_MATCHES`.
+  `MULTIPLE_MATCHES`. `POST /api/customers/search` itself doesn't collapse this the way the app's
+  `findCustomer` does — it always returns every match, details included; the app's `search` port
+  (Round 21) is what an agent's manual customer search calls to browse them.
 - **`lastName: "Nomatch"`** always misses (`neverMatchLastNames`).
-- **`mode: "auto-register"`** (default) adds an unknown person to the roster with a stable derived id
-  and returns them, so any name you invent in Swagger flows through to a claim — and resolves to
-  the *same* customer next time. Set `"mode": "strict"` for the honest version where unknown ⇒ manual
-  review.
+- **`mode: "strict"`** (default, Round 21) makes an unrecognized name a genuine `NoMatch` — the
+  document dead-ends into manual review, same as the real bank's search would. Resolve it by hand:
+  an agent calls the app's customer search (looser than this endpoint's own match rule — a bare last
+  name is enough) and passes the id it found straight into `POST /documents/{id}/submit`. Set
+  `"mode": "auto-register"` for the old convenience — unknown names get added to the roster with a
+  stable derived id and returned as a match, so any name typed into Swagger flows through to a
+  claim on its own (and resolves to the *same* customer next time) — but then
+  `NoMatch`/`MultipleMatches` can no longer be driven by just inventing a name.
 
 ### Accounts — `GET /api/customers/{customerId}/accounts`
 

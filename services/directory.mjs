@@ -14,13 +14,15 @@
  * changed but the transport. Anna and Bernd Schmidt still share a last name and DOB — search without
  * a first name to land on `MULTIPLE_MATCHES`.
  *
- * **`mode: "auto-register"`** (the default) keeps an unknown person from being a dead end: they are
- * added to the roster with a derived, stable id and returned as a match, so any name you invent
- * while clicking through Swagger flows all the way to a claim — and the *same* name resolves to
- * the *same* customer next time, which is what makes a second document about that person behave like
- * a second document about that person. Set `"mode": "strict"` for the honest version where an unknown
- * name is a `NoMatch` and goes to manual review. `neverMatchLastNames` forces a `NoMatch` regardless
- * of mode, so there is always a way to drive that branch on purpose.
+ * **`mode: "strict"`** (the default, Round 21): an unknown name is a genuine `NoMatch`, same as the
+ * real bank's customer search would give you — it never invents a person. That dead end is no longer
+ * a trap: the agent-facing `search` (`CustomerDirectoryClient.search`, looser than this endpoint's
+ * match rule) lets an agent look the real person up and pass their id straight into submit, without
+ * this mock ever having to guess. Set `"mode": "auto-register"` back for the old convenience —
+ * unknown names get added to the roster with a derived, stable id and returned as a match, so any
+ * name invented while clicking through Swagger flows all the way to a claim on its own — useful
+ * for driving the happy path fast, but it means NoMatch/MultipleMatches can no longer be exercised by
+ * just inventing a name. `neverMatchLastNames` forces a `NoMatch` regardless of mode either way.
  */
 
 import { derivedUuid, json } from '../lib/http.mjs';
@@ -32,12 +34,27 @@ const store = () => storeFor('directory');
 
 const sameText = (a, b) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
 
-/** The rule `CustomerDirectoryClient.toRequest` encodes, applied from this side. */
+/**
+ * The rule `CustomerDirectoryClient.toRequest` encodes, applied from this side — plus one more
+ * fallback `toRequest` never actually sends today: neither DOB nor city/zip (Round 21's agent
+ * search, called with only a last name to browse). `findCustomer`'s two real shapes are unaffected;
+ * this only widens what an all-empty-except-name query matches instead of always returning nothing.
+ */
 function matches(customer, criteria) {
   if (!sameText(customer.lastName, criteria.lastName)) return false;
   if (criteria.firstName?.trim() && !sameText(customer.firstName, criteria.firstName)) return false;
   if (criteria.dateOfBirth) return customer.dateOfBirth === criteria.dateOfBirth;
-  return sameText(customer.city, criteria.city) && sameText(customer.zipCode, criteria.zipCode);
+  if (criteria.city?.trim() || criteria.zipCode?.trim()) {
+    return sameText(customer.city, criteria.city) && sameText(customer.zipCode, criteria.zipCode);
+  }
+  return true;
+}
+
+/** Round 21: matches carry display fields now, not just the id — `CustomerDirectoryClient.search`
+ *  needs them to show an agent more than a bare UUID to pick between. */
+function toMatch(customer) {
+  const { customerId, firstName, lastName, dateOfBirth, city, zipCode } = customer;
+  return { customerId, firstName, lastName, dateOfBirth, city, zipCode };
 }
 
 export const routes = [
@@ -70,10 +87,10 @@ export const routes = [
         };
         store().write((s) => s.customers.push(registered));
         console.log(`[directory] auto-registered ${registered.firstName ?? ''} ${registered.lastName} as ${registered.customerId}`);
-        return json(200, { matches: [{ customerId: registered.customerId }] });
+        return json(200, { matches: [toMatch(registered)] });
       }
 
-      return json(200, { matches: found.map(({ customerId }) => ({ customerId })) });
+      return json(200, { matches: found.map(toMatch) });
     },
   },
 ];
