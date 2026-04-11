@@ -40,13 +40,22 @@ const sameText = (a, b) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().t
  * search, called with only a last name to browse). `findCustomer`'s two real shapes are unaffected;
  * this only widens what an all-empty-except-name query matches instead of always returning nothing.
  */
+/**
+ * Every supplied field narrows **independently**; an absent one simply doesn't constrain.
+ *
+ * It used to short-circuit on `dateOfBirth` and treat city+zip as a single pair, which mirrored the
+ * caller's *exact-match* rule (a tracked decision) rather than what a search service does. That made a lone
+ * `city=Berlin` match nobody even when correct — so widening an agent's search by clearing one
+ * address field narrowed it to zero instead (reported from the FE, 2026-08-02). Strictness belongs to
+ * the caller, in which fields it chooses to send (`CustomerDirectoryClient.toMatchRequest`), not
+ * here. This now mirrors `StubCustomerDirectory.matchesSearch` exactly, which had it right.
+ */
 function matches(customer, criteria) {
   if (!sameText(customer.lastName, criteria.lastName)) return false;
   if (criteria.firstName?.trim() && !sameText(customer.firstName, criteria.firstName)) return false;
-  if (criteria.dateOfBirth) return customer.dateOfBirth === criteria.dateOfBirth;
-  if (criteria.city?.trim() || criteria.zipCode?.trim()) {
-    return sameText(customer.city, criteria.city) && sameText(customer.zipCode, criteria.zipCode);
-  }
+  if (criteria.dateOfBirth && customer.dateOfBirth !== criteria.dateOfBirth) return false;
+  if (criteria.city?.trim() && !sameText(customer.city, criteria.city)) return false;
+  if (criteria.zipCode?.trim() && !sameText(customer.zipCode, criteria.zipCode)) return false;
   return true;
 }
 
