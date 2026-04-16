@@ -29,6 +29,8 @@ import * as accounts from './services/accounts.mjs';
 import * as fees from './services/fees.mjs';
 import * as holds from './services/holds.mjs';
 
+import { adminRoutes as simulateRoutes } from './simulate.mjs';
+
 import { empty, json, readBody, text, writeResult } from './lib/http.mjs';
 import { dataDir, knownStores, storeFor } from './lib/store.mjs';
 
@@ -111,6 +113,10 @@ const adminRoutes = [
   },
 
   ...services.flatMap((service) => service.admin ?? []),
+
+  // The other direction: not a system we answer, but the three channels that call *us* — see
+  // simulate.mjs. `GET /__admin/simulate` documents itself.
+  ...simulateRoutes,
 ];
 
 /** Store lookup for the `{system}` admin paths. A name we don't recognise is a 404, not a new empty

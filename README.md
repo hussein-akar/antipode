@@ -4,6 +4,10 @@ A small Node server that plays every external system MyService calls — **Direc
 **Balances**, **Holds**, **Fees** — on one port, and *remembers what happened*. It replaces
 the canned WireMock mappings that used to sit here.
 
+It also drives the systems that call **MyService**: `POST /__admin/simulate/claims` publishes a
+generated claim document through Scan intake, Queue intake or Partner feed, over each channel's real
+transport. See [Simulating inbound documents](#simulating-inbound-documents).
+
 ## Why not WireMock
 
 The systems this app integrates with are stateful, and almost every hard decision in the codebase is
@@ -45,12 +49,17 @@ cd mocks && node server.mjs                       # or: MOCK_PORT=8091 node serv
 | `MOCK_DATA_DIR` | `./data` | where live state is written |
 | `MOCK_RABBIT_URL` | `http://rabbitmq:15672` | use `http://localhost:15672` outside Docker |
 | `MOCK_RABBIT_USER` / `MOCK_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
+| `MOCK_KAFKA_BROKER` | `kafka:9092` | simulation only; `localhost:9092` outside Docker |
+| `MOCK_APP_URL` | `http://host.docker.internal:8080` | simulation only; where Scan intake posts |
+| `MOCK_QUEUE_INTAKE_TOPIC` / `MOCK_FRENCH_QUEUE` | the `application.yaml` defaults | simulation only |
 
 ## Layout
 
 ```
 server.mjs          routing, fault injection, request log, admin API
+simulate.mjs        the other direction: publishing documents *into* the app
 services/           one module per external system: its endpoints and its rules
+lib/                store, HTTP, money, AMQP publishing, Kafka producer, PDF rendering
 seed/               committed starting state, one file per system
 data/               live state — gitignored, created from seed/, safe to delete
 ```
@@ -128,6 +137,60 @@ Publishing goes through RabbitMQ's HTTP management API, so there is no AMQP clie
 queue is declared by the app, so a notification published while the app is down is dropped by the
 broker — the log says so (`routed: false`) rather than pretending.
 
+## Simulating inbound documents
+
+Everything above plays a system MyService *calls*. This plays the three that call **it** — the
+automated intake channels — so a local run can start where the product actually starts, with a
+document arriving:
+
+```bash
+# one German OCR document through Queue intake, on Kafka
+curl -X POST localhost:8090/__admin/simulate/queue-intake
+
+# five, mixed across all three channels, mixed scenarios
+curl -X POST 'localhost:8090/__admin/simulate/claims?channel=random&scenario=random&count=5'
+```
+
+`GET /__admin/simulate` prints the options. Each channel is driven over its **real** transport, so the
+actual listener, deserialization and idempotency guard run — this is not a shortcut into the use case:
+
+| channel | market | transport |
+|---|---|---|
+| `scan-intake` | GERMANY | REST multipart to `MOCK_APP_URL` — `data` + a generated `file` |
+| `queue-intake` | GERMANY | Kafka (`lib/kafka.mjs`), the scan inline as base64 |
+| `partner-feed` | FRANCE | RabbitMQ, one message per document, sharing a `batchId` |
+
+**The customer on a generated document comes from the live Directory roster**, so the claim resolves to
+a real customer, whose accounts Accounts invents and Balances funds — one call reaches a registered,
+decided claim with money behind it. Purely random names could not do that: under the default
+`strict` mode an invented name is a genuine `NoMatch`, so every simulated document would dead-end.
+
+Which is why the dead ends are reached **on purpose** instead, each one a different context's decision:
+
+| `scenario` | what it exercises |
+|---|---|
+| `complete` (default) | passes `OrderSubmission.validate`, matches one customer → claim |
+| `incomplete` | required fields dropped → `INCOMPLETE_DATA` → `ManualReviewRequested` (a tracked decision7) |
+| `unknown-customer` | registers, then the **eligibility decision** dead-ends on `NO_MATCH` (a tracked decision) |
+| `multiple-matches` | a namesake in the roster + no first name → `MULTIPLE_MATCHES` |
+| `random` | weighted mix — mostly `complete`, as real traffic is |
+
+`multiple-matches` **adds** the namesake it needs (same last name + DOB, different first name and id):
+the seed roster is randomly generated and rarely contains such a pair. That is a mutation of Directory's
+state that outlives the call, so it is reported in the response — `POST /__admin/reset/directory` undoes it.
+
+Other options: `count` (1–50), `seed` (any string — replays a run exactly; the seed used is always
+returned), `dryRun` (build the payloads, send nothing), and `overrides`, merged field by field into
+every generated document — `{"customer":{"lastName":"Muller"}}` keeps the rest of the generated
+customer, and an explicit `null` clears a field, which is how to ask for a specific defect.
+
+The response says what happened to each document, per channel: the Kafka partition/offset, the AMQP
+`routed` flag, or Scan intake's `202` with the `documentId` and `fileId` the app minted.
+
+The scan the DE channels deliver is a real one-page PDF (`lib/pdf.mjs`) rendered from the same fields
+the message carries, so "does the extracted data match the document" is a question an agent screen can
+actually be judged on.
+
 ## Admin API
 
 `GET /__admin` lists everything. All state paths take a system name: `directory`, `accounts`, `balances`,
@@ -140,6 +203,7 @@ broker — the log says so (`routed: false`) rather than pretending.
 | `GET /__admin/requests?service=&limit=` | what the app actually sent (in memory, last 500) |
 | `DELETE /__admin/requests` | clear the log |
 | `GET|POST|DELETE /__admin/faults` | fault injection, below |
+| `GET /__admin/simulate` · `POST /__admin/simulate/{claims\|scan-intake\|queue-intake\|partner-feed}` | [publish a document into the app](#simulating-inbound-documents) |
 | `PUT /__admin/balances/accounts/{accountId}` | `{"balance":"100.00"}` — set a balance directly |
 | `POST /__admin/fees/fees/{feeId}/charge` | publish `CHARGED` now |
 | `POST /__admin/fees/fees/{feeId}/refund` | publish `REFUNDED` (`{"amount":"10.00"}`) |
@@ -175,7 +239,8 @@ payment. Check with `GET /__admin/state/balances` — `attempts` counts the rese
   stub, not gated by a base URL), so there is nothing to stand in for.
 - **Scanner** — file sanitization is S3 + RabbitMQ, and `StubScanner` (the `local` profile)
   already auto-promotes dirty → clean.
-- **Inbound Kafka feeds** (Queue intake, Balances account-operations) — a producer would need a Kafka
-  client; publish with the broker's own tooling for now.
+- **The Balances movement feed** — the other inbound Kafka topic (hold's
+  `MovementListener`). `lib/kafka.mjs` can now produce to it; nothing generates its messages
+  yet. Publish with the broker's own tooling, or add a generator next to `simulate.mjs`.
 - **Automated tests** still use in-process WireMock per test (`build.gradle.kts`); this server is for
   local runs.

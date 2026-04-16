@@ -1,0 +1,556 @@
+/**
+ * **Inbound** simulation: publishing order documents *into* MyService, the way Scan intake, Queue intake
+ * and Partner feed do.
+ *
+ * The rest of this server plays the systems MyService *calls*. Nothing played the systems that call
+ * **it**, so the three automated intake channels — the front door of the whole product — could only be
+ * driven locally by hand-writing a payload and finding a way to put it on a topic or a queue. That is
+ * enough friction that in practice only Scan intake (a Swagger form) ever got exercised, and the two async
+ * channels were tested by their integration tests alone.
+ *
+ * ```
+ * POST /__admin/simulate/orders   {"channel":"queue-orders","count":3}
+ * ```
+ *
+ * Each channel is driven over its **real** transport, so what runs is the actual listener, its actual
+ * deserialization and its actual idempotency guard — not a shortcut into the use case:
+ *
+ * | channel           | market  | transport                                             |
+ * |-------------------|---------|-------------------------------------------------------|
+ * | `scan-orders`           | GERMANY | REST multipart to the app (`data` + `file`)           |
+ * | `queue-orders`       | GERMANY | Kafka, file inline as base64 (lib/kafka.mjs)          |
+ * | `partner-feed` | FRANCE  | RabbitMQ, one message per document, sharing a batchId |
+ *
+ * **Generated documents are consistent with the rest of this server's state.** The customer on a
+ * document is drawn from the live Directory roster (`data/directory.json`), so the order resolves to a
+ * real customer, whose accounts Accounts invents and Stock funds — one call reaches a registered,
+ * decided order with money behind it. Random data alone could not do that: under Directory's
+ * default `strict` mode an invented name is a genuine `NoMatch`, so every simulated document would
+ * dead-end in manual review and the happy path would stay as unreachable as before.
+ *
+ * Which is also why `scenario` exists rather than only randomness — the dead ends are worth reaching
+ * **on purpose**, and each one is a different context's decision:
+ *
+ * - `complete` — passes `OrderSubmission.validate`, matches one customer: through to a order.
+ * - `incomplete` — required fields dropped: intake's submit rule collects the defects and the document
+ *   dead-ends `RECEIVED` with `INCOMPLETE_DATA`, raising `ManualReviewRequested` (a tracked decision7).
+ * - `unknown-customer` — a last name in Directory's `neverMatchLastNames`: the order *does* register, and
+ *   the **eligibility decision** dead-ends on `NO_MATCH` (Round 22/a tracked decision moved the match there).
+ * - `multiple-matches` — a duplicate plus no first name on the document: eligibility dead-ends on
+ *   `MULTIPLE_MATCHES`. The random seed roster rarely contains a duplicate pair, so this scenario
+ *   **adds one** (same last name + DOB, different first name and id) and says so in its response.
+ *
+ * `seed` makes a run reproducible; the seed used is always returned, so an interesting random run can
+ * be replayed exactly. `dryRun` returns the wire payloads without sending them.
+ */
+
+import { randomUUID } from 'node:crypto';
+
+import { publishToQueue } from './lib/amqp.mjs';
+import { json, text } from './lib/http.mjs';
+import { produce } from './lib/kafka.mjs';
+import { decimal, encodeJson, toDecimal } from './lib/money.mjs';
+import { renderPdf } from './lib/pdf.mjs';
+import { storeFor } from './lib/store.mjs';
+
+const appUrl = process.env.MOCK_APP_URL || 'http://host.docker.internal:8080';
+const queue-ordersTopic = process.env.MOCK_QUEUE_INTAKE_TOPIC || 'myservice.intake.germany.queue-orders-orders';
+const frenchQueue = process.env.MOCK_FRENCH_QUEUE || 'myservice.intake.france.tax-orders';
+
+const CHANNELS = ['scan-orders', 'queue-orders', 'partner-feed'];
+const SCENARIOS = ['complete', 'incomplete', 'unknown-customer', 'multiple-matches'];
+const MAX_COUNT = 50;
+
+const MARKET_OF = { scan-orders: 'GERMANY', queue-orders: 'GERMANY', partner-feed: 'FRANCE' };
+
+// FR carries only tax-authority orders (00-overview §3a) — its listener hardcodes the type, so
+// the message has no field for it. DE sees everything except NOTICE, which reuses this pipeline
+// but is a different kind of filing and would only confuse a random sample.
+const DE_TYPES = ['RETAIL', 'WHOLESALE', 'LOCAL_AUTHORITY', 'POLICE', 'EXPEDITED', 'BACKORDER'];
+
+const FIRST_NAMES = ['Erika', 'Bernd', 'Lukas', 'Julia', 'Felix', 'Laura', 'Max', 'Sarah', 'Nadine', 'Jonas'];
+const LAST_NAMES = ['Mustermann', 'Schmidt', 'Muller', 'Weber', 'Meyer', 'Wagner', 'Becker', 'Hoffmann'];
+const DE_CITIES = [['Berlin', '14193'], ['Hamburg', '20095'], ['Munich', '80331'], ['Cologne', '50667'], ['Frankfurt', '60311'], ['Stuttgart', '70173']];
+const FR_CITIES = [['Paris', '75008'], ['Lyon', '69003'], ['Marseille', '13006'], ['Toulouse', '31000'], ['Nantes', '44000']];
+
+const DE_CONSIGNEES = [
+  ['Nordlicht Handel', 'Ritterstrasse 12, 10969 Berlin'],
+  ['Finanzamt Muenchen', 'Deroystrasse 12, 80335 Muenchen'],
+  ['Techniker Krankenkasse', 'Bramfelder Strasse 140, 22305 Hamburg'],
+  ['Stadtwerke Koeln GmbH', 'Parkguertel 24, 50823 Koeln'],
+  ['Polizeipraesidium Stuttgart', 'Hahnemannstrasse 1, 70191 Stuttgart'],
+];
+const FR_CONSIGNEES = [
+  ['Direction Generale des Finances Publiques', '139 rue de Bercy, 75012 Paris'],
+  ['Tresorerie de Lyon Municipale', '3 rue Charles Biennier, 69002 Lyon'],
+  ['Service des Impots des Particuliers', '16 rue Nationale, 44000 Nantes'],
+];
+const REPRESENTATIVES = [
+  ['Kanzlei Meier & Partner mbB', 'Hafenweg 4, 20457 Hamburg'],
+  ['Rechtsanwaelte Hoffmann Krause', 'Rathausmarkt 5, 20095 Hamburg'],
+  ['Cabinet Dubois Avocats', '22 avenue Foch, 75116 Paris'],
+];
+const COST_LABELS = ['Carrier fee', 'Delivery cost', 'Legal fee', 'Enforcement cost', 'Carrier fee'];
+
+// ---------------------------------------------------------------------------------------------
+// Randomness — seeded, so a run can be replayed
+// ---------------------------------------------------------------------------------------------
+
+function rngFor(seed) {
+  let hash = 1779033703 ^ String(seed).length;
+  for (const char of String(seed)) {
+    hash = Math.imul(hash ^ char.charCodeAt(0), 3432918353);
+    hash = (hash << 13) | (hash >>> 19);
+  }
+  let state = hash >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const pick = (rng, items) => items[Math.floor(rng() * items.length)];
+const int = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
+const chance = (rng, probability) => rng() < probability;
+const digits = (rng, length) => Array.from({ length }, () => int(rng, 0, 9)).join('');
+const alnum = (rng, length) => Array.from({ length }, () => pick(rng, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split(''))).join('');
+const isoDate = (date) => date.toISOString().slice(0, 10);
+const daysAgo = (days) => new Date(Date.now() - days * 86400000);
+
+/** A structurally valid IBAN with real check digits — `Iban.parse` runs mod-97 and would reject any
+ *  invented number, which would look like a *data* defect rather than the happy path. */
+function iban(rng, country) {
+  const bban = country === 'FR' ? `${digits(rng, 10)}${alnum(rng, 11)}${digits(rng, 2)}` : digits(rng, 18);
+  const check = 98 - mod97(`${bban}${country}00`);
+  return `${country}${String(check).padStart(2, '0')}${bban}`;
+}
+
+function mod97(value) {
+  let remainder = 0;
+  for (const char of value) {
+    const digit = char >= '0' && char <= '9' ? char.charCodeAt(0) - 48 : char.charCodeAt(0) - 55;
+    remainder = (remainder * (digit < 10 ? 10 : 100) + digit) % 97;
+  }
+  return remainder;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Generating one document
+// ---------------------------------------------------------------------------------------------
+
+/** The roster this server already answers customer searches from — the whole reason a generated
+ *  document resolves to a real customer instead of dead-ending. */
+function roster() {
+  const state = storeFor('directory').read();
+  return Array.isArray(state.customers) ? state.customers : [];
+}
+
+/**
+ * Give `customer` a duplicate so the document can genuinely match two people.
+ *
+ * `MULTIPLE_MATCHES` is a real branch of the eligibility decision, and with a randomly generated
+ * roster (generate_seed.mjs) there is usually no pair sharing a last name and DOB to trigger it. So
+ * the scenario creates the condition it needs and reports it — visibly, in the response, because it
+ * is a mutation of Directory's state that outlives the call.
+ */
+function ensureNamesake(customer) {
+  const store = storeFor('directory');
+  const existing = store
+    .read()
+    .customers.filter((other) => other.lastName === customer.lastName && other.dateOfBirth === customer.dateOfBirth);
+  if (existing.length > 1) return null;
+
+  const twin = {
+    customerId: randomUUID(),
+    firstName: FIRST_NAMES.find((name) => name !== customer.firstName),
+    lastName: customer.lastName,
+    dateOfBirth: customer.dateOfBirth,
+    city: customer.city,
+    zipCode: customer.zipCode,
+  };
+  store.write((state) => state.customers.push(twin));
+  return twin;
+}
+
+function generate(rng, channel, scenario) {
+  const market = MARKET_OF[channel];
+  const french = market === 'FRANCE';
+  const notes = [];
+
+  // --- customer -------------------------------------------------------------------------------
+  const known = roster();
+  let customer;
+  if (scenario === 'unknown-customer') {
+    const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
+    // `Nomatch` is Directory's neverMatchLastNames entry: a NoMatch under either mode, including
+    // auto-register, so the scenario reservations however the roster is configured.
+    customer = { firstName: pick(rng, FIRST_NAMES), lastName: 'Nomatch', dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };
+  } else if (known.length === 0) {
+    const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
+    customer = { firstName: pick(rng, FIRST_NAMES), lastName: pick(rng, LAST_NAMES), dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };
+    notes.push('the Directory roster is empty — this customer is invented and will not match');
+  } else {
+    const chosen = pick(rng, known);
+    customer = { firstName: chosen.firstName, lastName: chosen.lastName, dateOfBirth: chosen.dateOfBirth, city: chosen.city, zipCode: chosen.zipCode };
+    if (scenario === 'multiple-matches') {
+      const twin = ensureNamesake(chosen);
+      if (twin) notes.push(`added duplicate ${twin.firstName} ${twin.lastName} (${twin.customerId}) to the Directory roster`);
+      // The match request sends the first name when it has one, and that would narrow back to one.
+      customer.firstName = null;
+    }
+  }
+
+  // --- order ----------------------------------------------------------------------------------
+  const deliveryDate = daysAgo(int(rng, 0, 10));
+  const originDate = daysAgo(int(rng, 11, 70));
+  const shipTo = chance(rng, 0.7) ? 'CONSIGNEE' : 'FORWARDER';
+  const [consigneeName, consigneeAddress] = pick(rng, french ? FR_CONSIGNEES : DE_CONSIGNEES);
+  const [representativeName, representativeAddress] = pick(rng, REPRESENTATIVES);
+  const ibanCountry = french ? 'FR' : 'DE';
+
+  const document = {
+    orderType: french ? 'WHOLESALE' : pick(rng, DE_TYPES),
+    customer,
+    consignee: { name: consigneeName, address: consigneeAddress, iban: iban(rng, ibanCountry) },
+    consigneeAgent: chance(rng, 0.5) || shipTo === 'FORWARDER'
+      ? { name: representativeName, address: representativeAddress, iban: iban(rng, ibanCountry) }
+      : null,
+    shipTo,
+    amount: toDecimal(int(rng, 25000, 1500000)),
+    currency: 'EUR',
+    originDate: isoDate(originDate),
+    deliveryDate: isoDate(deliveryDate),
+    externalReference: french
+      ? `AVIS-${deliveryDate.getFullYear()}-${digits(rng, 6)}`
+      : `${int(rng, 1, 99)} ${alnum(rng, 1)} ${digits(rng, 4)}/${String(deliveryDate.getFullYear()).slice(2)}`,
+    transferReference: chance(rng, 0.6) ? `FTN-${digits(rng, 8)}` : null,
+    interest: chance(rng, 0.6)
+      ? {
+          startDate: isoDate(originDate),
+          rate: `${int(rng, 3, 9)}.${int(rng, 0, 9)}`,
+          periodicity: pick(rng, ['YEARLY', 'YEARLY', 'MONTHLY', 'DAILY']),
+          type: chance(rng, 0.75) ? 'FLAT' : 'COMPOUND',
+          endDate: null,
+        }
+      : null,
+    extraCosts: Array.from({ length: int(rng, 0, 2) }, () => ({
+      label: pick(rng, COST_LABELS),
+      amount: toDecimal(int(rng, 1500, 25000)),
+      interest: null,
+    })),
+  };
+
+  const missing = scenario === 'incomplete' ? breakDocument(rng, document, french) : [];
+  return { document, scenario, market, missing, notes };
+}
+
+/**
+ * Remove what `OrderSubmission.validate` requires, one or two fields at a time.
+ *
+ * Every entry here maps to a specific defect that rule reports, so the resulting manual-review task's
+ * summary is predictable rather than "something was wrong".
+ */
+function breakDocument(rng, document, french) {
+  const breakages = [
+    { field: 'amount', apply: () => { document.amount = null; } },
+    { field: 'currency', apply: () => { document.currency = null; } },
+    { field: 'deliveryDate', apply: () => { document.deliveryDate = null; } },
+    { field: 'externalReference', apply: () => { document.externalReference = null; } },
+    { field: 'shipTo', apply: () => { document.shipTo = null; } },
+    { field: 'customerLastName', apply: () => { document.customer.lastName = null; } },
+    {
+      field: 'customerDateOfBirth + customerCity/customerZipCode',
+      apply: () => {
+        // Neither identifier left: the order cannot be matched to anyone by any rule (a tracked decision).
+        document.customer.dateOfBirth = null;
+        document.customer.city = null;
+        document.customer.zipCode = null;
+      },
+    },
+    {
+      field: 'shipTo IBAN (invalid checksum)',
+      apply: () => {
+        // Falls back to the consignee: `shipTo` may already have been dropped by another breakage in
+        // this same document, and the representative is only sometimes there.
+        const party = (document.shipTo === 'FORWARDER' ? document.consigneeAgent : document.consignee) ?? document.consignee;
+        party.iban = `${party.iban.slice(0, -1)}${(Number(party.iban.slice(-1)) + 1) % 10}`;
+      },
+    },
+  ];
+  // FR's listener supplies the type itself, so there is no wire field to leave out.
+  if (!french) breakages.push({ field: 'orderType', apply: () => { document.orderType = null; } });
+
+  const chosen = [];
+  for (let i = 0, wanted = int(rng, 1, 2); i < wanted; i++) {
+    const candidate = pick(rng, breakages.filter((breakage) => !chosen.includes(breakage)));
+    if (!candidate) break;
+    chosen.push(candidate);
+    candidate.apply();
+  }
+  return chosen.map((breakage) => breakage.field);
+}
+
+/** Overrides are merged field by field so `{"customer":{"lastName":"Muller"}}` keeps the rest of the
+ *  generated customer. An explicit `null` clears a field — that is how a defect is asked for. */
+function merge(target, overrides) {
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return target;
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value) && target[key] && typeof target[key] === 'object' && !Array.isArray(target[key])) {
+      merge(target[key], value);
+    } else {
+      target[key] = value;
+    }
+  }
+  return target;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Wire shapes
+// ---------------------------------------------------------------------------------------------
+
+/** Amounts travel as JSON numbers with two decimals — see lib/money.mjs `decimal`. */
+const amountOf = (value) => (value === null || value === undefined ? null : decimal(value));
+
+function interestOf(interest) {
+  if (!interest) return null;
+  return { startDate: interest.startDate, rate: amountOf(interest.rate), periodicity: interest.periodicity, type: interest.type, endDate: interest.endDate };
+}
+
+function orderOf(document) {
+  return {
+    customer: document.customer,
+    consignee: document.consignee,
+    consigneeAgent: document.consigneeAgent,
+    shipTo: document.shipTo,
+    amount: amountOf(document.amount),
+    currency: document.currency,
+    originDate: document.originDate,
+    deliveryDate: document.deliveryDate,
+    externalReference: document.externalReference,
+    transferReference: document.transferReference,
+    interest: interestOf(document.interest),
+    extraCosts: document.extraCosts.map((cost) => ({ label: cost.label, amount: amountOf(cost.amount), interest: interestOf(cost.interest) })),
+  };
+}
+
+/** The scan the DE channels deliver alongside the data — rendered from the same fields, so the
+ *  document an agent opens and the extracted data agree (or visibly disagree, for a broken one). */
+function scanOf(document) {
+  const party = document.shipTo === 'CONSIGNEE' ? document.consignee : document.consigneeAgent;
+  const lines = [
+    ['Type', document.orderType],
+    ['File number', document.externalReference],
+    ['Delivery date', document.deliveryDate],
+    ['Origin date', document.originDate],
+    '',
+    'SUBJECT',
+    ['Name', [document.customer.firstName, document.customer.lastName].filter(Boolean).join(' ')],
+    ['Date of birth', document.customer.dateOfBirth],
+    ['Address', [document.customer.zipCode, document.customer.city].filter(Boolean).join(' ')],
+    '',
+    'CONSIGNEE',
+    ['Name', document.consignee?.name],
+    ['Address', document.consignee?.address],
+    ['Represented by', document.consigneeAgent?.name],
+    ['ShipTo', document.shipTo],
+    ['ShipTo IBAN', party?.iban],
+    '',
+    'CLAIM',
+    ['Principal', document.amount ? `${document.amount} ${document.currency ?? ''}`.trim() : null],
+    ...(document.interest
+      ? [['Interest', `${document.interest.rate}% ${document.interest.periodicity} ${document.interest.type} from ${document.interest.startDate}`]]
+      : []),
+    ...document.extraCosts.map((cost) => [cost.label, `${cost.amount} ${document.currency ?? ''}`.trim()]),
+  ];
+  return renderPdf('DELIVERY NOTE', lines);
+}
+
+const scanName = (document) => `order-${String(document.externalReference ?? 'unknown').replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
+
+// ---------------------------------------------------------------------------------------------
+// Delivery — each channel over its own real transport
+// ---------------------------------------------------------------------------------------------
+
+async function deliverScan intake(entries) {
+  for (const entry of entries) {
+    const { document } = entry;
+    const payload = { orderType: document.orderType, ...orderOf(document) };
+    const scan = scanOf(document);
+    entry.payload = payload;
+    if (entry.dryRun) continue;
+
+    const form = new FormData();
+    // encodeJson, not the FormData default: the `data` part must arrive as application/json with its
+    // decimal scale intact, exactly as `Scan intakeOrderController` expects it from Scan intake.
+    form.append('data', new Blob([encodeJson(payload)], { type: 'application/json' }));
+    form.append('file', new Blob([scan], { type: 'application/pdf' }), scanName(document));
+
+    try {
+      const response = await fetch(`${appUrl}/api/intake/scan-orders/orders`, { method: 'POST', body: form });
+      const body = await response.text();
+      entry.delivery = { transport: 'rest', url: `${appUrl}/api/intake/scan-orders/orders`, status: response.status, response: tryParse(body) };
+      entry.ok = response.ok;
+      if (!response.ok) entry.error = `the app answered ${response.status}`;
+    } catch (e) {
+      entry.ok = false;
+      entry.error = `POST to ${appUrl} failed: ${e.message} — is the app running with --spring.profiles.active=local?`;
+    }
+  }
+}
+
+async function deliverQueue intake(entries) {
+  if (entries.length === 0) return; // an empty record batch is not a valid one — never send it
+  const records = entries.map((entry) => {
+    const { document } = entry;
+    const payload = {
+      orderType: document.orderType,
+      ...orderOf(document),
+      file: { filename: scanName(document), contentType: 'application/pdf', contentBase64: scanOf(document).toString('base64') },
+    };
+    entry.payload = payload;
+    return { key: document.externalReference, value: encodeJson(payload) };
+  });
+
+  if (entries.every((entry) => entry.dryRun)) return;
+
+  try {
+    const result = await produce(queue-ordersTopic, records);
+    entries.forEach((entry, index) => {
+      entry.ok = true;
+      entry.delivery = { transport: 'kafka', topic: result.topic, partition: result.partition, offset: result.baseOffset + index };
+    });
+  } catch (e) {
+    entries.forEach((entry) => {
+      entry.ok = false;
+      entry.error = `Kafka produce failed: ${e.message}`;
+    });
+  }
+}
+
+async function deliverPartner feed(entries, batchId) {
+  for (const entry of entries) {
+    // FR delivers one message per document, each carrying the batch it arrived in.
+    const payload = { batchId, ...orderOf(entry.document) };
+    entry.payload = payload;
+    if (entry.dryRun) continue;
+
+    const result = await publishToQueue(frenchQueue, payload);
+    entry.ok = result.published;
+    entry.delivery = { transport: 'amqp', queue: frenchQueue, batchId, routed: result.routed };
+    if (!result.published) entry.error = 'RabbitMQ publish failed — see the mock server log';
+    else if (!result.routed) entry.error = 'published, but no queue was bound — the app declares this queue, so is it running?';
+  }
+}
+
+const tryParse = (value) => {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value || null;
+  }
+};
+
+// ---------------------------------------------------------------------------------------------
+// The endpoint
+// ---------------------------------------------------------------------------------------------
+
+async function simulate({ body, query, params }) {
+  const options = { ...query, ...(body ?? {}) };
+  const requested = params[0] ?? options.channel ?? 'random';
+  const scenario = options.scenario ?? 'complete';
+  const count = Math.min(Number(options.count ?? 1), MAX_COUNT);
+  const seed = options.seed ?? randomUUID();
+  const dryRun = options.dryRun === true || options.dryRun === 'true';
+
+  if (requested !== 'random' && !CHANNELS.includes(requested)) {
+    return text(400, `Unknown channel '${requested}'. Known: ${CHANNELS.join(', ')}, random`);
+  }
+  if (scenario !== 'random' && !SCENARIOS.includes(scenario)) {
+    return text(400, `Unknown scenario '${scenario}'. Known: ${SCENARIOS.join(', ')}, random`);
+  }
+  if (!Number.isFinite(count) || count < 1) return text(400, `count must be between 1 and ${MAX_COUNT}`);
+
+  const rng = rngFor(seed);
+  const entries = Array.from({ length: count }, () => {
+    const channel = requested === 'random' ? pick(rng, CHANNELS) : requested;
+    // Weighted: a random run should mostly show the happy path, with dead ends as the exception —
+    // the same mix as real traffic, where most documents are fine.
+    const resolved = scenario === 'random' ? pick(rng, ['complete', 'complete', 'complete', ...SCENARIOS.slice(1)]) : scenario;
+    const generated = generate(rng, channel, resolved);
+    merge(generated.document, options.overrides);
+    return { channel, dryRun, ok: false, ...generated };
+  });
+
+  const batchId = `BATCH-${new Date().toISOString().slice(0, 10)}-${String(int(rng, 1, 999)).padStart(3, '0')}`;
+  const byChannel = (channel) => entries.filter((entry) => entry.channel === channel);
+
+  await deliverScan intake(byChannel('scan-orders'));
+  await deliverQueue intake(byChannel('queue-orders'));
+  await deliverPartner feed(byChannel('partner-feed'), batchId);
+
+  const results = entries.map((entry) => ({
+    channel: entry.channel,
+    market: entry.market,
+    scenario: entry.scenario,
+    ok: entry.dryRun ? null : entry.ok,
+    externalReference: entry.document.externalReference,
+    orderType: entry.document.orderType,
+    customer: [entry.document.customer.firstName, entry.document.customer.lastName].filter(Boolean).join(' ') || null,
+    amount: entry.document.amount,
+    ...(entry.missing.length ? { missing: entry.missing } : {}),
+    ...(entry.notes.length ? { notes: entry.notes } : {}),
+    ...(entry.delivery ? { delivery: entry.delivery } : {}),
+    ...(entry.error ? { error: entry.error } : {}),
+    ...(entry.dryRun ? { payload: redact(entry.payload) } : {}),
+  }));
+
+  const delivered = results.filter((result) => result.ok === true).length;
+  const status = dryRun || delivered > 0 ? 200 : 502;
+  return json(status, { seed, dryRun, requested: { channel: requested, scenario, count }, delivered, results });
+}
+
+/** A dry run is meant to be read: 20 kB of base64 in the middle of it is not. */
+function redact(payload) {
+  if (!payload?.file) return payload;
+  return { ...payload, file: { ...payload.file, contentBase64: `<${payload.file.contentBase64.length} base64 chars>` } };
+}
+
+const help = () =>
+  text(
+    200,
+    [
+      'Simulate an inbound order document — the channels that call MyService.',
+      '',
+      '  POST /__admin/simulate/orders            {"channel":"queue-orders","count":3}',
+      '  POST /__admin/simulate/{scan-orders|queue-orders|partner-feed}',
+      '',
+      'Options (JSON body or query string):',
+      '  channel    scan-orders | queue-orders | partner-feed | random     (default: random)',
+      '  scenario   complete | incomplete | unknown-customer | multiple-matches | random',
+      '                                                             (default: complete)',
+      '  count      1..50                                           (default: 1)',
+      '  seed       any string — replays an earlier run exactly     (default: random, returned)',
+      '  dryRun     true — build the payloads, send nothing',
+      '  overrides  merged into every generated document, e.g. {"customer":{"lastName":"Muller"}}',
+      '',
+      'Channels:',
+      '  scan-orders            GERMANY   REST multipart -> ' + appUrl,
+      '  queue-orders        GERMANY   Kafka  -> ' + queue-ordersTopic,
+      '  partner-feed  FRANCE    AMQP   -> ' + frenchQueue,
+      '',
+      'Scenarios:',
+      '  complete          registers a order against a real customer from the Directory roster',
+      '  incomplete        required fields dropped -> INCOMPLETE_DATA -> manual-review task',
+      '  unknown-customer  registers, then the eligibility decision dead-ends on NO_MATCH',
+      '  multiple-matches  adds a duplicate to the roster -> eligibility dead-ends on MULTIPLE_MATCHES',
+    ].join('\n'),
+  );
+
+export const adminRoutes = [
+  { method: 'GET', pattern: /^\/__admin\/simulate\/?$/, handler: help },
+  { method: 'POST', pattern: /^\/__admin\/simulate\/orders?$/, handler: simulate },
+  { method: 'POST', pattern: /^\/__admin\/simulate\/(scan-orders|queue-orders|partner-feed)$/, handler: simulate },
+];
