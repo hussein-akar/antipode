@@ -239,7 +239,6 @@ function generate(rng, channel, scenario) {
     extraCosts: Array.from({ length: int(rng, 0, 2) }, () => ({
       label: pick(rng, COST_LABELS),
       amount: toDecimal(int(rng, 1500, 25000)),
-      interest: null,
     })),
   };
 
@@ -332,7 +331,7 @@ function orderOf(document) {
     externalReference: document.externalReference,
     transferReference: document.transferReference,
     interest: interestOf(document.interest),
-    extraCosts: document.extraCosts.map((cost) => ({ label: cost.label, amount: amountOf(cost.amount), interest: interestOf(cost.interest) })),
+    extraCosts: document.extraCosts.map((cost) => ({ label: cost.label, amount: amountOf(cost.amount) })),
   };
 }
 
