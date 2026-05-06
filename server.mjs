@@ -27,6 +27,7 @@ import * as directory from './services/directory.mjs';
 import * as balances from './services/balances.mjs';
 import * as accounts from './services/accounts.mjs';
 import * as fees from './services/fees.mjs';
+import * as labels from './services/labels.mjs';
 import * as holds from './services/holds.mjs';
 
 import { adminRoutes as simulateRoutes } from './simulate.mjs';
@@ -34,7 +35,7 @@ import { adminRoutes as simulateRoutes } from './simulate.mjs';
 import { empty, json, readBody, text, writeResult } from './lib/http.mjs';
 import { dataDir, knownStores, storeFor } from './lib/store.mjs';
 
-const services = [directory, balances, accounts, fees, holds];
+const services = [directory, balances, accounts, fees, labels, holds];
 const port = Number(process.env.MOCK_PORT || 8090);
 const requestLogLimit = Number(process.env.MOCK_REQUEST_LOG_LIMIT || 500);
 const requestLog = [];

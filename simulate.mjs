@@ -39,6 +39,13 @@
  * - `multiple-matches` — a duplicate plus no first name on the document: eligibility dead-ends on
  *   `MULTIPLE_MATCHES`. The random seed roster rarely contains a duplicate pair, so this scenario
  *   **adds one** (same last name + DOB, different first name and id) and says so in its response.
+ * - `restricted` — a fresh customer, registered with Directory and labelled `RESTRICTED_FLAG` in Restrictions:
+ *   the order registers, matches exactly one person, and the eligibility decision escalates it to
+ *   review (`ReviewReason.RESTRICTED`). A *new* customer rather than a labelled roster pick, so later
+ *   `complete` runs don't quietly start drawing a flagged one.
+ * - `inactive` — the same, labelled `INACTIVE`: the decision hard-rejects
+ *   (`RejectionReason.PRODUCT_INACTIVE`). Both labels outlive the call — they are mutations of
+ *   Directory's and Restrictions's state, reported in the response like the duplicate twin.
  *
  * `seed` makes a run reproducible; the seed used is always returned, so an interesting random run can
  * be replayed exactly. `dryRun` returns the wire payloads without sending them.
@@ -52,13 +59,14 @@ import { produce } from './lib/kafka.mjs';
 import { decimal, encodeJson, toDecimal } from './lib/money.mjs';
 import { renderPdf } from './lib/pdf.mjs';
 import { storeFor } from './lib/store.mjs';
+import { setRestrictions } from './services/labels.mjs';
 
 const appUrl = process.env.MOCK_APP_URL || 'http://host.docker.internal:8080';
 const queue-ordersTopic = process.env.MOCK_QUEUE_INTAKE_TOPIC || 'myservice.intake.germany.queue-orders-orders';
 const frenchQueue = process.env.MOCK_FRENCH_QUEUE || 'myservice.intake.france.tax-orders';
 
 const CHANNELS = ['scan-orders', 'queue-orders', 'partner-feed'];
-const SCENARIOS = ['complete', 'incomplete', 'unknown-customer', 'multiple-matches'];
+const SCENARIOS = ['complete', 'incomplete', 'unknown-customer', 'multiple-matches', 'restricted', 'inactive'];
 const MAX_COUNT = 50;
 
 const MARKET_OF = { scan-orders: 'GERMANY', queue-orders: 'GERMANY', partner-feed: 'FRANCE' };
@@ -175,6 +183,29 @@ function ensureNamesake(customer) {
   return twin;
 }
 
+/**
+ * A fresh customer, registered with Directory and labelled in Restrictions, so the order matches exactly
+ * one person and then hits the compliance stop on purpose. A *new* customer rather than a labelled
+ * roster pick: labelling Erika Mustermann would quietly turn every later `complete` run that draws
+ * her into a review case. The label still outlives this call — it is a mutation of two systems'
+ * state, and the response says so, like the duplicate twin.
+ */
+function ensureLabelled(rng, french, label, notes) {
+  const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
+  const labelled = {
+    customerId: randomUUID(),
+    firstName: pick(rng, FIRST_NAMES),
+    lastName: pick(rng, LAST_NAMES),
+    dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))),
+    city,
+    zipCode,
+  };
+  storeFor('directory').write((state) => state.customers.push(labelled));
+  setRestrictions(labelled.customerId, [label]);
+  notes.push(`added ${labelled.firstName} ${labelled.lastName} (${labelled.customerId}) to the Directory roster with Restrictions label ${label}`);
+  return labelled;
+}
+
 function generate(rng, channel, scenario) {
   const market = MARKET_OF[channel];
   const french = market === 'FRANCE';
@@ -188,6 +219,9 @@ function generate(rng, channel, scenario) {
     // `Nomatch` is Directory's neverMatchLastNames entry: a NoMatch under either mode, including
     // auto-register, so the scenario reservations however the roster is configured.
     customer = { firstName: pick(rng, FIRST_NAMES), lastName: 'Nomatch', dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };
+  } else if (scenario === 'restricted' || scenario === 'inactive') {
+    const labelled = ensureLabelled(rng, french, scenario === 'restricted' ? 'RESTRICTED_FLAG' : 'INACTIVE', notes);
+    customer = { firstName: labelled.firstName, lastName: labelled.lastName, dateOfBirth: labelled.dateOfBirth, city: labelled.city, zipCode: labelled.zipCode };
   } else if (known.length === 0) {
     const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
     customer = { firstName: pick(rng, FIRST_NAMES), lastName: pick(rng, LAST_NAMES), dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };

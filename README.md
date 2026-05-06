@@ -1,8 +1,8 @@
 # Mock external systems
 
 A small Node server that plays every external system MyService calls — **Directory**, **Accounts**,
-**Balances**, **Holds**, **Fees** — on one port, and *remembers what happened*. It replaces
-the canned WireMock mappings that used to sit here.
+**Balances**, **Holds**, **Fees**, **Labels** — on one port, and *remembers what
+happened*. It replaces the canned WireMock mappings that used to sit here.
 
 It also drives the systems that call **MyService**: `POST /__admin/simulate/claims` publishes a
 generated claim document through Scan intake, Queue intake or Partner feed, over each channel's real
@@ -137,6 +137,19 @@ Publishing goes through RabbitMQ's HTTP management API, so there is no AMQP clie
 queue is declared by the app, so a notification published while the app is down is dropped by the
 broker — the log says so (`routed: false`) rather than pretending.
 
+### Labels — `GET /api/customers/{customerId}/labels`
+
+Compliance labels, the list both of Claims' compliance ports read in the eligibility decision:
+`RESTRICTED_FLAG` escalates the claim to review, `INACTIVE` hard-rejects it, anything else is ignored. A
+customer with no entry answers `{"labels":[]}` with a **200, never a 404** — the app's adapter fails
+closed on any non-2xx, because reading "not found" as "screens clean" would be the silent-negative
+defect the real integration exists to prevent.
+
+The seed is empty on purpose, so the roster screens clean and `scenario=complete` still reaches a
+decided claim. To hit a compliance stop: use the `aml-flagged` / `deceased` simulation
+scenarios below, or hand-edit `data/labels.json` — `{"labels":{"<customerId>":["RESTRICTED_FLAG"]}}` —
+which applies to the next request.
+
 ## Simulating inbound documents
 
 Everything above plays a system MyService *calls*. This plays the three that call **it** — the
@@ -173,11 +186,16 @@ Which is why the dead ends are reached **on purpose** instead, each one a differ
 | `incomplete` | required fields dropped → `INCOMPLETE_DATA` → `ManualReviewRequested` (a tracked decision7) |
 | `unknown-customer` | registers, then the **eligibility decision** dead-ends on `NO_MATCH` (a tracked decision) |
 | `multiple-matches` | a namesake in the roster + no first name → `MULTIPLE_MATCHES` |
+| `aml-flagged` | a fresh, Labels-labelled customer → the decision escalates on `RESTRICTED_FLAG` |
+| `deceased` | the same with `INACTIVE` → hard reject, `PRODUCT_INACTIVE` |
 | `random` | weighted mix — mostly `complete`, as real traffic is |
 
 `multiple-matches` **adds** the namesake it needs (same last name + DOB, different first name and id):
-the seed roster is randomly generated and rarely contains such a pair. That is a mutation of Directory's
-state that outlives the call, so it is reported in the response — `POST /__admin/reset/directory` undoes it.
+the seed roster is randomly generated and rarely contains such a pair. `aml-flagged` and `deceased`
+similarly **add** the labelled customer they need — a fresh one rather than a labelled roster pick, so
+later `complete` runs don't quietly start drawing a flagged customer. All three are mutations of state
+that outlive the call, so they are reported in the response — `POST /__admin/reset/directory` (and
+`/__admin/reset/labels`) undoes them.
 
 Other options: `count` (1–50), `seed` (any string — replays a run exactly; the seed used is always
 returned), `dryRun` (build the payloads, send nothing), and `overrides`, merged field by field into
@@ -235,8 +253,6 @@ payment. Check with `GET /__admin/state/balances` — `attempts` counts the rese
 
 ## Not covered
 
-- **Labels** — its adapters don't make a real HTTP call yet (`RestrictionClient` is a hardcoded
-  stub, not gated by a base URL), so there is nothing to stand in for.
 - **Scanner** — file sanitization is S3 + RabbitMQ, and `StubScanner` (the `local` profile)
   already auto-promotes dirty → clean.
 - **The Balances movement feed** — the other inbound Kafka topic (hold's
