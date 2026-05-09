@@ -209,6 +209,49 @@ The scan the DE channels deliver is a real one-page PDF (`lib/pdf.mjs`) rendered
 the message carries, so "does the extracted data match the document" is a question an agent screen can
 actually be judged on.
 
+## Aging the world — `rewind.sh`
+
+The one thing no admin endpoint can fake is **time**: the waiting period (`registeredAt` + 1 month
++ 1 day), hold maturity, and the lever-3 review dates are all real clocks, deliberately not
+configurable. `./rewind.sh N` simulates N elapsed days by rewinding every past-anchored timestamp
+instead — the claim's `registeredAt` and its interest `startDate`, every hold's
+`acquired_at`/`matures_at`, and the scheduled review dates. A world where everything happened N
+days earlier is indistinguishable from a world where N days have passed.
+
+The demo it was built for — **the payout date arrives, the payment fails, and daily accrual gets
+frozen day by day (a tracked decision4 lever 3, a tracked decision)**:
+
+```bash
+# 1. A decided, funded claim (app running with the local profile)
+curl -X POST 'localhost:8090/__admin/simulate/claims?channel=scan-intake&scenario=complete'
+
+# 2. Break the payout — every Balances payment now fails
+curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
+  -d '{"service":"balances","method":"POST","path":"^/api/payments$","status":503}'
+
+# 3. Age the world past the waiting period: holds matured, the review overdue
+./rewind.sh 35
+```
+
+Within ten minutes (the review cron) the sweep visits the customer: coverage is now priced spot —
+the forecast date is behind us — so the pool is a few days of interest short, and a small hold for
+exactly that accrual appears (`GET /__admin/state/holds`, or `select * from reservation_entries order
+by acquired_at desc`). The payout run tries the matured funds, Balances refuses, and the payout sits
+`INITIATED` with the reconciler retrying — visible in `GET /__admin/requests?service=balances`. Then
+each further "day":
+
+```bash
+./rewind.sh 1     # one more day of accrual; the rescheduled review falls due again
+```
+
+— another day-sized hold each time, which is lever 3 doing its job. Finish the story by clearing
+the fault (`curl -X DELETE localhost:8090/__admin/faults`): the reconciler's next resend goes
+through under the payout's original idempotency key, the claim settles at the spot figure, and the
+excess the earlier freezes over-protected is released.
+
+Local dev only: it mutates the compose Postgres in place, and `POST /__admin/reset` does not undo
+it — recreate the stack for a clean slate.
+
 ## Admin API
 
 `GET /__admin` lists everything. All state paths take a system name: `directory`, `accounts`, `balances`,
