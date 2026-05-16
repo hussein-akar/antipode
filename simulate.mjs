@@ -67,7 +67,7 @@ const frenchQueue = process.env.MOCK_FRENCH_QUEUE || 'myservice.intake.france.ta
 
 const CHANNELS = ['scan-orders', 'queue-orders', 'partner-feed'];
 const SCENARIOS = ['complete', 'incomplete', 'unknown-customer', 'multiple-matches', 'restricted', 'inactive'];
-const MAX_COUNT = 50;
+const MAX_COUNT = 5000;
 
 const MARKET_OF = { scan-orders: 'GERMANY', queue-orders: 'GERMANY', partner-feed: 'FRANCE' };
 
