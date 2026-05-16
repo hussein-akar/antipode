@@ -73,6 +73,8 @@
   section p.hint { color: var(--muted); margin: 0 0 12px; font-size: 12.5px; }
   section p.hint code { font-family: var(--mono); font-size: 12px; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  /* `display: flex` above outranks the UA's [hidden] rule, so hiding a row needs saying here. */
+  .row[hidden] { display: none; }
   label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
   input, select, textarea {
     font: inherit;
@@ -153,9 +155,11 @@
       <p class="hint">
         Generates a order and delivers it over the channel's real transport, so the actual
         listener runs — <code>scan-orders</code> and <code>queue-orders</code> are DE (REST, Kafka),
-        <code>partner-feed</code> is FR (RabbitMQ). The buyer is drawn from the live Directory
-        roster, which is why <code>complete</code> reaches a decided order and every other
-        scenario dead-ends on purpose, each in a different context.
+        <code>partner-feed</code> is FR (RabbitMQ), <code>manual</code> is an agent doing it by
+        hand. The three axes are independent, and each dead-ends in a different context: bad
+        <em>data</em> stops at intake, an unresolvable <em>customer</em> at the eligibility decision,
+        a <em>label</em> at compliance. The buyer is drawn from the live Directory roster, which is
+        why the defaults reach a decided order at all.
       </p>
       <form id="f-doc">
         <div class="row">
@@ -168,14 +172,27 @@
               <option value="random">random</option>
             </select>
           </label>
-          <label>scenario
-            <select name="scenario">
+          <label>data
+            <select name="data">
               <option value="complete">complete</option>
               <option value="incomplete">incomplete</option>
-              <option value="unknown-customer">unknown-customer</option>
-              <option value="multiple-matches">multiple-matches</option>
-              <option value="restricted">restricted</option>
-              <option value="discontinued">inactive</option>
+              <option value="random">random</option>
+            </select>
+          </label>
+          <label>customer
+            <select name="customer">
+              <option value="match">match</option>
+              <option value="no-match">no-match</option>
+              <option value="multiple">multiple</option>
+              <option value="random">random</option>
+            </select>
+          </label>
+          <label>labels
+            <select name="labels">
+              <option value="none">none</option>
+              <option value="RESTRICTED_FLAG">RESTRICTED_FLAG</option>
+              <option value="INACTIVE">INACTIVE</option>
+              <option value="RESTRICTED_FLAG,INACTIVE">both</option>
               <option value="random">random</option>
             </select>
           </label>
@@ -508,7 +525,9 @@
       path: '/__admin/simulate/orders',
       body: clean({
         channel: v.channel,
-        scenario: v.scenario,
+        data: v.data,
+        customer: v.customer,
+        labels: v.labels,
         count: Number(v.count || 1),
         seed: v.seed,
         dryRun: v.dryRun === 'on',

@@ -74,7 +74,45 @@ const accountOperationsTopic = process.env.MOCK_ACCOUNT_OPERATIONS_TOPIC || 'mys
 const appUrlForHumans = appUrl.replace('host.docker.internal', 'localhost');
 
 const CHANNELS = ['scan-orders', 'queue-orders', 'partner-feed', 'manual'];
+/**
+ * A document varies along three **independent** axes, and they are asked for independently:
+ *
+ *   `data`      is the paperwork complete?
+ *   `customer`  does the buyer resolve to one person, nobody, or several?
+ *   `labels`    what does compliance say about them?
+ *
+ * They used to be one `scenario` list, which could only offer the six combinations someone had
+ * thought to name — an incomplete document for a inactive customer was not expressible, and the
+ * list would have to grow multiplicatively to make it so. [SCENARIOS] stays as a shorthand for the
+ * six that were named (every documented one-liner uses it), expanded into these three and then
+ * overridden by whichever axis the caller gave explicitly.
+ */
+const DATA = ['complete', 'incomplete'];
+const CUSTOMERS = ['match', 'no-match', 'multiple'];
+// The two the app reads (RestrictionsAmlAdapter / RestrictionsInactiveAdapter); anything else is ignored by
+// it, so offering more here would be offering nothing. Both at once is a real case: AcceptancePolicy
+// rejects on inactive before it reviews on restriction.
+const LABELS = ['RESTRICTED_FLAG', 'INACTIVE'];
+
 const SCENARIOS = ['complete', 'incomplete', 'unknown-customer', 'multiple-matches', 'restricted', 'inactive'];
+
+const SCENARIO_VARIANTS = {
+  complete: { data: 'complete', customer: 'match', labels: [] },
+  incomplete: { data: 'incomplete', customer: 'match', labels: [] },
+  'unknown-customer': { data: 'complete', customer: 'no-match', labels: [] },
+  'multiple-matches': { data: 'complete', customer: 'multiple', labels: [] },
+  'restricted': { data: 'complete', customer: 'match', labels: ['RESTRICTED_FLAG'] },
+  inactive: { data: 'complete', customer: 'match', labels: ['INACTIVE'] },
+};
+
+/**
+ * Each axis weighted toward the happy path, the way real traffic is. Note that three of them roll
+ * at once, so a fully clean document is likelier than any single dead end but not the majority —
+ * `random` is a mix to look through, not a happy path with the occasional exception.
+ */
+const RANDOM_DATA = ['complete', 'complete', 'complete', 'complete', 'incomplete'];
+const RANDOM_CUSTOMER = ['match', 'match', 'match', 'match', 'no-match', 'multiple'];
+const RANDOM_LABELS = [[], [], [], [], ['RESTRICTED_FLAG'], ['INACTIVE']];
 const MAX_COUNT = 5000;
 
 // Manual is the one channel that is not a market's own pipeline — an agent uploads in whichever
@@ -201,7 +239,7 @@ function ensureNamesake(customer) {
  * her into a review case. The label still outlives this call — it is a mutation of two systems'
  * state, and the response says so, like the duplicate twin.
  */
-function ensureLabelled(rng, french, label, notes) {
+function ensureLabelled(rng, french, labels, notes) {
   const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
   const labelled = {
     customerId: randomUUID(),
@@ -212,12 +250,16 @@ function ensureLabelled(rng, french, label, notes) {
     zipCode,
   };
   storeFor('directory').write((state) => state.customers.push(labelled));
-  setRestrictions(labelled.customerId, [label]);
-  notes.push(`added ${labelled.firstName} ${labelled.lastName} (${labelled.customerId}) to the Directory roster with Restrictions label ${label}`);
+  setRestrictions(labelled.customerId, labels);
+  notes.push(
+    `added ${labelled.firstName} ${labelled.lastName} (${labelled.customerId}) to the Directory roster ` +
+      `with Restrictions label${labels.length > 1 ? 's' : ''} ${labels.join(' + ')}`,
+  );
   return labelled;
 }
 
-function generate(rng, channel, scenario, market = MARKET_OF[channel]) {
+function generate(rng, channel, variant, market = MARKET_OF[channel]) {
+  const { data, customer: matching, labels } = variant;
   const french = market === 'FRANCE';
   const notes = [];
   // The roster entry the buyer is drawn from, when there is one. Reported, because the id is what
@@ -226,30 +268,45 @@ function generate(rng, channel, scenario, market = MARKET_OF[channel]) {
   let customerId = null;
 
   // --- customer -------------------------------------------------------------------------------
+  // One roster entry, chosen or created, that this document names — or none, for a buyer invented
+  // precisely so nobody matches them. The `multiple` and `labels` treatments then apply to whoever
+  // that turned out to be, which is what lets the three axes combine at all.
   const known = roster();
   let customer;
-  if (scenario === 'unknown-customer') {
+  let source = null;
+
+  if (matching === 'no-match') {
     const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
     // `Nomatch` is Directory's neverMatchLastNames entry: a NoMatch under either mode, including
-    // auto-register, so the scenario reservations however the roster is configured.
+    // auto-register, so this reservations however the roster is configured.
     customer = { firstName: pick(rng, FIRST_NAMES), lastName: 'Nomatch', dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };
-  } else if (scenario === 'restricted' || scenario === 'inactive') {
-    const labelled = ensureLabelled(rng, french, scenario === 'restricted' ? 'RESTRICTED_FLAG' : 'INACTIVE', notes);
-    customerId = labelled.customerId;
-    customer = { firstName: labelled.firstName, lastName: labelled.lastName, dateOfBirth: labelled.dateOfBirth, city: labelled.city, zipCode: labelled.zipCode };
+    if (labels.length) {
+      notes.push(
+        'labels have nobody to attach to here: a no-match buyer is not in the roster, and the ' +
+          'eligibility decision dead-ends on NO_MATCH before any compliance check',
+      );
+    }
+  } else if (labels.length) {
+    source = ensureLabelled(rng, french, labels, notes);
   } else if (known.length === 0) {
     const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
     customer = { firstName: pick(rng, FIRST_NAMES), lastName: pick(rng, LAST_NAMES), dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };
     notes.push('the Directory roster is empty — this customer is invented and will not match');
   } else {
-    const chosen = pick(rng, known);
-    customerId = chosen.customerId;
-    customer = { firstName: chosen.firstName, lastName: chosen.lastName, dateOfBirth: chosen.dateOfBirth, city: chosen.city, zipCode: chosen.zipCode };
-    if (scenario === 'multiple-matches') {
-      const twin = ensureNamesake(chosen);
+    source = pick(rng, known);
+  }
+
+  if (source) {
+    customerId = source.customerId;
+    customer = { firstName: source.firstName, lastName: source.lastName, dateOfBirth: source.dateOfBirth, city: source.city, zipCode: source.zipCode };
+    if (matching === 'multiple') {
+      const twin = ensureNamesake(source);
       if (twin) notes.push(`added duplicate ${twin.firstName} ${twin.lastName} (${twin.customerId}) to the Directory roster`);
       // The match request sends the first name when it has one, and that would narrow back to one.
       customer.firstName = null;
+      if (labels.length) {
+        notes.push('MULTIPLE_MATCHES is decided before compliance is consulted, so these labels will not be reached');
+      }
     }
   }
 
@@ -292,8 +349,8 @@ function generate(rng, channel, scenario, market = MARKET_OF[channel]) {
     })),
   };
 
-  const missing = scenario === 'incomplete' ? breakDocument(rng, document, french) : [];
-  return { document, customerId, scenario, market, missing, notes };
+  const missing = data === 'incomplete' ? breakDocument(rng, document, french) : [];
+  return { document, customerId, variant, market, missing, notes };
 }
 
 /**
@@ -506,10 +563,62 @@ const tryParse = (value) => {
 // The endpoint
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * EXPEDITED and BACKORDER escalate on the order type alone, at the very top of
+ * `AcceptancePolicy.evaluate` — ahead of the customer match, and well ahead of compliance. Worth
+ * saying when the run asked for a label, because the label is then never read and the review reason
+ * is not the one expected.
+ *
+ * Checked here rather than in [generate] because `overrides` are merged afterwards, and the type is
+ * exactly the field someone pins by hand.
+ */
+function noteTypePreemption(generated) {
+  if (!generated.variant.labels.length) return;
+  if (!['EXPEDITED', 'BACKORDER'].includes(generated.document.orderType)) return;
+  generated.notes.push(
+    `${generated.document.orderType} escalates on the order type before compliance is consulted, so ` +
+      'these labels will not be reached — pin a neutral type to see them ' +
+      '(overrides: {"orderType":"RETAIL"})',
+  );
+}
+
+/** `"RESTRICTED_FLAG,INACTIVE"` | `["INACTIVE"]` | `"none"` | `"random"` -> a labels list, or 'invalid'. */
+function parseRestrictions(value) {
+  const wanted = (Array.isArray(value) ? value : String(value).split(','))
+    .map((label) => String(label).trim().toUpperCase())
+    .filter((label) => label.length > 0 && label !== 'NONE');
+  if (wanted.length === 1 && wanted[0] === 'RANDOM') return 'random';
+  return wanted.every((label) => LABELS.includes(label)) ? wanted : 'invalid';
+}
+
+/** The shorthand, then whatever the caller said explicitly, then a roll for anything left random. */
+function resolveVariant(rng, scenario, axes) {
+  const base = scenario === 'random' ? { data: 'random', customer: 'random', labels: 'random' } : SCENARIO_VARIANTS[scenario];
+  const data = axes.data ?? base.data;
+  const customer = axes.customer ?? base.customer;
+  const labels = axes.labels ?? base.labels;
+  return {
+    data: data === 'random' ? pick(rng, RANDOM_DATA) : data,
+    customer: customer === 'random' ? pick(rng, RANDOM_CUSTOMER) : customer,
+    labels: labels === 'random' ? pick(rng, RANDOM_LABELS) : labels,
+  };
+}
+
+/** Drops the axes the caller did not name, so the echo says what was asked rather than what defaulted. */
+const clean = (axes) => Object.fromEntries(Object.entries(axes).filter(([, value]) => value !== null));
+
 async function simulate({ body, query, params }) {
   const options = { ...query, ...(body ?? {}) };
   const requested = params[0] ?? options.channel ?? 'random';
   const scenario = options.scenario ?? 'complete';
+  // The shorthand sets the three axes; an explicit axis then overrides whichever it names, so
+  // `scenario=inactive&data=incomplete` is an incomplete document for a inactive customer — a
+  // combination the old scenario list had no name for.
+  const axes = {
+    data: options.data ?? null,
+    customer: options.customer ?? null,
+    labels: options.labels === undefined ? null : parseRestrictions(options.labels),
+  };
   const count = Math.min(Number(options.count ?? 1), MAX_COUNT);
   const seed = options.seed ?? randomUUID();
   const dryRun = options.dryRun === true || options.dryRun === 'true';
@@ -525,16 +634,24 @@ async function simulate({ body, query, params }) {
   if (scenario !== 'random' && !SCENARIOS.includes(scenario)) {
     return text(400, `Unknown scenario '${scenario}'. Known: ${SCENARIOS.join(', ')}, random`);
   }
+  if (axes.data && axes.data !== 'random' && !DATA.includes(axes.data)) {
+    return text(400, `Unknown data '${axes.data}'. Known: ${DATA.join(', ')}, random`);
+  }
+  if (axes.customer && axes.customer !== 'random' && !CUSTOMERS.includes(axes.customer)) {
+    return text(400, `Unknown customer '${axes.customer}'. Known: ${CUSTOMERS.join(', ')}, random`);
+  }
+  if (axes.labels === 'invalid') {
+    return text(400, `Unknown label. Known: ${LABELS.join(', ')}, none, random (or several, comma-separated)`);
+  }
   if (!Number.isFinite(count) || count < 1) return text(400, `count must be between 1 and ${MAX_COUNT}`);
 
   const rng = rngFor(seed);
   const entries = Array.from({ length: count }, () => {
     const channel = requested === 'random' ? pick(rng, CHANNELS) : requested;
-    // Weighted: a random run should mostly show the happy path, with dead ends as the exception —
-    // the same mix as real traffic, where most documents are fine.
-    const resolved = scenario === 'random' ? pick(rng, ['complete', 'complete', 'complete', ...SCENARIOS.slice(1)]) : scenario;
-    const generated = generate(rng, channel, resolved, channel === 'manual' ? manualMarket : MARKET_OF[channel]);
+    const variant = resolveVariant(rng, scenario, axes);
+    const generated = generate(rng, channel, variant, channel === 'manual' ? manualMarket : MARKET_OF[channel]);
     merge(generated.document, options.overrides);
+    noteTypePreemption(generated);
     return { channel, dryRun, ok: false, ...generated };
   });
 
@@ -549,7 +666,7 @@ async function simulate({ body, query, params }) {
   const results = entries.map((entry) => ({
     channel: entry.channel,
     market: entry.market,
-    scenario: entry.scenario,
+    variant: entry.variant,
     ok: entry.dryRun ? null : entry.ok,
     externalReference: entry.document.externalReference,
     orderType: entry.document.orderType,
@@ -567,7 +684,13 @@ async function simulate({ body, query, params }) {
 
   const delivered = results.filter((result) => result.ok === true).length;
   const status = dryRun || delivered > 0 ? 200 : 502;
-  return json(status, { seed, dryRun, requested: { channel: requested, scenario, count }, delivered, results });
+  return json(status, {
+    seed,
+    dryRun,
+    requested: { channel: requested, scenario, ...clean(axes), count },
+    delivered,
+    results,
+  });
 }
 
 /** A dry run is meant to be read: 20 kB of base64 in the middle of it is not. */
@@ -994,10 +1117,15 @@ const help = () =>
       '  POST /__admin/simulate/{scan-orders|queue-orders|partner-feed|manual}',
       '',
       'Options (JSON body or query string):',
-      '  channel    scan-orders | queue-orders | partner-feed | random     (default: random)',
-      '  scenario   complete | incomplete | unknown-customer | multiple-matches | random',
-      '                                                             (default: complete)',
-      '  count      1..50                                           (default: 1)',
+      '  channel    ' + CHANNELS.join(' | ') + ' | random   (default: random)',
+      '  data       complete | incomplete | random                  (default: complete)',
+      '  customer   match | no-match | multiple | random            (default: match)',
+      '  labels     none | RESTRICTED_FLAG | INACTIVE | random             (default: none)',
+      '             (several at once, comma-separated: RESTRICTED_FLAG,INACTIVE)',
+      '  scenario   shorthand for all three, kept for one-liners:',
+      '             ' + SCENARIOS.join(' | ') + ' | random',
+      '             (an explicit axis overrides the part of it that it names)',
+      '  count      1..' + MAX_COUNT + '                                         (default: 1)',
       '  seed       any string — replays an earlier run exactly     (default: random, returned)',
       '  dryRun     true — build the payloads, send nothing',
       '  overrides  merged into every generated document, e.g. {"customer":{"lastName":"Muller"}}',
@@ -1015,11 +1143,16 @@ const help = () =>
       '  fillData    false — stop at the empty document + its open task, as an agent finds it',
       '  submit      false — fill the data in but leave it RECEIVED, not yet a case',
       '',
-      'Scenarios:',
-      '  complete          registers a order against a real customer from the Directory roster',
-      '  incomplete        required fields dropped -> INCOMPLETE_DATA -> manual-review task',
-      '  unknown-customer  registers, then the eligibility decision dead-ends on NO_MATCH',
-      '  multiple-matches  adds a duplicate to the roster -> eligibility dead-ends on MULTIPLE_MATCHES',
+      'Each axis dead-ends somewhere else, which is the point of separating them:',
+      '  data=incomplete       intake refuses the submit  -> INCOMPLETE_DATA, manual-review task',
+      '  customer=no-match     the eligibility decision   -> NO_MATCH',
+      '  customer=multiple     adds a duplicate to Directory -> MULTIPLE_MATCHES',
+      '  labels=RESTRICTED_FLAG       compliance                 -> escalated for review',
+      '  labels=INACTIVE       compliance                 -> hard reject (before restriction, if both)',
+      '',
+      'They compose: data=incomplete&labels=INACTIVE never reaches compliance, because the document',
+      'never becomes a order. So do EXPEDITED and BACKORDER orders, which escalate on the type alone',
+      'ahead of everything above — the response says so when a run cannot reach what it asked for.',
       '',
       "Stock's movement feed (Kafka -> hold). A deposit credits Stock and publishes the",
       'record, in that order — the reservation it triggers is checked against that balance:',

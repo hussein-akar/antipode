@@ -230,26 +230,50 @@ a real customer, whose accounts Accounts invents and Balances funds — one call
 decided claim with money behind it. Purely random names could not do that: under the default
 `strict` mode an invented name is a genuine `NoMatch`, so every simulated document would dead-end.
 
-Which is why the dead ends are reached **on purpose** instead, each one a different context's decision:
+Which is why the dead ends are reached **on purpose** instead — and along **three independent axes**,
+because that is what they are. Each one stops the document somewhere else:
 
-| `scenario` | what it exercises |
-|---|---|
-| `complete` (default) | passes `OrderSubmission.validate`, matches one customer → claim |
-| `incomplete` | required fields dropped → `INCOMPLETE_DATA` → `ManualReviewRequested` (a tracked decision7) |
-| `unknown-customer` | registers, then the **eligibility decision** dead-ends on `NO_MATCH` (a tracked decision) |
-| `multiple-matches` | a namesake in the roster + no first name → `MULTIPLE_MATCHES` |
-| `aml-flagged` | a fresh, Labels-labelled customer → the decision escalates on `RESTRICTED_FLAG` |
-| `deceased` | the same with `INACTIVE` → hard reject, `PRODUCT_INACTIVE` |
-| `random` | weighted mix — mostly `complete`, as real traffic is |
+| axis | values | where it stops |
+|---|---|---|
+| `data` | `complete` · `incomplete` · `random` | **intake**: required fields dropped → `INCOMPLETE_DATA` → `ManualReviewRequested` (a tracked decision7) |
+| `customer` | `match` · `no-match` · `multiple` · `random` | the **eligibility decision**: `NO_MATCH` (a tracked decision), or `MULTIPLE_MATCHES` |
+| `labels` | `none` · `RESTRICTED_FLAG` · `INACTIVE` · `random` | **compliance**: escalated for review, or hard-rejected `PRODUCT_INACTIVE` |
 
-`multiple-matches` **adds** the namesake it needs (same last name + DOB, different first name and id):
-the seed roster is randomly generated and rarely contains such a pair. `aml-flagged` and `deceased`
-similarly **add** the labelled customer they need — a fresh one rather than a labelled roster pick, so
-later `complete` runs don't quietly start drawing a flagged customer. All three are mutations of state
-that outlive the call, so they are reported in the response — `POST /__admin/reset/directory` (and
+They compose, which is the point of splitting them: `data=incomplete&labels=INACTIVE` is an incomplete
+document for a deceased customer — a combination the old single `scenario` list had no name for, and
+would have had to grow multiplicatively to express. Pass several labels comma-separated
+(`labels=RESTRICTED_FLAG,INACTIVE`) to watch `AcceptancePolicy` reject on deceased before it reviews on restriction.
+
+`scenario` still works as shorthand for the six combinations that were named, and every documented
+one-liner still reads the same way:
+
+| `scenario` | `data` | `customer` | `labels` |
+|---|---|---|---|
+| `complete` (default) | complete | match | — |
+| `incomplete` | incomplete | match | — |
+| `unknown-customer` | complete | no-match | — |
+| `multiple-matches` | complete | multiple | — |
+| `aml-flagged` | complete | match | `RESTRICTED_FLAG` |
+| `deceased` | complete | match | `INACTIVE` |
+| `random` | rolled | rolled | rolled |
+
+An explicit axis overrides the part of the shorthand it names, so `scenario=deceased&data=incomplete`
+is exactly what it looks like.
+
+**A run cannot always reach what it asked for, and says so.** `AcceptancePolicy` decides in order:
+claim type, then the customer match, then rejections, then reviews — so an `EXPEDITED` or `BACKORDER`
+claim escalates before compliance is ever consulted, and `customer=multiple` settles the decision
+before a label is read. Ask for a combination like that and the response carries a note naming what
+pre-empted it rather than leaving you to wonder why the label did nothing.
+
+`customer=multiple` **adds** the namesake it needs (same last name + DOB, different first name and
+id): the seed roster is randomly generated and rarely contains such a pair. A `labels` run likewise
+**adds** the customer it labels — a fresh one rather than a labelled roster pick, so later default
+runs don't quietly start drawing a flagged customer. Both are mutations of state that outlive the
+call, so they are reported in the response — `POST /__admin/reset/directory` (and
 `/__admin/reset/labels`) undoes them.
 
-Other options: `count` (1–50), `seed` (any string — replays a run exactly; the seed used is always
+Other options: `count`, `seed` (any string — replays a run exactly; the seed used is always
 returned), `dryRun` (build the payloads, send nothing), and `overrides`, merged field by field into
 every generated document — `{"customer":{"lastName":"Muller"}}` keeps the rest of the generated
 customer, and an explicit `null` clears a field, which is how to ask for a specific defect. The
