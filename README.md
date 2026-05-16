@@ -201,7 +201,8 @@ curl -X POST localhost:8090/__admin/customers -H 'Content-Type: application/json
 | `GET /__admin/customers` | everyone, joined across the four systems — the read model Jarfish's id pickers use |
 | `GET /__admin/customers/{id}` | one of them |
 | `POST /__admin/customers` | create. **Every field is optional** — an empty body invents a whole, matchable person; `accounts` defaults to the templates, `[]` gives none |
-| `POST /__admin/customers/{id}/accounts` | add one (or an array), with the exact `category`, `status` and `balance` — omit the balance and it opens at that category's `accountTemplates` amount, or Balances's `defaultBalance` for a category no template covers (`GET /__admin/customers` reports both under `accountDefaults`, which is what Jarfish shows you in the field) |
+| `POST /__admin/customers/{id}/accounts` | add one (or an array), with the exact `category`, `status` and `balance` |
+| `GET /__admin/account-defaults` | what an account opens at when that `balance` is omitted — the category's `accountTemplates` amount, or Balances's `defaultBalance` for a category no template covers. Configuration, not contents: it is what a *new* account would hold, which is why it is not in the listing above |
 | `POST /__admin/customers/{id}/labels` | `{"labels":["RESTRICTED_FLAG"]}`, or `[]` to clear |
 
 **Why it is worth the trouble: every number downstream becomes one you chose.** A customer holding

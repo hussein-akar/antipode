@@ -89,19 +89,30 @@ function list({ query }) {
     ...Object.keys(accounts().read().customers),
   ];
   const unique = [...new Set(ids)];
+  // Nothing but the world's contents. This briefly also carried the account-opening defaults, to
+  // save the console a request — and next to an empty `customers` those numbers read as balances
+  // somebody still had, which is the opposite of what a listing should be able to suggest.
   return json(200, {
     total: unique.length,
-    // What an account created without a balance would hold — Accounts's templates, falling back to
-    // Balances's default for a category no template covers. Answered here so a client does not have to
-    // pull two state files to tell you, and so "leave it blank" can be a number on screen rather
-    // than a shrug about templates.
-    accountDefaults: {
-      byCategory: Object.fromEntries(
-        accounts().read().accountTemplates.map((template) => [template.category, template.openingBalance]),
-      ),
-      fallback: balances().read().defaultBalance,
-    },
     customers: unique.slice(0, limit).map(describe).filter(Boolean),
+  });
+}
+
+/**
+ * What an account **would open at** if it were created without a balance — Accounts's templates,
+ * falling back to Balances's default for a category no template covers.
+ *
+ * Its own endpoint because it is configuration, not contents: no money exists until an account does.
+ * Jarfish reads it once to show the amount in the balance field, so "leave it blank" is a number on
+ * screen rather than a shrug about templates.
+ */
+function accountDefaults() {
+  return json(200, {
+    describes: 'what a new account opens at when POST /__admin/customers/{id}/accounts omits a balance',
+    byCategory: Object.fromEntries(
+      accounts().read().accountTemplates.map((template) => [template.category, template.openingBalance]),
+    ),
+    fallback: balances().read().defaultBalance,
   });
 }
 
@@ -267,6 +278,7 @@ function label({ params, body }) {
 
 export const adminRoutes = [
   { method: 'GET', pattern: /^\/__admin\/customers$/, handler: list },
+  { method: 'GET', pattern: /^\/__admin\/account-defaults$/, handler: accountDefaults },
   { method: 'POST', pattern: /^\/__admin\/customers$/, handler: create },
   { method: 'GET', pattern: /^\/__admin\/customers\/([0-9a-fA-F-]{36})$/, handler: ({ params }) =>
     describe(params[0]) ? json(200, describe(params[0])) : text(404, `no customer ${params[0]}`) },

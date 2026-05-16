@@ -800,11 +800,7 @@
     try {
       const response = await fetch('/__admin/customers?limit=200');
       if (!response.ok) return;
-      const { customers, accountDefaults } = await response.json();
-      if (accountDefaults) {
-        defaults = accountDefaults;
-        showDefaultBalance();
-      }
+      const { customers } = await response.json();
       accountsByCustomer.clear();
       for (const customer of customers) accountsByCustomer.set(customer.customerId, customer);
       fill(
@@ -832,7 +828,9 @@
     manualRow.hidden = channelField.value !== 'manual' && channelField.value !== 'random';
   });
 
-  // What a blank balance means, per category — from the same call that fills the pickers.
+  // What a blank balance means, per category. Configuration, so it is fetched once rather than with
+  // every refresh — and from its own endpoint, not the customer listing, where those numbers looked
+  // like balances somebody held.
   let defaults = { byCategory: {}, fallback: '' };
   const categoryField = document.querySelector('#f-account [name="category"]');
   const balanceField = document.querySelector('#f-account [name="balance"]');
@@ -840,6 +838,14 @@
     balanceField.placeholder = defaults.byCategory[categoryField.value] ?? defaults.fallback;
   };
   categoryField.addEventListener('change', showDefaultBalance);
+  fetch('/__admin/account-defaults')
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body) => {
+      if (!body) return;
+      defaults = body;
+      showDefaultBalance();
+    })
+    .catch(() => {});
 
   customerField.addEventListener('input', fillAccounts);
   // Crediting is a deposit's half of the story; a release has nothing to add to the balance.
