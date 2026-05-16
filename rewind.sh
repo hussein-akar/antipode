@@ -8,57 +8,62 @@
 #   ./rewind.sh        # rewind 35 days: past the waiting period, holds matured, reviews due
 #   ./rewind.sh 1      # rewind 1 day: "the next day", for watching daily accrual get frozen
 #
-# What moves, and why it is exactly these:
-#   - orders.payload registeredAt        -> the forecast payout date and the notification gate
-#   - orders.payload claim.interest.startDate -> accrued-to-today grows by N days of interest
-#   - reservation_entries acquired_at / matures_at   -> frozen money matures, so the payout run tries to pay
-#   - reservation_reviews next_review_at  -> scheduled reviews come N days closer (and fall due)
-#   - reservation_pools watched_since              -> the deposit-watching window ages, so provable rest
-#                                                 (a tracked decision) starts proving: past-forecast freezes and the
-#                                                 true-up button mature instantly on old balance
-#   - reservation_receipts value_date      -> young deposits age toward rested
-# Payment value dates are left alone: they only exist once a payout executed, and rewinding an
-# executed payment would rewrite history rather than age it.
+#   ./rewind.sh 35 --customer    <uuid>   # only that customer's world; everyone else's clock stands
+#   ./rewind.sh 35 --claim <uuid>   # the same, reached by case: resolved to its customer first,
+#                                         # because a pool covers the sum of what that customer owes
+#
+# The statements live in rewind.sql, which `POST /__admin/rewind` (the console button) reads too —
+# one file, so the two ways of doing this cannot drift apart. This one runs it through the container's
+# own psql, which needs nothing installed here; the console's runs it over the wire from the mock
+# server, which cannot reach docker.
 #
 # Local dev only. It mutates the compose Postgres in place; POST /__admin/reset does not undo it —
 # drop and recreate the stack for a clean slate.
 set -euo pipefail
 
-DAYS="${1:-35}"
-case "$DAYS" in (*[!0-9]*|'') echo "usage: $0 [days]" >&2; exit 1;; esac
+# Both ids are substituted into SQL, so this is the guard that keeps them from being anything else.
+is_uuid() {
+  printf '%s' "$1" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+}
+
+usage() { echo "usage: $0 [days] [--customer <uuid> | --claim <uuid>]" >&2; exit 1; }
+
+DAYS=35
+CUSTOMER=""
+CLAIM=""
+case "${1:-}" in ('') ;; (*[!0-9]*) ;; (*) DAYS="$1"; shift;; esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    (--customer) CUSTOMER="${2:-}"; shift 2 || usage;;
+    (--claim) CLAIM="${2:-}"; shift 2 || usage;;
+    (*) usage;;
+  esac
+done
+case "$DAYS" in (*[!0-9]*|'') usage;; esac
+[ -n "$CUSTOMER" ] && [ -n "$CLAIM" ] && { echo "pass --customer or --claim, not both" >&2; exit 1; }
 
 CONTAINER="${POSTGRES_CONTAINER:-myservice-postgres-1}"
+SQL_FILE="$(dirname "$0")/rewind.sql"
+PSQL="docker exec -i $CONTAINER psql -q -U myuser -d mydatabase"
 
-docker exec -i "$CONTAINER" psql -q -U myuser -d mydatabase <<SQL
-UPDATE claims SET payload =
-  jsonb_set(
-    CASE WHEN payload #>> '{claim,interest,startDate}' IS NOT NULL
-      THEN jsonb_set(payload, '{claim,interest,startDate}',
-             to_jsonb(to_char((payload #>> '{claim,interest,startDate}')::date - ${DAYS}, 'YYYY-MM-DD')))
-      ELSE payload END,
-    '{registeredAt}',
-    to_jsonb(to_char(((payload ->> 'registeredAt')::timestamptz - interval '${DAYS} days') AT TIME ZONE 'UTC',
-                     'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-  );
+# A claim id is only a way of naming its customer — the pool it belongs to is theirs, not the
+# case's. Resolved here so the SQL below never has to know the difference.
+if [ -n "$CLAIM" ]; then
+  is_uuid "$CLAIM" || { echo "--claim must be a UUID" >&2; exit 1; }
+  CUSTOMER="$($PSQL -t -A -c "SELECT customer_id FROM claims WHERE id = '$CLAIM'" | tr -d '[:space:]')"
+  [ -n "$CUSTOMER" ] || { echo "no claim $CLAIM, or it has no customer yet" >&2; exit 1; }
+  echo "claim $CLAIM belongs to customer $CUSTOMER"
+fi
 
-UPDATE reservation_entries
-SET acquired_at = acquired_at - interval '${DAYS} days',
-    matures_at  = matures_at  - interval '${DAYS} days';
+if [ -n "$CUSTOMER" ]; then
+  is_uuid "$CUSTOMER" || { echo "--customer must be a UUID" >&2; exit 1; }
+  SCOPE="customer_id = '$CUSTOMER'"
+  WHOSE=" for customer $CUSTOMER"
+else
+  SCOPE="TRUE"
+  WHOSE=""
+fi
 
-UPDATE reservation_reviews
-SET next_review_at = next_review_at - interval '${DAYS} days',
-    scheduled_at   = scheduled_at   - interval '${DAYS} days';
+sed -e "s/@DAYS@/${DAYS}/g" -e "s/@SCOPE@/${SCOPE}/g" "$SQL_FILE" | $PSQL
 
-UPDATE reservation_pools
-SET watched_since = watched_since - interval '${DAYS} days';
-
-UPDATE reservation_receipts
-SET value_date  = value_date  - interval '${DAYS} days',
-    recorded_at = recorded_at - interval '${DAYS} days';
-
-SELECT count(*) AS claims_rewound FROM claims;
-SELECT count(*) FILTER (WHERE matures_at <= now()) AS holds_now_matured FROM reservation_entries;
-SELECT count(*) FILTER (WHERE next_review_at <= now()) AS reviews_now_due FROM reservation_reviews;
-SQL
-
-echo "rewound ${DAYS} day(s) — the review sweep (every 10 min) and the payout run pick it up on their next tick"
+echo "rewound ${DAYS} day(s)${WHOSE} — the review sweep (every 10 min) and the payout run pick it up on their next tick"

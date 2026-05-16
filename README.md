@@ -42,11 +42,11 @@ profile to point every real adapter at it:
 ./gradlew bootRun --args='--spring.profiles.active=local'
 ```
 
-Then open <http://localhost:8090/> for the console — every endpoint below as a form, with the
+Then open <http://localhost:8090/> for **Jarfish**, this server's console — every endpoint below as a form, with the
 options in dropdowns and the response beside them. The id fields offer the customers and accounts
 the app has actually asked about (read from the request log, so the list stays small and current),
 URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the form you are in. It is
-`console.html`, served from disk on each request, so editing it needs no restart.
+`jarfish.html`, served from disk on each request, so editing it needs no restart.
 
 Standalone, without Docker (Node 18+, no `npm install` — there are no dependencies):
 
@@ -70,7 +70,8 @@ cd mocks && node server.mjs                       # or: MOCK_PORT=8091 node serv
 ```
 server.mjs          routing, fault injection, request log, admin API
 simulate.mjs        the other direction: publishing documents and deposits *into* the app
-console.html        the admin API with buttons on it, served at /
+jarfish.html        the admin API with buttons on it, served at /
+rewind.sql          the time machine's statements, shared by rewind.sh and POST /__admin/rewind
 services/           one module per external system: its endpoints and its rules
 lib/                store, HTTP, money, AMQP publishing, Kafka producer, PDF rendering
 seed/               committed starting state, one file per system
@@ -364,10 +365,39 @@ curl -X POST 'localhost:8090/__admin/simulate/deposit?amount=5000.00&credit=fals
 
 The one thing no admin endpoint can fake is **time**: the waiting period (`registeredAt` + 1 month
 + 1 day), hold maturity, and the lever-3 review dates are all real clocks, deliberately not
-configurable. `./rewind.sh N` simulates N elapsed days by rewinding every past-anchored timestamp
-instead — the claim's `registeredAt` and its interest `startDate`, every hold's
-`acquired_at`/`matures_at`, and the scheduled review dates. A world where everything happened N
-days earlier is indistinguishable from a world where N days have passed.
+configurable. Rewinding every past-anchored timestamp simulates N elapsed days instead — the
+claim's `registeredAt` and its interest `startDate`, every hold's `acquired_at`/`matures_at`,
+the scheduled review dates, `watched_since` and the observed deposits. A world where everything
+happened N days earlier is indistinguishable from a world where N days have passed.
+
+Two ways to run it, one set of statements (`rewind.sql`, so they cannot drift apart):
+
+```bash
+./rewind.sh 35                                    # from the host, through the container's psql
+curl -X POST localhost:8090/__admin/rewind -d '{"days":35}'   # or the button in Jarfish
+```
+
+**Scope it to one case, or age everything.** Once the database holds more than one claim, a
+whole-world rewind drags every other clock with it:
+
+```bash
+./rewind.sh 35 --customer <uuid>          # only their claims, pool, holds, reviews, deposits
+./rewind.sh 35 --claim <uuid>       # the same, named by case
+curl -X POST localhost:8090/__admin/rewind -d '{"days":35,"orderId":"…"}'
+```
+
+A claim id is **resolved to its customer** first, and the response says so. It has to be: a
+hold pool covers the sum of everything that customer owes, so ageing one claim while its
+holds and reviews stood still would produce a world that cannot exist. Everything the SQL touches
+carries `customer_id`, so the scope is one predicate throughout — including the counts it reports
+back, which therefore describe what was actually moved.
+
+The endpoint exists because the script cannot work from inside the mock server — it shells out to
+`docker exec`, and there is no docker in that container. What there is, is a route to the database
+on the compose network, so `lib/postgres.mjs` speaks the wire protocol to it directly: the same
+no-dependencies bargain `lib/kafka.mjs` makes, for the same reason. It is also the one call in this
+whole server that touches the **app's** database rather than playing an external system — worth
+knowing before reaching for it.
 
 The demo it was built for — **the payout date arrives, the payment fails, and daily accrual gets
 frozen day by day (a tracked decision4 lever 3, a tracked decision)**:
@@ -417,7 +447,8 @@ it — recreate the stack for a clean slate.
 | `GET|POST|DELETE /__admin/faults` | fault injection, below |
 | `GET /__admin/simulate` · `POST /__admin/simulate/{claims\|scan-intake\|queue-intake\|partner-feed}` | [publish a document into the app](#simulating-inbound-documents) |
 | `POST /__admin/simulate/{deposit\|hold-release}` | [credit an account and announce it on Balances's feed](#simulating-account-operations) |
-| `GET /` · `GET /__admin/console` | the console — every endpoint here as a form |
+| `GET /` · `GET /__admin/jarfish` | Jarfish, the console — every endpoint here as a form |
+| `POST /__admin/rewind` | `{"days":35}`, optionally `customerId` or `orderId` — [age the world](#aging-the-world--rewindsh) without leaving the browser |
 | `PUT /__admin/balances/accounts/{accountId}` | `{"balance":"100.00"}` — set a balance directly |
 | `POST /__admin/fees/fees/{feeId}/charge` | publish `CHARGED` now |
 | `POST /__admin/fees/fees/{feeId}/refund` | publish `REFUNDED` (`{"amount":"10.00"}`) |

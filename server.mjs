@@ -32,13 +32,15 @@ import * as fees from './services/fees.mjs';
 import * as labels from './services/labels.mjs';
 import * as holds from './services/holds.mjs';
 
+import { adminRoutes as rewindRoutes } from './rewind.mjs';
 import { adminRoutes as simulateRoutes } from './simulate.mjs';
 
 import { empty, html, json, readBody, text, writeResult } from './lib/http.mjs';
 import { dataDir, knownStores, storeFor } from './lib/store.mjs';
 
 const services = [directory, balances, accounts, fees, labels, holds];
-const consoleFile = join(dirname(fileURLToPath(import.meta.url)), 'console.html');
+/** Jarfish: this server's own console. Named, because "the console" is what every project has one of. */
+const jarfishFile = join(dirname(fileURLToPath(import.meta.url)), 'jarfish.html');
 const port = Number(process.env.MOCK_PORT || 8090);
 const requestLogLimit = Number(process.env.MOCK_REQUEST_LOG_LIMIT || 500);
 const requestLog = [];
@@ -51,10 +53,10 @@ const faults = () => storeFor('faults');
 
 const adminRoutes = [
   { method: 'GET', pattern: /^\/__admin\/?$/, handler: () => text(200, index()) },
-  // The admin API with buttons on it (console.html). Read from disk per request, like everything
+  // The admin API with buttons on it (jarfish.html). Read from disk per request, like everything
   // else here, so editing the page needs no restart. Also served from `/`, which is what a browser
   // pointed at this port asks for.
-  { method: 'GET', pattern: /^\/__admin\/console$/, handler: () => html(200, readFileSync(consoleFile, 'utf8')) },
+  { method: 'GET', pattern: /^\/__admin\/jarfish$/, handler: () => html(200, readFileSync(jarfishFile, 'utf8')) },
   { method: 'GET', pattern: /^\/__admin\/health$/, handler: () => json(200, { status: 'UP', services: services.map((s) => s.name) }) },
 
   {
@@ -125,6 +127,9 @@ const adminRoutes = [
   // The other direction: not a system we answer, but the three channels that call *us* — see
   // simulate.mjs. `GET /__admin/simulate` documents itself.
   ...simulateRoutes,
+
+  // Not a system at all: the app's own clock, wound back. See rewind.mjs for why that lives here.
+  ...rewindRoutes,
 ];
 
 /** Store lookup for the `{system}` admin paths. A name we don't recognise is a 404, not a new empty
@@ -212,7 +217,7 @@ async function handle(req, res) {
   const query = Object.fromEntries(url.searchParams);
   const ctx = { req, body, headers: req.headers, idempotencyKey, query, params: [] };
 
-  if (pathname === '/') return writeResult(res, html(200, readFileSync(consoleFile, 'utf8')));
+  if (pathname === '/') return writeResult(res, html(200, readFileSync(jarfishFile, 'utf8')));
 
   if (pathname.startsWith('/__admin')) {
     const matched = resolve(adminRoutes, method, pathname);
@@ -287,5 +292,5 @@ createServer((req, res) => {
   console.log(`MyService external-system mocks listening on http://localhost:${port}`);
   console.log(`  systems: ${services.map((s) => s.name).join(', ')}`);
   console.log(`  state:   ${dataDir}${existsSync(dataDir) ? '' : ' (creating)'}  · stores: ${knownStores().join(', ')}`);
-  console.log(`  admin:   GET /__admin  ·  console: http://localhost:${port}/`);
+  console.log(`  admin:   GET /__admin  ·  jarfish: http://localhost:${port}/`);
 });

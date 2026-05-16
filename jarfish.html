@@ -1,5 +1,5 @@
 <!--
-  The admin API with buttons on it — served by server.mjs at GET / and GET /__admin/console.
+  Jarfish — the admin API with buttons on it, served by server.mjs at GET / and GET /__admin/jarfish.
 
   Everything here is a form over an endpoint that already existed; nothing is a second way of doing
   something. The reason it earns a file is that the two simulation endpoints have a dozen options
@@ -10,7 +10,7 @@
   Same rules as the rest of this directory: no dependencies, no build, one file. It is read from disk
   on every request, so an edit shows up on the next reload.
 -->
-<title>MyService mocks</title>
+<title>Jarfish</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -138,8 +138,8 @@
 </style>
 
 <header>
-  <h1>MyService mocks</h1>
-  <span class="sub">every external system, plus the channels that call us</span>
+  <h1>Jarfish</h1>
+  <span class="sub">every external system MyService calls, plus the channels that call it</span>
   <span class="sub">
     <a href="/__admin" target="_blank">route index</a> ·
     <a href="/__admin/simulate" target="_blank">simulate help</a> ·
@@ -294,6 +294,34 @@
           <label>dry run <input name="dryRun" type="checkbox"></label>
           <button>Publish</button>
         </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Age the world</h2>
+      <p class="hint">
+        The one thing no admin endpoint can fake is <strong>time</strong>: the waiting period
+        (registration + 1 month + 1 day), hold maturity and the review dates are real clocks,
+        deliberately not configurable. So this rewinds every past-anchored timestamp instead — a
+        world where everything happened N days earlier is the same as one where N days have passed.
+        It writes to the app's database, and <code>reset</code> does not undo it.
+      </p>
+      <form id="f-rewind">
+        <div class="row">
+          <label class="w-sm">days <input class="w-sm" name="days" type="number" min="1" max="3650" value="35"></label>
+          <label>customerId
+            <input class="w-uuid" name="customerId" list="dl-customers" placeholder="(everything)">
+          </label>
+          <label>or orderId
+            <input class="w-uuid" name="orderId" placeholder="(resolved to its customer)">
+          </label>
+          <button>Rewind</button>
+        </div>
+        <p class="hint" style="margin-top:8px">
+          35 clears the waiting period · 1 is “the next day”, for watching accrual reservation day by day.
+          Scope it and everyone else's clock stands still; a order id resolves to its customer
+          first, because the pool covers the sum of what that customer owes.
+        </p>
       </form>
     </section>
 
@@ -556,6 +584,11 @@
       credit: v.type === 'DEPOSIT' && v.credit !== 'on' ? false : undefined,
       dryRun: v.dryRun === 'on' ? true : undefined,
     }),
+  }));
+
+  wire('f-rewind', (v) => ({
+    path: '/__admin/rewind',
+    body: clean({ days: Number(v.days || 35), customerId: v.customerId, orderId: v.orderId }),
   }));
 
   wire('f-balances', (v) => ({
