@@ -198,16 +198,28 @@
     <section>
       <h2>Accounts &amp; labels</h2>
       <p class="hint">
-        Paste a customerId and click, as many times as you like — each button adds one account of
-        that type, at the balance and status beside it. The type is the §7 allocation order, so the
-        order these get emptied in is the order they are listed. A <code>BLOCKED</code> account
-        escalates the eligibility decision, <code>CLOSED</code> drops out of the allocation order, and
-        a customer with no open account at all is a hard reject.
+        Paste a customerId and add accounts one at a time, as many as you like. Leave
+        <code>balance</code> blank for the amount shown, which is what that category opens with. The
+        category is the §7 allocation order — <code>MAIN</code> is emptied first — and the status is
+        the eligibility branch: <code>BLOCKED</code> escalates the decision, <code>CLOSED</code>
+        drops out of the allocation order, and a customer with no open account at all is a hard reject.
       </p>
       <form id="f-account">
         <div class="row">
           <label>customerId <input class="w-uuid" name="customerId" list="dl-customers" required></label>
-          <label class="w-md">balance <input class="w-md" name="balance" placeholder="the template's"></label>
+          <label>category
+            <select name="category">
+              <option>MAIN</option>
+              <option>SPACES</option>
+              <option>BULK</option>
+              <option>BULK_NO_CODE</option>
+              <option>SAVINGS</option>
+              <option>FREELANCE</option>
+              <option>JOINT</option>
+              <option>INVESTMENT</option>
+              <option>KIDS</option>
+            </select>
+          </label>
           <label>status
             <select name="status">
               <option>ACTIVE</option>
@@ -216,20 +228,11 @@
               <option>SEIZED</option>
             </select>
           </label>
-        </div>
-        <!-- One button per account type rather than a dropdown and a submit: giving somebody a main,
-             two spaces and a savings is then four clicks with nothing to re-select in between, which
-             is how account sets actually get built. The category rides on the submitter. -->
-        <div class="row" style="margin-top:10px">
-          <button name="category" value="MAIN">MAIN</button>
-          <button name="category" value="SPACES">SPACES</button>
-          <button name="category" value="BULK">BULK</button>
-          <button name="category" value="BULK_NO_CODE">BULK_NO_CODE</button>
-          <button name="category" value="RESERVE">SAVINGS</button>
-          <button name="category" value="FREELANCE">FREELANCE</button>
-          <button name="category" value="SHARED">JOINT</button>
-          <button name="category" value="INVESTMENT">INVESTMENT</button>
-          <button name="category" value="KIDS">KIDS</button>
+          <!-- The placeholder is the balance this category would actually get if left blank, kept in
+               step with the templates by refreshIds(). "the template's" was true and told you
+               nothing. -->
+          <label class="w-md">balance <input class="w-md" name="balance"></label>
+          <button>Add account</button>
         </div>
       </form>
       <form id="f-labels" style="margin-top:10px">
@@ -796,7 +799,11 @@
     try {
       const response = await fetch('/__admin/customers?limit=200');
       if (!response.ok) return;
-      const { customers } = await response.json();
+      const { customers, accountDefaults } = await response.json();
+      if (accountDefaults) {
+        defaults = accountDefaults;
+        showDefaultBalance();
+      }
       accountsByCustomer.clear();
       for (const customer of customers) accountsByCustomer.set(customer.customerId, customer);
       fill(
@@ -823,6 +830,15 @@
   channelField.addEventListener('change', () => {
     manualRow.hidden = channelField.value !== 'manual' && channelField.value !== 'random';
   });
+
+  // What a blank balance means, per category — from the same call that fills the pickers.
+  let defaults = { byCategory: {}, fallback: '' };
+  const categoryField = document.querySelector('#f-account [name="category"]');
+  const balanceField = document.querySelector('#f-account [name="balance"]');
+  const showDefaultBalance = () => {
+    balanceField.placeholder = defaults.byCategory[categoryField.value] ?? defaults.fallback;
+  };
+  categoryField.addEventListener('change', showDefaultBalance);
 
   customerField.addEventListener('input', fillAccounts);
   // Crediting is a deposit's half of the story; a release has nothing to add to the balance.

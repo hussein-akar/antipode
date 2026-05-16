@@ -90,6 +90,16 @@ function list({ query }) {
   const unique = [...new Set(ids)];
   return json(200, {
     total: unique.length,
+    // What an account created without a balance would hold — Accounts's templates, falling back to
+    // Balances's default for a category no template covers. Answered here so a client does not have to
+    // pull two state files to tell you, and so "leave it blank" can be a number on screen rather
+    // than a shrug about templates.
+    accountDefaults: {
+      byCategory: Object.fromEntries(
+        accounts().read().accountTemplates.map((template) => [template.category, template.openingBalance]),
+      ),
+      fallback: balances().read().defaultBalance,
+    },
     customers: unique.slice(0, limit).map(describe).filter(Boolean),
   });
 }
