@@ -18,7 +18,9 @@
  * dumps and a spreadsheet. Jarfish's id pickers read it.
  */
 
-import { derivedUuid, json, text } from './lib/http.mjs';
+import { randomUUID } from 'node:crypto';
+
+import { json, text } from './lib/http.mjs';
 import { toCents, toDecimal } from './lib/money.mjs';
 import { storeFor } from './lib/store.mjs';
 import { ensureAccount } from './services/balances.mjs';
@@ -111,8 +113,10 @@ function addAccount(customerId, spec, notes) {
     notes.push(`status ${status} is not one Accounts uses — the app will parse it as UNKNOWN and keep the account`);
   }
 
-  const accounts = accounts().read().customers[customerId]?.accounts ?? [];
-  const accountId = spec.accountId ?? derivedUuid(customerId, 'jarfish-account', String(accounts.length));
+  // Random, not derived from the customer: Accounts's *fallback* derives ids so that inventing the
+  // same customer's accounts twice yields the same ids, which matters when nobody wrote them down.
+  // These are written down.
+  const accountId = spec.accountId ?? randomUUID();
   const balance = toDecimal(toCents(spec.balance ?? templateBalance(category)));
 
   accounts().write((state) => {
@@ -136,19 +140,18 @@ const templateBalance = (category) =>
   accounts().read().accountTemplates.find((template) => template.category === category)?.openingBalance ??
   balances().read().defaultBalance;
 
-function create({ body }) {
-  const request = body ?? {};
-  const lastName = request.lastName ? String(request.lastName).trim() : null;
-  if (!lastName) {
-    return text(400, 'lastName is required — it is what Directory matches on (last name + date of birth, or last name + city + zip)');
-  }
-  if (request.customerId && !UUID.test(String(request.customerId))) {
-    return text(400, `customerId must be a UUID (got ${JSON.stringify(request.customerId)})`);
-  }
-
-  const customerId = request.customerId ?? derivedUuid(lastName, request.firstName ?? '', request.dateOfBirth ?? '', String(Date.now()));
-  if (describe(customerId)) return text(409, `customer ${customerId} already exists — add accounts to them instead`);
-
+/**
+ * Write a person into all four systems that have an opinion about one, and return them as [describe]
+ * sees them.
+ *
+ * Exported because simulate.mjs needs the same thing: with no seeded roster, a generated document
+ * has nobody to name, and inventing a customer who exists on paper but in no system would dead-end
+ * every run on NO_MATCH. One code path for "a customer comes into existence", so a simulated one and
+ * a deliberate one are the same kind of thing.
+ */
+export function createCustomer(request) {
+  const lastName = String(request.lastName).trim();
+  const customerId = request.customerId ?? randomUUID();
   const notes = [];
   const person = {
     customerId,
@@ -188,7 +191,25 @@ function create({ body }) {
   }
 
   console.log(`[jarfish] created customer ${customerId} (${person.firstName ?? ''} ${lastName}) with ${specs.length} account(s)`);
-  return json(201, { ...describe(customerId), ...(notes.length ? { notes } : {}) });
+  // `person` as well as the joined view: a caller that needs the fields back (simulate, writing them
+  // onto a document) should not have to take a display name apart to get them.
+  return { customer: describe(customerId), person, notes };
+}
+
+function create({ body }) {
+  const request = body ?? {};
+  if (!request.lastName || !String(request.lastName).trim()) {
+    return text(400, 'lastName is required — it is what Directory matches on (last name + date of birth, or last name + city + zip)');
+  }
+  if (request.customerId && !UUID.test(String(request.customerId))) {
+    return text(400, `customerId must be a UUID (got ${JSON.stringify(request.customerId)})`);
+  }
+  if (request.customerId && describe(request.customerId)) {
+    return text(409, `customer ${request.customerId} already exists — add accounts to them instead`);
+  }
+
+  const { customer, notes } = createCustomer(request);
+  return json(201, { ...customer, ...(notes.length ? { notes } : {}) });
 }
 
 function addAccounts({ params, body }) {

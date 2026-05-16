@@ -179,8 +179,7 @@
           <label>accounts
             <select name="accounts">
               <option value="templates">the four templates</option>
-              <option value="main">one MAIN</option>
-              <option value="none">none — hard-rejects</option>
+              <option value="none">none — add them below</option>
             </select>
           </label>
           <label>labels
@@ -199,26 +198,16 @@
     <section>
       <h2>Accounts &amp; labels</h2>
       <p class="hint">
-        Give someone an account holding exactly what you want, or change what compliance says about
-        them. A <code>BLOCKED</code> account escalates the eligibility decision, <code>CLOSED</code>
-        drops out of the allocation order, and a customer with no open account at all is a hard reject.
+        Paste a customerId and click, as many times as you like — each button adds one account of
+        that type, at the balance and status beside it. The type is the §7 allocation order, so the
+        order these get emptied in is the order they are listed. A <code>BLOCKED</code> account
+        escalates the eligibility decision, <code>CLOSED</code> drops out of the allocation order, and
+        a customer with no open account at all is a hard reject.
       </p>
       <form id="f-account">
         <div class="row">
           <label>customerId <input class="w-uuid" name="customerId" list="dl-customers" required></label>
-          <label>category
-            <select name="category">
-              <option>MAIN</option>
-              <option>BULK</option>
-              <option>BULK_NO_CODE</option>
-              <option>SPACES</option>
-              <option>SAVINGS</option>
-              <option>INVESTMENT</option>
-              <option>JOINT</option>
-              <option>FREELANCE</option>
-              <option>KIDS</option>
-            </select>
-          </label>
+          <label class="w-md">balance <input class="w-md" name="balance" placeholder="the template's"></label>
           <label>status
             <select name="status">
               <option>ACTIVE</option>
@@ -227,8 +216,20 @@
               <option>SEIZED</option>
             </select>
           </label>
-          <label class="w-md">balance <input class="w-md" name="balance" placeholder="1250.00"></label>
-          <button>Add account</button>
+        </div>
+        <!-- One button per account type rather than a dropdown and a submit: giving somebody a main,
+             two spaces and a savings is then four clicks with nothing to re-select in between, which
+             is how account sets actually get built. The category rides on the submitter. -->
+        <div class="row" style="margin-top:10px">
+          <button name="category" value="MAIN">MAIN</button>
+          <button name="category" value="SPACES">SPACES</button>
+          <button name="category" value="BULK">BULK</button>
+          <button name="category" value="BULK_NO_CODE">BULK_NO_CODE</button>
+          <button name="category" value="RESERVE">SAVINGS</button>
+          <button name="category" value="FREELANCE">FREELANCE</button>
+          <button name="category" value="SHARED">JOINT</button>
+          <button name="category" value="INVESTMENT">INVESTMENT</button>
+          <button name="category" value="KIDS">KIDS</button>
         </div>
       </form>
       <form id="f-labels" style="margin-top:10px">
@@ -694,7 +695,7 @@
       legalEntity: v.legalEntity,
       labels: v.labels || undefined,
       // "templates" is the server's own default, so it is the one choice worth not sending.
-      accounts: v.accounts === 'none' ? [] : v.accounts === 'main' ? [{ category: 'MAIN' }] : undefined,
+      accounts: v.accounts === 'none' ? [] : undefined,
     }),
   }));
 

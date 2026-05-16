@@ -60,10 +60,10 @@ import { decimal, encodeJson, toCents, toDecimal } from './lib/money.mjs';
 import { renderPdf } from './lib/pdf.mjs';
 import { putSigned } from './lib/s3.mjs';
 import { storeFor } from './lib/store.mjs';
+import { createCustomer } from './customers.mjs';
 import { findMatches } from './services/directory.mjs';
 import { credit } from './services/balances.mjs';
 import { customerFor } from './services/accounts.mjs';
-import { setRestrictions } from './services/labels.mjs';
 import { releaseAgainstAccount } from './services/reservations.mjs';
 
 const appUrl = process.env.MOCK_APP_URL || 'http://host.docker.internal:8080';
@@ -210,7 +210,7 @@ function roster() {
  * Give `customer` a duplicate so the document can genuinely match two people.
  *
  * `MULTIPLE_MATCHES` is a real branch of the eligibility decision, and with a randomly generated
- * roster (generate_seed.mjs) there is usually no pair sharing a last name and DOB to trigger it. So
+ * roster there is usually no pair sharing a last name and DOB to trigger it. So
  * the scenario creates the condition it needs and reports it — visibly, in the response, because it
  * is a mutation of Directory's state that outlives the call.
  */
@@ -241,22 +241,31 @@ function ensureNamesake(customer) {
  * state, and the response says so, like the duplicate twin.
  */
 function ensureLabelled(rng, french, labels, notes) {
-  const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
-  const labelled = {
-    customerId: randomUUID(),
-    firstName: pick(rng, FIRST_NAMES),
-    lastName: pick(rng, LAST_NAMES),
-    dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))),
-    city,
-    zipCode,
-  };
-  storeFor('directory').write((state) => state.customers.push(labelled));
-  setRestrictions(labelled.customerId, labels);
+  const labelled = invent(rng, french, { labels, legalEntity: french ? 'FRANCE' : 'GERMANY' }, notes);
   notes.push(
     `added ${labelled.firstName} ${labelled.lastName} (${labelled.customerId}) to the Directory roster ` +
       `with Restrictions label${labels.length > 1 ? 's' : ''} ${labels.join(' + ')}`,
   );
   return labelled;
+}
+
+/**
+ * A random person, created for real — Directory, Accounts, Stock and Restrictions — through the same call
+ * Jarfish uses. Accounts included, because a customer with none hard-rejects on eligibility, which
+ * is never what a generated document is trying to demonstrate.
+ */
+function invent(rng, french, extra, notes) {
+  const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
+  const created = createCustomer({
+    firstName: pick(rng, FIRST_NAMES),
+    lastName: pick(rng, LAST_NAMES),
+    dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))),
+    city,
+    zipCode,
+    ...extra,
+  });
+  notes.push(...created.notes);
+  return created.person;
 }
 
 function generate(rng, channel, variant, market = MARKET_OF[channel]) {
@@ -290,9 +299,12 @@ function generate(rng, channel, variant, market = MARKET_OF[channel]) {
   } else if (labels.length) {
     source = ensureLabelled(rng, french, labels, notes);
   } else if (known.length === 0) {
-    const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
-    customer = { firstName: pick(rng, FIRST_NAMES), lastName: pick(rng, LAST_NAMES), dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };
-    notes.push('the Directory roster is empty — this customer is invented and will not match');
+    // Nobody to draw from — the state a reset leaves. Create one for real rather than inventing a
+    // name that matches nothing: a document naming someone who exists in no system dead-ends on
+    // NO_MATCH, which is a poor way to greet a fresh world. Registered like any other customer, so
+    // the next document can draw them again.
+    source = invent(rng, french, {}, notes);
+    notes.push('the roster was empty, so this customer was created (with the standard accounts) — build one deliberately with POST /__admin/customers');
   } else {
     source = pick(rng, known);
   }

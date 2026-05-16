@@ -48,10 +48,11 @@ the app has actually asked about (read from the request log, so the list stays s
 URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the form you are in. It is
 `jarfish.html`, served from disk on each request, so editing it needs no restart.
 
-**The world persists.** `data/` is created from the committed `seed/` when it is missing and kept
-otherwise, so restarting the container no longer invents a new cast — which used to leave every case
-in the app's database pointing at customers who no longer existed. `POST /__admin/reset` puts it back
-to the seed when you want that.
+**The world starts empty and persists.** There is no seeded cast: `POST /__admin/reset` leaves a
+world with nobody in it, and you build the one you want ([Building a world](#building-a-world)).
+`data/` is kept across restarts, so the container no longer invents a fresh set of strangers on every
+boot — which used to leave every case in the app's database pointing at customers who no longer
+existed.
 
 Standalone, without Docker (Node 18+, no `npm install` — there are no dependencies):
 
@@ -95,10 +96,10 @@ Real matching against the roster in `directory.json`, using the adapter's own ru
 last name + city + zip when the document has no DOB (a tracked decision); a first name narrows further. None / one /
 several ⇒ `NoMatch` / `Match` / `MultipleMatches`.
 
-The seeded roster is the same four people as `DirectoryStubRoster.SEED` — same ids, names, dates and
-addresses — so the in-process stub and this server answer identically, and an id means the same person
-however the app is configured. Everyone else is added deliberately: see
-[Building a world](#building-a-world).
+The roster starts **empty**, and everyone in it got there because something asked for them — a
+`POST /__admin/customers`, or a simulated document that had nobody to name. Ids are minted at that
+moment and are random: there is no fixed cast to memorise, and nothing pre-baked to be surprised by.
+See [Building a world](#building-a-world).
 
 - **Anna + Bernd Schmidt** share a last name and DOB — search without a first name for
   `MULTIPLE_MATCHES`. `POST /api/customers/search` itself doesn't collapse this the way the app's
@@ -122,11 +123,9 @@ identical on every later call. That is the **fallback** — it covers customers 
 simulate invents for the label and namesake scenarios); for a customer you care about, say what you
 want instead: [Building a world](#building-a-world).
 
-Seeded: `1111…1111` (Hussein Akar) has four accounts in draining order including one `CLOSED`;
-`0000…0000` has **no accounts** — eligibility hard-rejects, and it is deliberately absent from the
-Directory roster so no generated document can draw it by accident. Flip any account to
-`CLOSED`/`BLOCKED` (in `accounts.json`, or by adding one from Jarfish) and
-`AccountsBalancesAccountFunds` drops it from the draining order.
+Nothing is seeded, so every account is one somebody asked for. A customer created with no accounts
+hard-rejects on eligibility; one with a `CLOSED` or `BLOCKED` account has it dropped from the draining
+order by `AccountsBalancesAccountFunds` — both a click away in Jarfish, or an edit in `accounts.json`.
 
 ### Balances — `POST /api/accounts/balances`, `POST /api/payments`
 
@@ -178,10 +177,11 @@ which applies to the next request.
 
 ## Building a world
 
-Four systems have an opinion about a customer — Directory says they exist, Accounts says what they
-hold, Balances says what is in it, Labels says what compliance thinks — and until now the only ways to
-get one were the fixed seed, a random regeneration on every container start, or Accounts's
-auto-provisioning fallback inventing four accounts behind your back. One call writes to all four:
+The world starts with nobody in it. Four systems have an opinion about a customer — Directory says they
+exist, Accounts says what they hold, Balances says what is in it, Labels says what compliance thinks —
+and until now the only ways to get one were a random regeneration on every container start, or
+Accounts's auto-provisioning fallback inventing four accounts behind your back. One call writes to
+all four:
 
 ```bash
 # a customer with the standard four accounts at template balances
@@ -213,6 +213,11 @@ The account fields are the eligibility and draining branches, spelled out: a `BL
 escalates the decision (`ACCOUNT_BLOCKED`), `CLOSED` drops out of the draining order, no open account
 at all is a hard reject, and `category` is the §7 draining order itself. `labels` reaches compliance
 — the same two the app reads, `RESTRICTED_FLAG` and `INACTIVE`.
+
+**A simulated document creates its own customer when the roster is empty**, through this same call —
+otherwise every run against a fresh world would name somebody who exists nowhere and dead-end on
+`NO_MATCH`. It says so in the response, and the customer it made is a customer like any other: listed,
+random id, standard accounts, reusable by the next document.
 
 A customer needs a last name to be matched at all, and a date of birth *or* a city and zip to be
 matched unambiguously (a tracked decision) — leave both out and the response says so rather than letting you wonder
