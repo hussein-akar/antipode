@@ -156,16 +156,17 @@
         The world, built on purpose. A customer written here exists in all four systems at once —
         searchable in Directory, holding accounts in Accounts, with money in Stock and a clean bill
         from Restrictions — so a document naming them resolves, and every number downstream is one you
-        chose. <code>lastName</code> is what matching needs; a date of birth, or a city and zip, is
-        what makes it unambiguous (a tracked decision).
+        chose. <strong>Every field is optional</strong>: leave one blank and it is invented, so
+        pressing Create with the form empty gives you a whole, matchable person. Fill in what you
+        want to be able to recognise, or to name from a document's <code>overrides</code>.
       </p>
       <form id="f-customer">
         <div class="row">
-          <label class="w-md">firstName <input class="w-md" name="firstName" placeholder="Nadia"></label>
-          <label class="w-md">lastName <input class="w-md" name="lastName" placeholder="Berger" required></label>
-          <label class="w-md">dateOfBirth <input class="w-md" name="dateOfBirth" placeholder="1982-05-06"></label>
-          <label class="w-md">city <input class="w-md" name="city" placeholder="Berlin"></label>
-          <label class="w-sm">zipCode <input class="w-sm" name="zipCode" placeholder="10115"></label>
+          <label class="w-md">firstName <input class="w-md" name="firstName" placeholder="(random)"></label>
+          <label class="w-md">lastName <input class="w-md" name="lastName" placeholder="(random)"></label>
+          <label class="w-md">dateOfBirth <input class="w-md" name="dateOfBirth" placeholder="(random)"></label>
+          <label class="w-md">city <input class="w-md" name="city" placeholder="(random)"></label>
+          <label class="w-sm">zipCode <input class="w-sm" name="zipCode" placeholder="(random)"></label>
         </div>
         <div class="row" style="margin-top:10px">
           <label>legalEntity

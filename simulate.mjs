@@ -57,6 +57,7 @@ import { publishToQueue } from './lib/amqp.mjs';
 import { json, reference, text } from './lib/http.mjs';
 import { produce } from './lib/kafka.mjs';
 import { decimal, encodeJson, toCents, toDecimal } from './lib/money.mjs';
+import { DE_CITIES, FIRST_NAMES, FR_CITIES, LAST_NAMES, randomPerson } from './lib/people.mjs';
 import { renderPdf } from './lib/pdf.mjs';
 import { putSigned } from './lib/s3.mjs';
 import { storeFor } from './lib/store.mjs';
@@ -126,10 +127,6 @@ const DEFAULT_AGENT = 'sim.agent';
 // but is a different kind of filing and would only confuse a random sample.
 const DE_TYPES = ['RETAIL', 'WHOLESALE', 'LOCAL_AUTHORITY', 'POLICE', 'EXPEDITED', 'BACKORDER'];
 
-const FIRST_NAMES = ['Erika', 'Bernd', 'Lukas', 'Julia', 'Felix', 'Laura', 'Max', 'Sarah', 'Nadine', 'Jonas'];
-const LAST_NAMES = ['Mustermann', 'Schmidt', 'Muller', 'Weber', 'Meyer', 'Wagner', 'Becker', 'Hoffmann'];
-const DE_CITIES = [['Berlin', '14193'], ['Hamburg', '20095'], ['Munich', '80331'], ['Cologne', '50667'], ['Frankfurt', '60311'], ['Stuttgart', '70173']];
-const FR_CITIES = [['Paris', '75008'], ['Lyon', '69003'], ['Marseille', '13006'], ['Toulouse', '31000'], ['Nantes', '44000']];
 
 const DE_CONSIGNEES = [
   ['Nordlicht Handel', 'Ritterstrasse 12, 10969 Berlin'],
@@ -255,15 +252,7 @@ function ensureLabelled(rng, french, labels, notes) {
  * is never what a generated document is trying to demonstrate.
  */
 function invent(rng, french, extra, notes) {
-  const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
-  const created = createCustomer({
-    firstName: pick(rng, FIRST_NAMES),
-    lastName: pick(rng, LAST_NAMES),
-    dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))),
-    city,
-    zipCode,
-    ...extra,
-  });
+  const created = createCustomer({ ...randomPerson({ french, rng }), ...extra });
   notes.push(...created.notes);
   return created.person;
 }

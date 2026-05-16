@@ -200,7 +200,7 @@ curl -X POST localhost:8090/__admin/customers -H 'Content-Type: application/json
 |---|---|
 | `GET /__admin/customers` | everyone, joined across the four systems — the read model Jarfish's id pickers use |
 | `GET /__admin/customers/{id}` | one of them |
-| `POST /__admin/customers` | create. `lastName` required; `accounts` defaults to the templates, `[]` gives none |
+| `POST /__admin/customers` | create. **Every field is optional** — an empty body invents a whole, matchable person; `accounts` defaults to the templates, `[]` gives none |
 | `POST /__admin/customers/{id}/accounts` | add one (or an array), with the exact `category`, `status` and `balance` — omit the balance and it opens at that category's `accountTemplates` amount, or Balances's `defaultBalance` for a category no template covers (`GET /__admin/customers` reports both under `accountDefaults`, which is what Jarfish shows you in the field) |
 | `POST /__admin/customers/{id}/labels` | `{"labels":["RESTRICTED_FLAG"]}`, or `[]` to clear |
 
@@ -214,14 +214,20 @@ escalates the decision (`ACCOUNT_BLOCKED`), `CLOSED` drops out of the draining o
 at all is a hard reject, and `category` is the §7 draining order itself. `labels` reaches compliance
 — the same two the app reads, `RESTRICTED_FLAG` and `INACTIVE`.
 
+Anything you leave out is invented, from the same pool of names and addresses a generated document
+draws on (`lib/people.mjs`), so `POST /__admin/customers` with no body at all is a whole customer:
+named, matchable on both rules (a tracked decision), with the standard accounts. Say only what you need to be able
+to recognise later — usually a last name, because that is what a document's `overrides` will name.
+A field set explicitly to `null` stays null, which is how to build the unmatchable cases on purpose.
+
 **A simulated document creates its own customer when the roster is empty**, through this same call —
 otherwise every run against a fresh world would name somebody who exists nowhere and dead-end on
 `NO_MATCH`. It says so in the response, and the customer it made is a customer like any other: listed,
 random id, standard accounts, reusable by the next document.
 
 A customer needs a last name to be matched at all, and a date of birth *or* a city and zip to be
-matched unambiguously (a tracked decision) — leave both out and the response says so rather than letting you wonder
-later why every document dead-ends on `NO_MATCH`.
+matched unambiguously (a tracked decision). Nulling those out is allowed — it is how you drive `NO_MATCH` — and the
+response says so, rather than letting you wonder later why every document dead-ends.
 
 ## Simulating inbound documents
 

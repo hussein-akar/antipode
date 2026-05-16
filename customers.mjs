@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 
 import { json, text } from './lib/http.mjs';
 import { toCents, toDecimal } from './lib/money.mjs';
+import { randomPerson } from './lib/people.mjs';
 import { storeFor } from './lib/store.mjs';
 import { ensureAccount } from './services/balances.mjs';
 import { setLabels } from './services/labels.mjs';
@@ -152,7 +153,8 @@ const templateBalance = (category) =>
 
 /**
  * Write a person into all four systems that have an opinion about one, and return them as [describe]
- * sees them.
+ * sees them. **Nothing is required**: every identifying field the request leaves out is invented,
+ * so an empty body is a whole, matchable customer.
  *
  * Exported because simulate.mjs needs the same thing: with no seeded roster, a generated document
  * has nobody to name, and inventing a customer who exists on paper but in no system would dead-end
@@ -160,16 +162,23 @@ const templateBalance = (category) =>
  * a deliberate one are the same kind of thing.
  */
 export function createCustomer(request) {
-  const lastName = String(request.lastName).trim();
   const customerId = request.customerId ?? randomUUID();
+  const legalEntity = String(request.legalEntity ?? 'GERMANY').toUpperCase();
   const notes = [];
+
+  // Anything the caller did not mention is invented. Blank means "somebody, I don't care who" — the
+  // common case when you want a customer to point a document at, and a poor reason to have to think
+  // up a surname. Presence is what counts, not truthiness: an explicit `null` is a *choice* (a
+  // document with no first name is how you make a namesake pair ambiguous) and is left alone.
+  const invented = randomPerson({ french: legalEntity === 'FRANCE' });
+  const field = (name) => (name in request ? request[name] : invented[name]);
   const person = {
     customerId,
-    firstName: request.firstName ?? null,
-    lastName,
-    dateOfBirth: request.dateOfBirth ?? null,
-    city: request.city ?? null,
-    zipCode: request.zipCode ?? null,
+    firstName: field('firstName') ?? null,
+    lastName: field('lastName') ?? invented.lastName,
+    dateOfBirth: field('dateOfBirth') ?? null,
+    city: field('city') ?? null,
+    zipCode: field('zipCode') ?? null,
   };
   if (!person.dateOfBirth && !(person.city && person.zipCode)) {
     notes.push(
@@ -179,7 +188,6 @@ export function createCustomer(request) {
   }
   directory().write((state) => state.customers.push(person));
 
-  const legalEntity = String(request.legalEntity ?? 'GERMANY').toUpperCase();
   accounts().write((state) => {
     state.customers[customerId] = { legalEntity, accounts: [] };
   });
@@ -200,7 +208,10 @@ export function createCustomer(request) {
     setLabels(customerId, labels);
   }
 
-  console.log(`[jarfish] created customer ${customerId} (${person.firstName ?? ''} ${lastName}) with ${specs.length} account(s)`);
+  console.log(
+    `[jarfish] created customer ${customerId} ` +
+      `(${[person.firstName, person.lastName].filter(Boolean).join(' ')}) with ${specs.length} account(s)`,
+  );
   // `person` as well as the joined view: a caller that needs the fields back (simulate, writing them
   // onto a document) should not have to take a display name apart to get them.
   return { customer: describe(customerId), person, notes };
@@ -208,9 +219,6 @@ export function createCustomer(request) {
 
 function create({ body }) {
   const request = body ?? {};
-  if (!request.lastName || !String(request.lastName).trim()) {
-    return text(400, 'lastName is required — it is what Directory matches on (last name + date of birth, or last name + city + zip)');
-  }
   if (request.customerId && !UUID.test(String(request.customerId))) {
     return text(400, `customerId must be a UUID (got ${JSON.stringify(request.customerId)})`);
   }
