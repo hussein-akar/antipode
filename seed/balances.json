@@ -1,0 +1,50 @@
+{
+  "comment": "Round numbers on purpose: a freeze of 1250.00 out of 1250.00 is easier to check by eye than one out of 8371.42. `provisionUnknownAccounts` covers accounts invented by Accounts's fallback.",
+  "currency": "EUR",
+  "defaultBalance": "1000.00",
+  "provisionUnknownAccounts": true,
+  "accounts": {
+    "11111111-0000-4000-8000-000000000001": {
+      "balance": "1250.00",
+      "held": "0.00",
+      "currency": "EUR"
+    },
+    "11111111-0000-4000-8000-000000000002": {
+      "balance": "300.00",
+      "held": "0.00",
+      "currency": "EUR"
+    },
+    "11111111-0000-4000-8000-000000000003": {
+      "balance": "8400.00",
+      "held": "0.00",
+      "currency": "EUR"
+    },
+    "11111111-0000-4000-8000-000000000004": {
+      "balance": "0.00",
+      "held": "0.00",
+      "currency": "EUR"
+    },
+    "22222222-0000-4000-8000-000000000001": {
+      "balance": "2000.00",
+      "held": "0.00",
+      "currency": "EUR"
+    },
+    "33333333-0000-4000-8000-000000000001": {
+      "balance": "500.00",
+      "held": "0.00",
+      "currency": "EUR"
+    },
+    "33333333-0000-4000-8000-000000000002": {
+      "balance": "15000.00",
+      "held": "0.00",
+      "currency": "EUR"
+    },
+    "44444444-0000-4000-8000-000000000001": {
+      "balance": "3200.00",
+      "held": "0.00",
+      "currency": "EUR"
+    }
+  },
+  "payments": {},
+  "paymentsByIdempotencyKey": {}
+}

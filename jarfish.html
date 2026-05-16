@@ -151,6 +151,120 @@
 <main>
   <div class="cards">
     <section>
+      <h2>Customers</h2>
+      <p class="hint">
+        The world, built on purpose. A customer written here exists in all four systems at once —
+        searchable in Directory, holding accounts in Accounts, with money in Stock and a clean bill
+        from Restrictions — so a document naming them resolves, and every number downstream is one you
+        chose. <code>lastName</code> is what matching needs; a date of birth, or a city and zip, is
+        what makes it unambiguous (a tracked decision).
+      </p>
+      <form id="f-customer">
+        <div class="row">
+          <label class="w-md">firstName <input class="w-md" name="firstName" placeholder="Nadia"></label>
+          <label class="w-md">lastName <input class="w-md" name="lastName" placeholder="Berger" required></label>
+          <label class="w-md">dateOfBirth <input class="w-md" name="dateOfBirth" placeholder="1982-05-06"></label>
+          <label class="w-md">city <input class="w-md" name="city" placeholder="Berlin"></label>
+          <label class="w-sm">zipCode <input class="w-sm" name="zipCode" placeholder="10115"></label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label>legalEntity
+            <select name="legalEntity">
+              <option>GERMANY</option>
+              <option>FRANCE</option>
+              <option>ITALY</option>
+              <option>SPAIN</option>
+            </select>
+          </label>
+          <label>accounts
+            <select name="accounts">
+              <option value="templates">the four templates</option>
+              <option value="main">one MAIN</option>
+              <option value="none">none — hard-rejects</option>
+            </select>
+          </label>
+          <label>labels
+            <select name="labels">
+              <option value="">none</option>
+              <option value="RESTRICTED_FLAG">RESTRICTED_FLAG</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+          </label>
+          <button>Create</button>
+          <button class="ghost" type="button" data-get="/__admin/customers">List everyone</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Accounts &amp; labels</h2>
+      <p class="hint">
+        Give someone an account holding exactly what you want, or change what compliance says about
+        them. A <code>BLOCKED</code> account escalates the eligibility decision, <code>CLOSED</code>
+        drops out of the allocation order, and a customer with no open account at all is a hard reject.
+      </p>
+      <form id="f-account">
+        <div class="row">
+          <label>customerId <input class="w-uuid" name="customerId" list="dl-customers" required></label>
+          <label>category
+            <select name="category">
+              <option>MAIN</option>
+              <option>BULK</option>
+              <option>BULK_NO_CODE</option>
+              <option>SPACES</option>
+              <option>SAVINGS</option>
+              <option>INVESTMENT</option>
+              <option>JOINT</option>
+              <option>FREELANCE</option>
+              <option>KIDS</option>
+            </select>
+          </label>
+          <label>status
+            <select name="status">
+              <option>ACTIVE</option>
+              <option>BLOCKED</option>
+              <option>CLOSED</option>
+              <option>SEIZED</option>
+            </select>
+          </label>
+          <label class="w-md">balance <input class="w-md" name="balance" placeholder="1250.00"></label>
+          <button>Add account</button>
+        </div>
+      </form>
+      <form id="f-labels" style="margin-top:10px">
+        <div class="row">
+          <label>customerId <input class="w-uuid" name="customerId" list="dl-customers" required></label>
+          <label>labels
+            <select name="labels">
+              <option value="">none — clears them</option>
+              <option value="RESTRICTED_FLAG">RESTRICTED_FLAG</option>
+              <option value="INACTIVE">INACTIVE</option>
+              <option value="RESTRICTED_FLAG,INACTIVE">both</option>
+            </select>
+          </label>
+          <button>Set labels</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Stock — balances</h2>
+      <p class="hint">
+        <code>balance</code> minus <code>held</code> is what a reservation can reach. Setting a balance
+        rewrites <code>held</code> too, so pass the current one back unless you mean to clear it.
+      </p>
+      <form id="f-balances">
+        <div class="row">
+          <label>accountId <input class="w-uuid" name="accountId" list="dl-accounts-all" required></label>
+          <label class="w-md">balance <input class="w-md" name="balance" placeholder="1250.00"></label>
+          <label class="w-md">held <input class="w-md" name="held" placeholder="0.00"></label>
+          <button>Set</button>
+          <button class="ghost" type="button" data-get="/__admin/state/balances">View all accounts</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
       <h2>Simulate an inbound document</h2>
       <p class="hint">
         Generates a order and delivers it over the channel's real transport, so the actual
@@ -322,23 +436,6 @@
           Scope it and everyone else's clock stands still; a order id resolves to its customer
           first, because the pool covers the sum of what that customer owes.
         </p>
-      </form>
-    </section>
-
-    <section>
-      <h2>Stock — balances</h2>
-      <p class="hint">
-        <code>balance</code> minus <code>held</code> is what a reservation can reach. Setting a balance
-        rewrites <code>held</code> too, so pass the current one back unless you mean to clear it.
-      </p>
-      <form id="f-balances">
-        <div class="row">
-          <label>accountId <input class="w-uuid" name="accountId" list="dl-accounts-all" required></label>
-          <label class="w-md">balance <input class="w-md" name="balance" placeholder="1250.00"></label>
-          <label class="w-md">held <input class="w-md" name="held" placeholder="0.00"></label>
-          <button>Set</button>
-          <button class="ghost" type="button" data-get="/__admin/state/balances">View all accounts</button>
-        </div>
       </form>
     </section>
 
@@ -586,6 +683,31 @@
     }),
   }));
 
+  wire('f-customer', (v) => ({
+    path: '/__admin/customers',
+    body: clean({
+      firstName: v.firstName,
+      lastName: v.lastName,
+      dateOfBirth: v.dateOfBirth,
+      city: v.city,
+      zipCode: v.zipCode,
+      legalEntity: v.legalEntity,
+      labels: v.labels || undefined,
+      // "templates" is the server's own default, so it is the one choice worth not sending.
+      accounts: v.accounts === 'none' ? [] : v.accounts === 'main' ? [{ category: 'MAIN' }] : undefined,
+    }),
+  }));
+
+  wire('f-account', (v) => ({
+    path: '/__admin/customers/' + v.customerId.trim() + '/accounts',
+    body: clean({ category: v.category, status: v.status, balance: v.balance }),
+  }));
+
+  wire('f-labels', (v) => ({
+    path: '/__admin/customers/' + v.customerId.trim() + '/labels',
+    body: { labels: v.labels ? v.labels.split(',') : [] },
+  }));
+
   wire('f-rewind', (v) => ({
     path: '/__admin/rewind',
     body: clean({ days: Number(v.days || 35), customerId: v.customerId, orderId: v.orderId }),
@@ -639,11 +761,13 @@
   const creditField = document.querySelector('#f-op [name="credit"]');
 
   /**
-   * The customers and accounts the app has actually asked Accounts about, newest first.
+   * Everyone in the world, from `GET /__admin/customers` — the one join across Directory, Accounts,
+   * Stock and Restrictions.
    *
-   * Read from the request log rather than Accounts's state deliberately: the state file is every
-   * customer that has ever existed here — megabytes after a load run — while the log is the handful
-   * you have been working with, which is both what you are looking for and one small request.
+   * This used to scrape the request log for customers the app had asked about, which was the only
+   * source there was: nothing else knew which of the thousands of auto-provisioned rows you cared
+   * about. Now that customers are created deliberately, the roster *is* the answer, and it can say
+   * more than an id — a name, an account count, the balance on each.
    */
   const accountsByCustomer = new Map();
 
@@ -654,7 +778,12 @@
   }
 
   const accountOptions = (customers) =>
-    customers.flatMap((customer) => customer.accounts.map((a) => [a.accountId, a.category + ' · ' + a.status]));
+    customers.flatMap((customer) =>
+      customer.accounts.map((a) => [
+        a.accountId,
+        [a.category, a.status, a.balance ? a.balance + ' available ' + a.available : null].filter(Boolean).join(' · '),
+      ]),
+    );
 
   /** The account picker follows the customer field: their accounts when it names one, else all. */
   function fillAccounts() {
@@ -664,18 +793,22 @@
 
   async function refreshIds() {
     try {
-      const response = await fetch('/__admin/requests?service=accounts&limit=100');
+      const response = await fetch('/__admin/customers?limit=200');
       if (!response.ok) return;
-      const log = await response.json();
+      const { customers } = await response.json();
       accountsByCustomer.clear();
-      for (const entry of log.reverse()) {
-        const id = (/customers\/([0-9a-f-]{36})\/accounts/i.exec(entry.path || '') || [])[1];
-        if (!id || !entry.response || !entry.response.accounts) continue;
-        if (!accountsByCustomer.has(id)) accountsByCustomer.set(id, entry.response);
-      }
+      for (const customer of customers) accountsByCustomer.set(customer.customerId, customer);
       fill(
         'dl-customers',
-        [...accountsByCustomer].map(([id, c]) => [id, c.accounts.length + ' accounts · ' + c.legalEntity]),
+        customers.map((c) => [
+          c.customerId,
+          [
+            c.name ?? '(not in the roster)',
+            c.accounts.length + (c.accounts.length === 1 ? ' account' : ' accounts'),
+            c.legalEntity,
+            ...c.labels,
+          ].join(' · '),
+        ]),
       );
       fill('dl-accounts-all', accountOptions([...accountsByCustomer.values()]));
       fillAccounts();

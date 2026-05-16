@@ -1,3 +1,16 @@
+/**
+ * Overwrites the committed `seed/` files with a random cast — ten customers, random ids, random
+ * balances.
+ *
+ * **Opt-in, and no longer wired into the container's start command.** It used to run on every boot,
+ * which meant the world was a different set of people with different ids after every restart, while
+ * the app's database still held cases pointing at the old ones. The seed is now a small fixed cast
+ * you can rely on, and customers are added deliberately (`POST /__admin/customers`).
+ *
+ * Run it when you specifically want a random population to look at — and note that it writes to
+ * tracked files, so `git status` will show it.
+ */
+
 import { writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';

@@ -60,6 +60,7 @@ import { decimal, encodeJson, toCents, toDecimal } from './lib/money.mjs';
 import { renderPdf } from './lib/pdf.mjs';
 import { putSigned } from './lib/s3.mjs';
 import { storeFor } from './lib/store.mjs';
+import { findMatches } from './services/directory.mjs';
 import { credit } from './services/balances.mjs';
 import { customerFor } from './services/accounts.mjs';
 import { setRestrictions } from './services/labels.mjs';
@@ -262,9 +263,9 @@ function generate(rng, channel, variant, market = MARKET_OF[channel]) {
   const { data, customer: matching, labels } = variant;
   const french = market === 'FRANCE';
   const notes = [];
-  // The roster entry the buyer is drawn from, when there is one. Reported, because the id is what
-  // every follow-up needs (a deposit for this customer, their pool, their reservations) and the document
-  // itself only carries a name — leaving "now go find the id" as the next step of every local run.
+  // The roster entry the buyer is drawn from, when there is one. Provisional: `overrides` can
+  // rewrite the customer after this runs, so [resolveCustomer] has the last word on what gets
+  // reported.
   let customerId = null;
 
   // --- customer -------------------------------------------------------------------------------
@@ -564,6 +565,29 @@ const tryParse = (value) => {
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * Who the finished document actually names, under Directory's own matching rule.
+ *
+ * The id is what every follow-up needs — a deposit for this customer, their pool, their reservations — and
+ * the document itself carries only a name. Resolved here, after `overrides` are merged, rather than
+ * when the buyer was drawn: overriding the customer is the ordinary way to point a document at
+ * someone you built in Jarfish, and reporting the id of whoever happened to be drawn instead would
+ * be worse than reporting nothing.
+ *
+ * Several matches means the id is genuinely ambiguous, which is the point of that scenario — so the
+ * field goes null and a note names them.
+ */
+function resolveCustomer(generated) {
+  const found = findMatches(generated.document.customer ?? {});
+  generated.customerId = found.length === 1 ? found[0].customerId : null;
+  if (found.length > 1) {
+    generated.notes.push(
+      `this document resolves to ${found.length} customers (${found.map((customer) => customer.customerId).join(', ')}) — ` +
+        'the eligibility decision dead-ends on MULTIPLE_MATCHES',
+    );
+  }
+}
+
+/**
  * EXPEDITED and BACKORDER escalate on the order type alone, at the very top of
  * `AcceptancePolicy.evaluate` — ahead of the customer match, and well ahead of compliance. Worth
  * saying when the run asked for a label, because the label is then never read and the review reason
@@ -652,6 +676,7 @@ async function simulate({ body, query, params }) {
     const generated = generate(rng, channel, variant, channel === 'manual' ? manualMarket : MARKET_OF[channel]);
     merge(generated.document, options.overrides);
     noteTypePreemption(generated);
+    resolveCustomer(generated);
     return { channel, dryRun, ok: false, ...generated };
   });
 

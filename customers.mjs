@@ -1,0 +1,236 @@
+/**
+ * The world, under control: read the cast, add to it, give people accounts and labels.
+ *
+ * Everything here already existed as *state* — a customer is a row in Directory's roster, their
+ * accounts are Accounts's, the money is Balances's, a flag is Labels's. What did not exist was a way
+ * to put one there on purpose. The gap showed as two habits, both bad: the container regenerated a
+ * random cast on every start (so ids meant nothing, and a restart orphaned every case in the app's
+ * database), and any customer you actually wanted came from Accounts's auto-provisioning fallback
+ * — four accounts at template balances, invented behind your back the first time the app asked.
+ *
+ * So: `POST /__admin/customers` writes the person into all four systems in one call, and the seed is
+ * a small fixed cast instead of a fresh random one. Auto-provisioning stays as the fallback for
+ * customers nobody set up (simulate invents them for the label and namesake scenarios), which is
+ * what it is good at; it is no longer the only way to get one.
+ *
+ * `GET /__admin/customers` is the read model behind all of it — one join across the four systems, so
+ * "who exists, what do they hold, what does compliance say" is a single request instead of four state
+ * dumps and a spreadsheet. Jarfish's id pickers read it.
+ */
+
+import { derivedUuid, json, text } from './lib/http.mjs';
+import { toCents, toDecimal } from './lib/money.mjs';
+import { storeFor } from './lib/store.mjs';
+import { ensureAccount } from './services/balances.mjs';
+import { setLabels } from './services/labels.mjs';
+
+const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+/** Accounts's own vocabulary (AccountsAccountsClient). Anything else parses to UNKNOWN app-side —
+ *  which is a branch worth being able to drive, so this warns rather than refuses. */
+const CATEGORIES = [
+  'MAIN', 'SUB_WITHOUT_IBAN', 'SUB_WITH_IBAN', 'SPACES', 'FREELANCE', 'SAVINGS', 'INVESTMENT', 'JOINT', 'KIDS',
+];
+const STATUSES = ['ACTIVE', 'SEIZED', 'BLOCKED', 'CLOSED'];
+const LABELS = ['RESTRICTED_FLAG', 'INACTIVE'];
+
+const directory = () => storeFor('directory');
+const accounts = () => storeFor('accounts');
+const balances = () => storeFor('balances');
+const labels = () => storeFor('labels');
+
+// ---------------------------------------------------------------------------------------------
+// Read
+// ---------------------------------------------------------------------------------------------
+
+/** One customer as all four systems see them, or null if nobody has heard of them. */
+function describe(customerId) {
+  const roster = directory().read().customers.find((customer) => customer.customerId === customerId) ?? null;
+  const known = accounts().read().customers[customerId] ?? null;
+  if (!roster && !known) return null;
+
+  const balances = balances().read().accounts;
+  return {
+    customerId,
+    name: roster ? [roster.firstName, roster.lastName].filter(Boolean).join(' ') : null,
+    dateOfBirth: roster?.dateOfBirth ?? null,
+    city: roster?.city ?? null,
+    zipCode: roster?.zipCode ?? null,
+    // A customer Accounts knows but Directory does not cannot be matched from a document at all —
+    // worth saying, since it looks like a working customer everywhere else.
+    inRoster: Boolean(roster),
+    legalEntity: known?.legalEntity ?? null,
+    labels: labels().read().labels[customerId] ?? [],
+    accounts: (known?.accounts ?? []).map((account) => {
+      const money = balances[account.accountId];
+      return {
+        accountId: account.accountId,
+        category: account.category,
+        status: account.status,
+        ...(money
+          ? {
+              balance: money.balance,
+              held: money.held,
+              available: toDecimal(Math.max(0, toCents(money.balance) - toCents(money.held))),
+            }
+          : { balance: null }),
+      };
+    }),
+  };
+}
+
+function list({ query }) {
+  const limit = Math.min(Number(query.limit || 100), 500);
+  const ids = [
+    ...directory().read().customers.map((customer) => customer.customerId),
+    ...Object.keys(accounts().read().customers),
+  ];
+  const unique = [...new Set(ids)];
+  return json(200, {
+    total: unique.length,
+    customers: unique.slice(0, limit).map(describe).filter(Boolean),
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Write
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Put an account on the books of both systems that have an opinion about it: Accounts says it
+ * exists and what kind it is, Balances says what is in it. Done together, because an account only one
+ * of them knows about is the exact inconsistency this server exists to avoid.
+ */
+function addAccount(customerId, spec, notes) {
+  const category = String(spec.category ?? 'MAIN').toUpperCase();
+  const status = String(spec.status ?? 'ACTIVE').toUpperCase();
+  if (!CATEGORIES.includes(category)) {
+    notes.push(`category ${category} is not one Accounts uses — the app will parse it as UNKNOWN and drain it last`);
+  }
+  if (!STATUSES.includes(status)) {
+    notes.push(`status ${status} is not one Accounts uses — the app will parse it as UNKNOWN and keep the account`);
+  }
+
+  const accounts = accounts().read().customers[customerId]?.accounts ?? [];
+  const accountId = spec.accountId ?? derivedUuid(customerId, 'jarfish-account', String(accounts.length));
+  const balance = toDecimal(toCents(spec.balance ?? templateBalance(category)));
+
+  accounts().write((state) => {
+    const customer = state.customers[customerId];
+    customer.accounts.push({
+      accountId,
+      category,
+      status,
+      ...(status === 'CLOSED' ? { closedAt: new Date().toISOString() } : {}),
+    });
+  });
+  ensureAccount(accountId, balance);
+  balances().write((state) => {
+    state.accounts[accountId].balance = balance;
+  });
+
+  return { accountId, category, status, balance };
+}
+
+const templateBalance = (category) =>
+  accounts().read().accountTemplates.find((template) => template.category === category)?.openingBalance ??
+  balances().read().defaultBalance;
+
+function create({ body }) {
+  const request = body ?? {};
+  const lastName = request.lastName ? String(request.lastName).trim() : null;
+  if (!lastName) {
+    return text(400, 'lastName is required — it is what Directory matches on (last name + date of birth, or last name + city + zip)');
+  }
+  if (request.customerId && !UUID.test(String(request.customerId))) {
+    return text(400, `customerId must be a UUID (got ${JSON.stringify(request.customerId)})`);
+  }
+
+  const customerId = request.customerId ?? derivedUuid(lastName, request.firstName ?? '', request.dateOfBirth ?? '', String(Date.now()));
+  if (describe(customerId)) return text(409, `customer ${customerId} already exists — add accounts to them instead`);
+
+  const notes = [];
+  const person = {
+    customerId,
+    firstName: request.firstName ?? null,
+    lastName,
+    dateOfBirth: request.dateOfBirth ?? null,
+    city: request.city ?? null,
+    zipCode: request.zipCode ?? null,
+  };
+  if (!person.dateOfBirth && !(person.city && person.zipCode)) {
+    notes.push(
+      'no date of birth and no city+zip: nothing can match this customer from a document (a tracked decision) — ' +
+        'which is a fine way to drive NO_MATCH, and a poor way to set up a working customer',
+    );
+  }
+  directory().write((state) => state.customers.push(person));
+
+  const legalEntity = String(request.legalEntity ?? 'GERMANY').toUpperCase();
+  accounts().write((state) => {
+    state.customers[customerId] = { legalEntity, accounts: [] };
+  });
+
+  // Default to the account templates — the same set auto-provisioning would have invented, so the
+  // customer works out of the box. `accounts: []` is how to ask for the no-accounts hard-reject.
+  const specs = Array.isArray(request.accounts)
+    ? request.accounts
+    : accounts().read().accountTemplates.map((template) => ({ category: template.category, status: template.status }));
+  specs.forEach((spec) => addAccount(customerId, spec, notes));
+
+  if (request.labels) {
+    const labels = (Array.isArray(request.labels) ? request.labels : String(request.labels).split(','))
+      .map((label) => label.trim().toUpperCase())
+      .filter((label) => label && label !== 'NONE');
+    const unknown = labels.filter((label) => !LABELS.includes(label));
+    if (unknown.length) notes.push(`the app only reads ${LABELS.join(' and ')}; ${unknown.join(', ')} will be ignored`);
+    setLabels(customerId, labels);
+  }
+
+  console.log(`[jarfish] created customer ${customerId} (${person.firstName ?? ''} ${lastName}) with ${specs.length} account(s)`);
+  return json(201, { ...describe(customerId), ...(notes.length ? { notes } : {}) });
+}
+
+function addAccounts({ params, body }) {
+  const customerId = params[0];
+  const existing = describe(customerId);
+  if (!existing) return text(404, `no customer ${customerId} — create them first (POST /__admin/customers)`);
+  if (!accounts().read().customers[customerId]) {
+    // In the roster but never seen by Accounts: give them a home before adding to it.
+    accounts().write((state) => {
+      state.customers[customerId] = { legalEntity: 'GERMANY', accounts: [] };
+    });
+  }
+
+  const notes = [];
+  const specs = Array.isArray(body) ? body : [body ?? {}];
+  const added = specs.map((spec) => addAccount(customerId, spec, notes));
+  return json(201, { customerId, added, ...(notes.length ? { notes } : {}), customer: describe(customerId) });
+}
+
+function label({ params, body }) {
+  const customerId = params[0];
+  if (!describe(customerId)) return text(404, `no customer ${customerId}`);
+
+  const raw = body?.labels ?? [];
+  const labels = (Array.isArray(raw) ? raw : String(raw).split(','))
+    .map((value) => value.trim().toUpperCase())
+    .filter((value) => value && value !== 'NONE');
+  const unknown = labels.filter((value) => !LABELS.includes(value));
+
+  setLabels(customerId, labels);
+  return json(200, {
+    customerId,
+    labels,
+    ...(unknown.length ? { notes: [`the app only reads ${LABELS.join(' and ')}; ${unknown.join(', ')} will be ignored`] } : {}),
+  });
+}
+
+export const adminRoutes = [
+  { method: 'GET', pattern: /^\/__admin\/customers$/, handler: list },
+  { method: 'POST', pattern: /^\/__admin\/customers$/, handler: create },
+  { method: 'GET', pattern: /^\/__admin\/customers\/([0-9a-fA-F-]{36})$/, handler: ({ params }) =>
+    describe(params[0]) ? json(200, describe(params[0])) : text(404, `no customer ${params[0]}`) },
+  { method: 'POST', pattern: /^\/__admin\/customers\/([0-9a-fA-F-]{36})\/accounts$/, handler: addAccounts },
+  { method: 'POST', pattern: /^\/__admin\/customers\/([0-9a-fA-F-]{36})\/labels$/, handler: label },
+];

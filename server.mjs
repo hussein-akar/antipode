@@ -32,6 +32,7 @@ import * as fees from './services/fees.mjs';
 import * as labels from './services/labels.mjs';
 import * as holds from './services/holds.mjs';
 
+import { adminRoutes as customerRoutes } from './customers.mjs';
 import { adminRoutes as rewindRoutes } from './rewind.mjs';
 import { adminRoutes as simulateRoutes } from './simulate.mjs';
 
@@ -127,6 +128,10 @@ const adminRoutes = [
   // The other direction: not a system we answer, but the three channels that call *us* — see
   // simulate.mjs. `GET /__admin/simulate` documents itself.
   ...simulateRoutes,
+
+  // The world itself: who exists, what they hold, what compliance says. Spans four systems, so it
+  // belongs to none of them — see customers.mjs.
+  ...customerRoutes,
 
   // Not a system at all: the app's own clock, wound back. See rewind.mjs for why that lives here.
   ...rewindRoutes,

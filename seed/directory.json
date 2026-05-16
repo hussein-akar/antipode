@@ -1,0 +1,40 @@
+{
+  "comment": "The starting cast, mirroring DirectoryStubRoster.SEED exactly — same ids, names, dates and addresses — so the in-process stub and this server answer identically, and an id means the same person however the app is configured. Fixed on purpose: it used to be regenerated at random on every container start, which meant a restart invented four new strangers while the app's database still held cases pointing at the old ones. Add people from Jarfish (POST /__admin/customers); edit here only if you want the addition to survive a reset.",
+  "mode": "strict",
+  "neverMatchLastNames": ["Nomatch"],
+  "customers": [
+    {
+      "customerId": "11111111-1111-1111-1111-111111111111",
+      "firstName": "Hussein",
+      "lastName": "Akar",
+      "dateOfBirth": "1992-02-06",
+      "city": "Berlin",
+      "zipCode": "10115"
+    },
+    {
+      "customerId": "22222222-2222-2222-2222-222222222222",
+      "firstName": "Erika",
+      "lastName": "Mustermann",
+      "dateOfBirth": "1975-06-15",
+      "city": "Hamburg",
+      "zipCode": "20095"
+    },
+    {
+      "comment": "Anna and Bernd share a last name AND a date of birth, so a document without a first name matches both — MULTIPLE_MATCHES with nobody invented. Their cities differ, so last name + city + zip still narrows to one (a tracked decision).",
+      "customerId": "33333333-3333-3333-3333-333333333333",
+      "firstName": "Anna",
+      "lastName": "Schmidt",
+      "dateOfBirth": "1990-05-05",
+      "city": "Munich",
+      "zipCode": "80331"
+    },
+    {
+      "customerId": "44444444-4444-4444-4444-444444444444",
+      "firstName": "Bernd",
+      "lastName": "Schmidt",
+      "dateOfBirth": "1990-05-05",
+      "city": "Cologne",
+      "zipCode": "50667"
+    }
+  ]
+}

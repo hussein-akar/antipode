@@ -48,6 +48,11 @@ the app has actually asked about (read from the request log, so the list stays s
 URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the form you are in. It is
 `jarfish.html`, served from disk on each request, so editing it needs no restart.
 
+**The world persists.** `data/` is created from the committed `seed/` when it is missing and kept
+otherwise, so restarting the container no longer invents a new cast — which used to leave every case
+in the app's database pointing at customers who no longer existed. `POST /__admin/reset` puts it back
+to the seed when you want that.
+
 Standalone, without Docker (Node 18+, no `npm install` — there are no dependencies):
 
 ```bash
@@ -70,6 +75,7 @@ cd mocks && node server.mjs                       # or: MOCK_PORT=8091 node serv
 ```
 server.mjs          routing, fault injection, request log, admin API
 simulate.mjs        the other direction: publishing documents and deposits *into* the app
+customers.mjs       building the world: customers, their accounts, their labels
 jarfish.html        the admin API with buttons on it, served at /
 rewind.sql          the time machine's statements, shared by rewind.sh and POST /__admin/rewind
 services/           one module per external system: its endpoints and its rules
@@ -89,8 +95,10 @@ Real matching against the roster in `directory.json`, using the adapter's own ru
 last name + city + zip when the document has no DOB (a tracked decision); a first name narrows further. None / one /
 several ⇒ `NoMatch` / `Match` / `MultipleMatches`.
 
-The seeded roster is the same four people as `StubCustomerDirectory.SEED`, so the in-process stub and
-this server answer identically.
+The seeded roster is the same four people as `DirectoryStubRoster.SEED` — same ids, names, dates and
+addresses — so the in-process stub and this server answer identically, and an id means the same person
+however the app is configured. Everyone else is added deliberately: see
+[Building a world](#building-a-world).
 
 - **Anna + Bernd Schmidt** share a last name and DOB — search without a first name for
   `MULTIPLE_MATCHES`. `POST /api/customers/search` itself doesn't collapse this the way the app's
@@ -110,11 +118,15 @@ this server answer identically.
 
 A customer we have not seen gets accounts invented from `accountTemplates`, written down, and
 registered with Balances at their opening balances. Ids are derived from the customer id, so they are
-identical on every later call.
+identical on every later call. That is the **fallback** — it covers customers nobody set up (the ones
+simulate invents for the label and namesake scenarios); for a customer you care about, say what you
+want instead: [Building a world](#building-a-world).
 
-Seeded: `1111…1111` (Hussein Akar) has fixed account ids including one `CLOSED` account;
-`0000…0000` has **no accounts** — eligibility hard-rejects. Flip any account to `CLOSED`/`BLOCKED` in
-`accounts.json` and `AccountsBalancesAccountFunds` drops it from the draining order.
+Seeded: `1111…1111` (Hussein Akar) has four accounts in draining order including one `CLOSED`;
+`0000…0000` has **no accounts** — eligibility hard-rejects, and it is deliberately absent from the
+Directory roster so no generated document can draw it by accident. Flip any account to
+`CLOSED`/`BLOCKED` (in `accounts.json`, or by adding one from Jarfish) and
+`AccountsBalancesAccountFunds` drops it from the draining order.
 
 ### Balances — `POST /api/accounts/balances`, `POST /api/payments`
 
@@ -163,6 +175,48 @@ The seed is empty on purpose, so the roster screens clean and `scenario=complete
 decided claim. To hit a compliance stop: use the `aml-flagged` / `deceased` simulation
 scenarios below, or hand-edit `data/labels.json` — `{"labels":{"<customerId>":["RESTRICTED_FLAG"]}}` —
 which applies to the next request.
+
+## Building a world
+
+Four systems have an opinion about a customer — Directory says they exist, Accounts says what they
+hold, Balances says what is in it, Labels says what compliance thinks — and until now the only ways to
+get one were the fixed seed, a random regeneration on every container start, or Accounts's
+auto-provisioning fallback inventing four accounts behind your back. One call writes to all four:
+
+```bash
+# a customer with the standard four accounts at template balances
+curl -X POST localhost:8090/__admin/customers -H 'Content-Type: application/json' \
+  -d '{"firstName":"Nadia","lastName":"Berger","dateOfBirth":"1982-05-06","city":"Berlin","zipCode":"10115"}'
+
+# or say exactly what they hold — and what compliance thinks of them
+curl -X POST localhost:8090/__admin/customers -H 'Content-Type: application/json' \
+  -d '{"lastName":"Steinbach","dateOfBirth":"1970-02-14","city":"Berlin","zipCode":"10115",
+       "accounts":[{"category":"MAIN","balance":"100.00"},
+                   {"category":"SAVINGS","balance":"50000.00","status":"BLOCKED"}],
+       "labels":"RESTRICTED_FLAG"}'
+```
+
+| | |
+|---|---|
+| `GET /__admin/customers` | everyone, joined across the four systems — the read model Jarfish's id pickers use |
+| `GET /__admin/customers/{id}` | one of them |
+| `POST /__admin/customers` | create. `lastName` required; `accounts` defaults to the templates, `[]` gives none |
+| `POST /__admin/customers/{id}/accounts` | add one (or an array), with the exact `category`, `status` and `balance` |
+| `POST /__admin/customers/{id}/labels` | `{"labels":["RESTRICTED_FLAG"]}`, or `[]` to clear |
+
+**Why it is worth the trouble: every number downstream becomes one you chose.** A customer holding
+exactly `100.00`, sent a claim for `5000.00`, produces a hold of exactly `100.00` — then a `60.00`
+deposit produces a second hold of exactly `60.00`. Nothing to subtract from a random opening balance
+to check the arithmetic.
+
+The account fields are the eligibility and draining branches, spelled out: a `BLOCKED` account
+escalates the decision (`ACCOUNT_BLOCKED`), `CLOSED` drops out of the draining order, no open account
+at all is a hard reject, and `category` is the §7 draining order itself. `labels` reaches compliance
+— the same two the app reads, `RESTRICTED_FLAG` and `INACTIVE`.
+
+A customer needs a last name to be matched at all, and a date of birth *or* a city and zip to be
+matched unambiguously (a tracked decision) — leave both out and the response says so rather than letting you wonder
+later why every document dead-ends on `NO_MATCH`.
 
 ## Simulating inbound documents
 
@@ -449,6 +503,8 @@ it — recreate the stack for a clean slate.
 | `POST /__admin/simulate/{deposit\|hold-release}` | [credit an account and announce it on Balances's feed](#simulating-account-operations) |
 | `GET /` · `GET /__admin/jarfish` | Jarfish, the console — every endpoint here as a form |
 | `POST /__admin/rewind` | `{"days":35}`, optionally `customerId` or `orderId` — [age the world](#aging-the-world--rewindsh) without leaving the browser |
+| `GET|POST /__admin/customers` · `GET /__admin/customers/{id}` | [the world](#building-a-world): read it, add to it |
+| `POST /__admin/customers/{id}/accounts` · `/labels` | give them an account, or a compliance label |
 | `PUT /__admin/balances/accounts/{accountId}` | `{"balance":"100.00"}` — set a balance directly |
 | `POST /__admin/fees/fees/{feeId}/charge` | publish `CHARGED` now |
 | `POST /__admin/fees/fees/{feeId}/refund` | publish `REFUNDED` (`{"amount":"10.00"}`) |

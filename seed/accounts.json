@@ -1,0 +1,103 @@
+{
+  "comment": "Accounts for the seeded cast, with fixed ids derived from the customer's. `provisionUnknownCustomers` still invents accounts for anyone the app asks about who is not here (a customer simulate invented for a label scenario, say) \u2014 it is the fallback, not the way to set up a world you care about: POST /__admin/customers and /__admin/customers/{id}/accounts are.",
+  "provisionUnknownCustomers": true,
+  "legalEntities": [
+    "GERMANY",
+    "FRANCE",
+    "ITALY",
+    "SPAIN"
+  ],
+  "accountTemplates": [
+    {
+      "category": "MAIN",
+      "status": "ACTIVE",
+      "openingBalance": "1250.00"
+    },
+    {
+      "category": "SUB_WITH_IBAN",
+      "status": "ACTIVE",
+      "openingBalance": "300.00"
+    },
+    {
+      "category": "SAVINGS",
+      "status": "ACTIVE",
+      "openingBalance": "8400.00"
+    },
+    {
+      "category": "JOINT",
+      "status": "ACTIVE",
+      "openingBalance": "2000.00"
+    }
+  ],
+  "customers": {
+    "00000000-0000-0000-0000-000000000000": {
+      "comment": "The no-accounts customer: eligibility hard-rejects (no open account). Deliberately NOT in the Directory roster, so a generated document cannot draw them by accident \u2014 reach them by id.",
+      "legalEntity": "GERMANY",
+      "accounts": []
+    },
+    "11111111-1111-1111-1111-111111111111": {
+      "comment": "Hussein Akar \u2014 the worked example: three open accounts in draining order, plus a CLOSED one that AccountsBalancesAccountFunds must skip.",
+      "legalEntity": "GERMANY",
+      "accounts": [
+        {
+          "accountId": "11111111-0000-4000-8000-000000000001",
+          "category": "MAIN",
+          "status": "ACTIVE"
+        },
+        {
+          "accountId": "11111111-0000-4000-8000-000000000002",
+          "category": "SUB_WITH_IBAN",
+          "status": "ACTIVE"
+        },
+        {
+          "accountId": "11111111-0000-4000-8000-000000000003",
+          "category": "SAVINGS",
+          "status": "ACTIVE"
+        },
+        {
+          "accountId": "11111111-0000-4000-8000-000000000004",
+          "category": "JOINT",
+          "status": "CLOSED",
+          "closedAt": "2026-01-31T00:00:00Z"
+        }
+      ]
+    },
+    "22222222-2222-2222-2222-222222222222": {
+      "legalEntity": "GERMANY",
+      "accounts": [
+        {
+          "accountId": "22222222-0000-4000-8000-000000000001",
+          "category": "MAIN",
+          "status": "ACTIVE"
+        }
+      ]
+    },
+    "33333333-3333-3333-3333-333333333333": {
+      "comment": "Thin on the main account and rich on savings, so a claim above 500 makes the draining order visible.",
+      "legalEntity": "GERMANY",
+      "accounts": [
+        {
+          "accountId": "33333333-0000-4000-8000-000000000001",
+          "category": "MAIN",
+          "status": "ACTIVE"
+        },
+        {
+          "accountId": "33333333-0000-4000-8000-000000000002",
+          "category": "SAVINGS",
+          "status": "ACTIVE"
+        }
+      ]
+    },
+    "44444444-4444-4444-4444-444444444444": {
+      "comment": "Booked in France \u2014 the legal entity is Accounts's fact about the customer, independent of the market a claim is filed under, so the FR paths have someone without a fifth person in the roster.",
+      "legalEntity": "FRANCE",
+      "accounts": [
+        {
+          "accountId": "44444444-0000-4000-8000-000000000001",
+          "category": "MAIN",
+          "status": "ACTIVE"
+        }
+      ]
+    }
+  }
+}

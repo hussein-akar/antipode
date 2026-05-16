@@ -59,6 +59,20 @@ function matches(customer, criteria) {
   return true;
 }
 
+/**
+ * Everyone this criteria set resolves to, under the rule above — `neverMatchLastNames` included.
+ *
+ * Exported so simulate.mjs can answer "who does this document actually name" *after* overrides have
+ * been merged, using this rule rather than a second copy of it. Auto-registration is deliberately
+ * left out: that is a side effect of a real search, and asking who a document points at should not
+ * create the answer.
+ */
+export function findMatches(criteria) {
+  const state = store().read();
+  if (state.neverMatchLastNames.some((lastName) => sameText(lastName, criteria.lastName))) return [];
+  return state.customers.filter((customer) => matches(customer, criteria)).map(toMatch);
+}
+
 /** Round 21: matches carry display fields now, not just the id — `CustomerDirectoryClient.search`
  *  needs them to show an agent more than a bare UUID to pick between. */
 function toMatch(customer) {
