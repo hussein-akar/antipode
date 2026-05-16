@@ -13,6 +13,10 @@
 #   - orders.payload claim.interest.startDate -> accrued-to-today grows by N days of interest
 #   - reservation_entries acquired_at / matures_at   -> frozen money matures, so the payout run tries to pay
 #   - reservation_reviews next_review_at  -> scheduled reviews come N days closer (and fall due)
+#   - reservation_pools watched_since              -> the deposit-watching window ages, so provable rest
+#                                                 (a tracked decision) starts proving: past-forecast freezes and the
+#                                                 true-up button mature instantly on old balance
+#   - reservation_receipts value_date      -> young deposits age toward rested
 # Payment value dates are left alone: they only exist once a payout executed, and rewinding an
 # executed payment would rewrite history rather than age it.
 #
@@ -44,6 +48,13 @@ SET acquired_at = acquired_at - interval '${DAYS} days',
 UPDATE reservation_reviews
 SET next_review_at = next_review_at - interval '${DAYS} days',
     scheduled_at   = scheduled_at   - interval '${DAYS} days';
+
+UPDATE reservation_pools
+SET watched_since = watched_since - interval '${DAYS} days';
+
+UPDATE reservation_receipts
+SET value_date  = value_date  - interval '${DAYS} days',
+    recorded_at = recorded_at - interval '${DAYS} days';
 
 SELECT count(*) AS claims_rewound FROM claims;
 SELECT count(*) FILTER (WHERE matures_at <= now()) AS holds_now_matured FROM reservation_entries;
