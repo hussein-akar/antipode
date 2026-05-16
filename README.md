@@ -62,6 +62,7 @@ cd mocks && node server.mjs                       # or: MOCK_PORT=8091 node serv
 | `MOCK_RABBIT_USER` / `MOCK_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
 | `MOCK_KAFKA_BROKER` | `kafka:9092` | simulation only; `localhost:9092` outside Docker |
 | `MOCK_APP_URL` | `http://host.docker.internal:8080` | simulation only; where Scan intake posts |
+| `MOCK_S3_CONNECT` | `host.docker.internal:9000` in compose | where to reach the object storage the app's presigned URLs name; unset, the URL's own host |
 | `MOCK_QUEUE_INTAKE_TOPIC` / `MOCK_FRENCH_QUEUE` / `MOCK_ACCOUNT_OPERATIONS_TOPIC` | the `application.yaml` defaults | simulation only |
 
 ## Layout
@@ -164,15 +165,18 @@ which applies to the next request.
 
 ## Simulating inbound documents
 
-Everything above plays a system MyService *calls*. This plays the three that call **it** — the
-automated intake channels — so a local run can start where the product actually starts, with a
-document arriving:
+Everything above plays a system MyService *calls*. This plays the four that call **it** — three
+automated intake channels and an agent — so a local run can start where the product actually starts,
+with a document arriving:
 
 ```bash
 # one German OCR document through Queue intake, on Kafka
 curl -X POST localhost:8090/__admin/simulate/queue-intake
 
-# five, mixed across all three channels, mixed scenarios
+# an agent uploading a scan and working it through to a case
+curl -X POST localhost:8090/__admin/simulate/manual
+
+# five, mixed across all four channels, mixed scenarios
 curl -X POST 'localhost:8090/__admin/simulate/claims?channel=random&scenario=random&count=5'
 ```
 
@@ -184,6 +188,42 @@ actual listener, deserialization and idempotency guard run — this is not a sho
 | `scan-intake` | GERMANY | REST multipart to `MOCK_APP_URL` — `data` + a generated `file` |
 | `queue-intake` | GERMANY | Kafka (`lib/kafka.mjs`), the scan inline as base64 |
 | `partner-feed` | FRANCE | RabbitMQ, one message per document, sharing a `batchId` |
+| `manual` | DE or FR | REST, as an agent — the eight calls below |
+
+### The manual channel
+
+The other three are a system delivering data. Manual is a **person**, and the eight calls it makes
+are the reason it is worth simulating rather than curling:
+
+```
+POST /api/files/upload-url          a presigned slot; no bytes cross the backend
+PUT  {uploadUrl}                    the scan, straight to object storage
+POST /api/intake/manual             the document is born — data EMPTY — and a task opens with it
+GET  /api/tasks                     that task, at the top of the market's queue
+POST /api/tasks/{id}/assign         off the queue
+POST /api/tasks/{id}/start          and into progress — without this the next call is a 409
+PUT  /api/documents/{id}/data       the agent types the claim in
+POST /api/documents/{id}/submit     and submits it, which is where a claim appears
+```
+
+An OCR document arrives *with* its data, so one call reaches a claim. A manual one arrives
+empty by design, and the twenty fields a human would retype into Swagger first are exactly the ones
+the generator already has — so it fills them from the same rules, in `CorrectDataRequest`'s flat
+shape. `AmendDocumentUseCase` refuses an agent's edit with `TASK_NOT_IN_PROGRESS` unless that agent
+has the document's task started, so the task steps are not ceremony: skip them and every simulated
+manual document stays empty.
+
+Stop wherever the state you want is: **`fillData=false`** leaves the empty document and its open
+task, which is what an agent's worklist actually shows; **`submit=false`** leaves it filled in but
+still `RECEIVED`. `market` (GERMANY or FRANCE — manual is the one channel that is not a single
+market's pipeline) and `agent` are the other two options. `scenario=incomplete` is worth a look here:
+the submit comes back `422 incomplete data: …`, the document keeps its task, and the response says
+so rather than calling it an error.
+
+The scan really is PUT to object storage, at the presigned URL the app minted against *its own* S3
+endpoint — which inside Docker this container cannot reach, and whose signature covers the host, so
+it cannot simply be rewritten. `lib/s3.mjs` connects to `MOCK_S3_CONNECT` while sending the signed
+`Host`, the way a proxy would.
 
 **The customer on a generated document comes from the live Directory roster**, so the claim resolves to
 a real customer, whose accounts Accounts invents and Balances funds — one call reaches a registered,

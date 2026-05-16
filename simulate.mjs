@@ -58,6 +58,7 @@ import { json, reference, text } from './lib/http.mjs';
 import { produce } from './lib/kafka.mjs';
 import { decimal, encodeJson, toCents, toDecimal } from './lib/money.mjs';
 import { renderPdf } from './lib/pdf.mjs';
+import { putSigned } from './lib/s3.mjs';
 import { storeFor } from './lib/store.mjs';
 import { credit } from './services/balances.mjs';
 import { customerFor } from './services/accounts.mjs';
@@ -72,11 +73,14 @@ const accountOperationsTopic = process.env.MOCK_ACCOUNT_OPERATIONS_TOPIC || 'mys
 /** Where a human reads this server's answers from — inside Docker the app is a different host. */
 const appUrlForHumans = appUrl.replace('host.docker.internal', 'localhost');
 
-const CHANNELS = ['scan-orders', 'queue-orders', 'partner-feed'];
+const CHANNELS = ['scan-orders', 'queue-orders', 'partner-feed', 'manual'];
 const SCENARIOS = ['complete', 'incomplete', 'unknown-customer', 'multiple-matches', 'restricted', 'inactive'];
 const MAX_COUNT = 5000;
 
-const MARKET_OF = { scan-orders: 'GERMANY', queue-orders: 'GERMANY', partner-feed: 'FRANCE' };
+// Manual is the one channel that is not a market's own pipeline — an agent uploads in whichever
+// market they work in — so it takes `market` as an option and only defaults to DE.
+const MARKET_OF = { scan-orders: 'GERMANY', queue-orders: 'GERMANY', partner-feed: 'FRANCE', manual: 'GERMANY' };
+const DEFAULT_AGENT = 'sim.agent';
 
 // FR carries only tax-authority orders (00-overview §3a) — its listener hardcodes the type, so
 // the message has no field for it. DE sees everything except NOTICE, which reuses this pipeline
@@ -213,8 +217,7 @@ function ensureLabelled(rng, french, label, notes) {
   return labelled;
 }
 
-function generate(rng, channel, scenario) {
-  const market = MARKET_OF[channel];
+function generate(rng, channel, scenario, market = MARKET_OF[channel]) {
   const french = market === 'FRANCE';
   const notes = [];
   // The roster entry the buyer is drawn from, when there is one. Reported, because the id is what
@@ -510,7 +513,12 @@ async function simulate({ body, query, params }) {
   const count = Math.min(Number(options.count ?? 1), MAX_COUNT);
   const seed = options.seed ?? randomUUID();
   const dryRun = options.dryRun === true || options.dryRun === 'true';
+  // Only manual reads this: the other three channels *are* a market's pipeline.
+  const manualMarket = String(options.market ?? MARKET_OF.manual).trim().toUpperCase();
 
+  if (!['GERMANY', 'FRANCE'].includes(manualMarket)) {
+    return text(400, `market must be GERMANY or FRANCE (got '${manualMarket}') — the generator has addresses for those two`);
+  }
   if (requested !== 'random' && !CHANNELS.includes(requested)) {
     return text(400, `Unknown channel '${requested}'. Known: ${CHANNELS.join(', ')}, random`);
   }
@@ -525,7 +533,7 @@ async function simulate({ body, query, params }) {
     // Weighted: a random run should mostly show the happy path, with dead ends as the exception —
     // the same mix as real traffic, where most documents are fine.
     const resolved = scenario === 'random' ? pick(rng, ['complete', 'complete', 'complete', ...SCENARIOS.slice(1)]) : scenario;
-    const generated = generate(rng, channel, resolved);
+    const generated = generate(rng, channel, resolved, channel === 'manual' ? manualMarket : MARKET_OF[channel]);
     merge(generated.document, options.overrides);
     return { channel, dryRun, ok: false, ...generated };
   });
@@ -536,6 +544,7 @@ async function simulate({ body, query, params }) {
   await deliverScan intake(byChannel('scan-orders'));
   await deliverQueue intake(byChannel('queue-orders'));
   await deliverPartner feed(byChannel('partner-feed'), batchId);
+  await deliverManual(byChannel('manual'), options);
 
   const results = entries.map((entry) => ({
     channel: entry.channel,
@@ -550,7 +559,7 @@ async function simulate({ body, query, params }) {
     customerId: entry.customerId,
     amount: entry.document.amount,
     ...(entry.missing.length ? { missing: entry.missing } : {}),
-    ...(entry.notes.length ? { notes: entry.notes } : {}),
+    ...(entry.notes.length || entry.note ? { notes: [...entry.notes, ...(entry.note ? [entry.note] : [])] } : {}),
     ...(entry.delivery ? { delivery: entry.delivery } : {}),
     ...(entry.error ? { error: entry.error } : {}),
     ...(entry.dryRun ? { payload: redact(entry.payload) } : {}),
@@ -565,6 +574,154 @@ async function simulate({ body, query, params }) {
 function redact(payload) {
   if (!payload?.file) return payload;
   return { ...payload, file: { ...payload.file, contentBase64: `<${payload.file.contentBase64.length} base64 chars>` } };
+}
+
+/**
+ * **Manual upload** — the fourth intake channel, and the only one where the "system" calling us is a
+ * person. Seven calls, in the order an agent makes them (`DocumentController`'s KDoc, a tracked decision7):
+ *
+ *   1. `POST /api/files/upload-url`      — a presigned slot; no bytes cross the backend
+ *   2. `PUT {uploadUrl}`                 — the scan, straight to object storage ([putSigned])
+ *   3. `POST /api/intake/manual`         — the document is born here, `data` **empty**, and because
+ *                                          this channel has no automation, a task opens with it
+ *   4. `GET /api/tasks` → `assign` → `start` — that task, off the market's queue and into progress
+ *   5. `PUT /api/documents/{id}/data`    — the agent types the order in
+ *   6. `POST /api/documents/{id}/submit` — and submits it, which is where a order appears
+ *
+ * Step 4 is not ceremony: `AmendDocumentUseCase` refuses an agent's edit with
+ * `TASK_NOT_IN_PROGRESS` (409) unless that agent has this document's task started, so a simulation
+ * that skipped it would only ever produce empty documents. Submitting resolves the task on its own.
+ *
+ * Steps 4 and 5 are what makes this worth simulating rather than curling. The OCR channels arrive
+ * *with* data, so one call reaches a order; a manual document arrives empty by design, and the
+ * fields are the same twenty a human would otherwise retype into Swagger before anything downstream
+ * could be looked at. The generator already has them, from exactly the same rules the other channels
+ * use — so this fills them in the same shape (`CorrectDataRequest`, flat, one field per line on the
+ * form) and stops wherever you ask it to.
+ *
+ * `fillData=false` leaves the document empty at step 3: that, plus its open task, is precisely what
+ * an agent's worklist shows before anyone touches it. `submit=false` stops after step 4, which is
+ * the document filled in but not yet a case.
+ */
+async function deliverManual(entries, options) {
+  const agent = options.agent ?? DEFAULT_AGENT;
+  const fillData = options.fillData === undefined ? true : options.fillData === true || options.fillData === 'true';
+  const submit = options.submit === undefined ? true : options.submit === true || options.submit === 'true';
+
+  for (const entry of entries) {
+    const { document } = entry;
+    entry.payload = { market: entry.market, documentType: 'CLAIM', agent, ...orderOf(document) };
+    if (entry.dryRun) continue;
+
+    const steps = [];
+    entry.delivery = { transport: 'rest', agent, steps };
+    try {
+      const slot = await appCall(steps, 'POST', '/api/files/upload-url');
+      if (!slot.ok) throw new Error(`could not mint an upload slot (${slot.status})`);
+
+      const scan = scanOf(document);
+      const put = await putSigned(slot.body.uploadUrl, scan, 'application/pdf');
+      steps.push({ step: 'PUT {uploadUrl}', status: put.status, bytes: scan.length });
+      if (put.status >= 300) throw new Error(`object storage refused the scan (${put.status}): ${put.body.slice(0, 200)}`);
+
+      const registered = await appCall(steps, 'POST', '/api/intake/manual', {
+        market: entry.market,
+        documentType: 'CLAIM',
+        agent,
+        storageKey: slot.body.storageKey,
+        filename: scanName(document),
+      });
+      if (!registered.ok) throw new Error(`the app refused the upload (${registered.status})`);
+
+      // Every id the follow-up work needs: the document to open, the file to poll, the task the
+      // channel opened for it.
+      entry.delivery.documentId = registered.body.documentId;
+      entry.delivery.fileId = registered.body.fileId;
+      entry.ok = true;
+      if (!fillData) {
+        entry.note = 'fillData=false — the document is RECEIVED with empty data and an open task, exactly as an agent finds it';
+        continue;
+      }
+
+      // The task this upload opened, taken off the queue: an agent's edit is refused (409
+      // TASK_NOT_IN_PROGRESS) until they have started it. There is no ?buyer= filter on the
+      // worklist, and there should not be one for this — the list is newest first, so the task an
+      // agent just created is where they would see it, at the top of their market's queue.
+      const queue = await appCall(steps, 'GET', `/api/tasks?market=${entry.market}&size=50`);
+      const task = (queue.body?.items ?? []).find((candidate) => candidate.buyer?.id === registered.body.documentId);
+      if (!task) throw new Error('the upload opened no task on this market\'s queue — nothing to work the document under');
+      entry.delivery.taskId = task.id;
+
+      await appCall(steps, 'POST', `/api/tasks/${task.id}/assign`, { agent });
+      const started = await appCall(steps, 'POST', `/api/tasks/${task.id}/start`, { agent });
+      if (!started.ok) throw new Error(`could not start task ${task.id} (${started.status})`);
+
+      const filled = await appCall(steps, 'PUT', `/api/documents/${registered.body.documentId}/data`, {
+        agent,
+        orderType: document.orderType,
+        ...dataOf(document),
+      });
+      if (!filled.ok) throw new Error(`the app refused the data (${filled.status})`);
+      if (!submit) {
+        entry.note = 'submit=false — the document carries the data but is still RECEIVED';
+        continue;
+      }
+
+      const submitted = await appCall(steps, 'POST', `/api/documents/${registered.body.documentId}/submit`, { agent });
+      if (submitted.ok) {
+        entry.delivery.orderId = submitted.body?.orderId;
+      } else {
+        // Not an error: `incomplete` is *meant* to be unsubmittable, and the rejection reason is the
+        // scenario's whole point. The document and its task are real either way.
+        entry.note =
+          `submit refused (${submitted.status}): ${JSON.stringify(submitted.body)} — ` +
+          'the document stays RECEIVED with its task, for an agent to fix and submit';
+      }
+    } catch (e) {
+      entry.ok = false;
+      entry.error =
+        `${e.message} — the app must be running with --spring.profiles.active=local, and its object ` +
+        'storage reachable from here (MOCK_S3_CONNECT; the presigned URL names the app\'s own endpoint).';
+    }
+  }
+}
+
+/** One call to the app, recorded in `steps` as it goes so a failure says how far it got. */
+async function appCall(steps, method, path, body) {
+  const response = await fetch(`${appUrl}${path}`, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? encodeJson(body) : undefined,
+  });
+  const raw = await response.text();
+  steps.push({ step: `${method} ${path}`, status: response.status });
+  return { ok: response.ok, status: response.status, body: tryParse(raw) };
+}
+
+/** The generated order as `CorrectDataRequest` wants it: flat, one field per form input. */
+function dataOf(document) {
+  return {
+    customerFirstName: document.customer?.firstName ?? null,
+    customerLastName: document.customer?.lastName ?? null,
+    customerDateOfBirth: document.customer?.dateOfBirth ?? null,
+    customerCity: document.customer?.city ?? null,
+    customerZipCode: document.customer?.zipCode ?? null,
+    consigneeName: document.consignee?.name ?? null,
+    consigneeAddress: document.consignee?.address ?? null,
+    consigneeIban: document.consignee?.iban ?? null,
+    consigneeAgentName: document.consigneeAgent?.name ?? null,
+    consigneeAgentAddress: document.consigneeAgent?.address ?? null,
+    consigneeAgentIban: document.consigneeAgent?.iban ?? null,
+    shipTo: document.shipTo,
+    amount: amountOf(document.amount),
+    currency: document.currency,
+    originDate: document.originDate,
+    deliveryDate: document.deliveryDate,
+    externalReference: document.externalReference,
+    transferReference: document.transferReference,
+    interest: interestOf(document.interest),
+    extraCosts: document.extraCosts.map((cost) => ({ label: cost.label, amount: amountOf(cost.amount) })),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -834,7 +991,7 @@ const help = () =>
       'A order document, over one of the three intake channels:',
       '',
       '  POST /__admin/simulate/orders            {"channel":"queue-orders","count":3}',
-      '  POST /__admin/simulate/{scan-orders|queue-orders|partner-feed}',
+      '  POST /__admin/simulate/{scan-orders|queue-orders|partner-feed|manual}',
       '',
       'Options (JSON body or query string):',
       '  channel    scan-orders | queue-orders | partner-feed | random     (default: random)',
@@ -849,6 +1006,14 @@ const help = () =>
       '  scan-orders            GERMANY   REST multipart -> ' + appUrl,
       '  queue-orders        GERMANY   Kafka  -> ' + queue-ordersTopic,
       '  partner-feed  FRANCE    AMQP   -> ' + frenchQueue,
+      '  manual           DE or FR  REST, as an agent: presign -> PUT the scan -> register ->',
+      '                             take the task it opens -> fill the data -> submit',
+      '',
+      'Manual only:',
+      '  market      GERMANY | FRANCE     (default: GERMANY — the other channels are one market\'s)',
+      '  agent       who does it          (default: ' + DEFAULT_AGENT + ')',
+      '  fillData    false — stop at the empty document + its open task, as an agent finds it',
+      '  submit      false — fill the data in but leave it RECEIVED, not yet a case',
       '',
       'Scenarios:',
       '  complete          registers a order against a real customer from the Directory roster',
@@ -880,7 +1045,7 @@ const help = () =>
 export const adminRoutes = [
   { method: 'GET', pattern: /^\/__admin\/simulate\/?$/, handler: help },
   { method: 'POST', pattern: /^\/__admin\/simulate\/orders?$/, handler: simulate },
-  { method: 'POST', pattern: /^\/__admin\/simulate\/(scan-orders|queue-orders|partner-feed)$/, handler: simulate },
+  { method: 'POST', pattern: /^\/__admin\/simulate\/(scan-orders|queue-orders|partner-feed|manual)$/, handler: simulate },
   // The other inbound feed. `hold-release` is a path form of `type`, the way the three channel paths
   // above are a path form of `channel`.
   { method: 'POST', pattern: /^\/__admin\/simulate\/(deposits?|hold-release)$/, handler: accountOperation },

@@ -164,6 +164,7 @@
               <option value="scan-orders">scan-orders</option>
               <option value="queue-orders">queue-orders</option>
               <option value="partner-feed">partner-feed</option>
+              <option value="manual">manual</option>
               <option value="random">random</option>
             </select>
           </label>
@@ -183,6 +184,19 @@
           <label class="w-md">order amount <input class="w-md" name="amount" placeholder="(random)"></label>
           <label>dry run <input name="dryRun" type="checkbox"></label>
           <button>Deliver</button>
+        </div>
+        <!-- Manual is the one channel that is not a market's own pipeline, and the only one with a
+             human in it — so it alone has these, and they stay hidden until it is picked. -->
+        <div class="row" id="manual-only" style="margin-top:10px" hidden>
+          <label>market
+            <select name="market">
+              <option value="GERMANY">GERMANY</option>
+              <option value="FRANCE">FRANCE</option>
+            </select>
+          </label>
+          <label class="w-md">agent <input class="w-md" name="agent" placeholder="sim.agent"></label>
+          <label>fill the data <input name="fillData" type="checkbox" checked></label>
+          <label>submit it <input name="submit" type="checkbox" checked></label>
         </div>
         <div class="row" style="margin-top:10px">
           <label style="flex:1">overrides (JSON, merged into every document)
@@ -489,6 +503,7 @@
       }
     }
     if (v.amount) overrides.amount = v.amount;
+    const manual = v.channel === 'manual' || v.channel === 'random';
     return {
       path: '/__admin/simulate/orders',
       body: clean({
@@ -498,6 +513,11 @@
         seed: v.seed,
         dryRun: v.dryRun === 'on',
         overrides: Object.keys(overrides).length ? overrides : undefined,
+        // Only meaningful for manual — and `random` may roll it, so pass them there too.
+        market: manual ? v.market : undefined,
+        agent: manual ? v.agent : undefined,
+        fillData: manual && v.fillData !== 'on' ? false : undefined,
+        submit: manual && v.submit !== 'on' ? false : undefined,
       }),
     };
   });
@@ -611,6 +631,12 @@
       /* the pickers are a convenience — never let them interrupt what you were doing */
     }
   }
+
+  const channelField = document.querySelector('#f-doc [name="channel"]');
+  const manualRow = document.getElementById('manual-only');
+  channelField.addEventListener('change', () => {
+    manualRow.hidden = channelField.value !== 'manual' && channelField.value !== 'random';
+  });
 
   customerField.addEventListener('input', fillAccounts);
   // Crediting is a deposit's half of the story; a release has nothing to add to the balance.
