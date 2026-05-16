@@ -257,7 +257,7 @@ function invent(rng, french, extra, notes) {
   return created.person;
 }
 
-function generate(rng, channel, variant, market = MARKET_OF[channel]) {
+function generate(rng, channel, variant, market = MARKET_OF[channel], customerOverridden = false) {
   const { data, customer: matching, labels } = variant;
   const french = market === 'FRANCE';
   const notes = [];
@@ -287,13 +287,17 @@ function generate(rng, channel, variant, market = MARKET_OF[channel]) {
     }
   } else if (labels.length) {
     source = ensureLabelled(rng, french, labels, notes);
-  } else if (known.length === 0) {
+  } else if (known.length === 0 && !customerOverridden) {
     // Nobody to draw from — the state a reset leaves. Create one for real rather than inventing a
     // name that matches nothing: a document naming someone who exists in no system dead-ends on
     // NO_MATCH, which is a poor way to greet a fresh world. Registered like any other customer, so
     // the next document can draw them again.
     source = invent(rng, french, {}, notes);
     notes.push('the roster was empty, so this customer was created (with the standard accounts) — build one deliberately with POST /__admin/customers');
+  } else if (known.length === 0) {
+    // The overrides name somebody specific, so whoever we drew would be discarded by the merge —
+    // and creating a customer nobody goes on to use is worse than leaving the field to the override.
+    customer = {};
   } else {
     source = pick(rng, known);
   }
@@ -578,12 +582,35 @@ const tryParse = (value) => {
  * field goes null and a note names them.
  */
 function resolveCustomer(generated) {
-  const found = findMatches(generated.document.customer ?? {});
+  const named = generated.document.customer ?? {};
+  const found = findMatches(named);
   generated.customerId = found.length === 1 ? found[0].customerId : null;
-  if (found.length > 1) {
+  const wanted = generated.variant.customer;
+
+  if (found.length > 1 && wanted !== 'multiple') {
     generated.notes.push(
       `this document resolves to ${found.length} customers (${found.map((customer) => customer.customerId).join(', ')}) — ` +
         'the eligibility decision dead-ends on MULTIPLE_MATCHES',
+    );
+  }
+  // The quiet failure this exists to make loud: the channel accepts the document, the order
+  // registers, and the run looks fine — `ok` only ever meant "delivered" — while the decision
+  // dead-ends on NO_MATCH because the name on the paper belongs to nobody. Overriding the customer
+  // is the usual way in, since it is how you point a document at someone; naming somebody who was
+  // never created (or was reset away) is the usual mistake.
+  if (found.length === 0 && wanted !== 'no-match') {
+    const who = [named.firstName, named.lastName].filter(Boolean).join(' ') || '(nobody named)';
+    generated.notes.push(
+      `nothing in the Directory roster matches "${who}" — the order registers and the eligibility ` +
+        'decision then dead-ends on NO_MATCH, so no order goes ACTIVE and nothing is reserved. ' +
+        'Create them first (POST /__admin/customers with these fields), or drop the customer ' +
+        'override and let the run use someone who exists.',
+    );
+  }
+  if (found.length < 2 && wanted === 'multiple') {
+    generated.notes.push(
+      `customer=multiple asked for an ambiguous buyer, but this document matches ${found.length} — ` +
+        'MULTIPLE_MATCHES will not be reached',
     );
   }
 }
@@ -674,7 +701,13 @@ async function simulate({ body, query, params }) {
   const entries = Array.from({ length: count }, () => {
     const channel = requested === 'random' ? pick(rng, CHANNELS) : requested;
     const variant = resolveVariant(rng, scenario, axes);
-    const generated = generate(rng, channel, variant, channel === 'manual' ? manualMarket : MARKET_OF[channel]);
+    const generated = generate(
+      rng,
+      channel,
+      variant,
+      channel === 'manual' ? manualMarket : MARKET_OF[channel],
+      Boolean(options.overrides?.customer?.lastName),
+    );
     merge(generated.document, options.overrides);
     noteTypePreemption(generated);
     resolveCustomer(generated);
