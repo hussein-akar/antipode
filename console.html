@@ -1,0 +1,631 @@
+<!--
+  The admin API with buttons on it — served by server.mjs at GET / and GET /__admin/console.
+
+  Everything here is a form over an endpoint that already existed; nothing is a second way of doing
+  something. The reason it earns a file is that the two simulation endpoints have a dozen options
+  between them whose *values* are the whole point (which channel, which dead end, deposit or release),
+  and typing those into curl from the README is the step where a local run stalls. A dropdown states
+  the options; a text field does not.
+
+  Same rules as the rest of this directory: no dependencies, no build, one file. It is read from disk
+  on every request, so an edit shows up on the next reload.
+-->
+<title>MyService mocks</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --card: #fff;
+    --ink: #16191d;
+    --muted: #666f7a;
+    --line: #dfe3e8;
+    --accent: #2f6fdb;
+    --ok: #1f8a4c;
+    --bad: #c03030;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171b;
+      --card: #1c2027;
+      --ink: #e7eaee;
+      --muted: #98a2ae;
+      --line: #2c323b;
+      --accent: #6ea8ff;
+      --ok: #57c785;
+      --bad: #ff8080;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    align-items: baseline;
+  }
+  header h1 { font-size: 16px; margin: 0; }
+  header .sub { color: var(--muted); }
+  header a { color: var(--accent); }
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 30vw);
+    gap: 16px;
+    padding: 16px;
+    align-items: start;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  .cards { display: grid; gap: 14px; }
+  section {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  section h2 { font-size: 14px; margin: 0 0 2px; }
+  section p.hint { color: var(--muted); margin: 0 0 12px; font-size: 12.5px; }
+  section p.hint code { font-family: var(--mono); font-size: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+  input, select, textarea {
+    font: inherit;
+    color: var(--ink);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 8px;
+    min-width: 0;
+  }
+  textarea { font-family: var(--mono); font-size: 12px; width: 100%; }
+  input[type="checkbox"] { width: auto; justify-self: start; height: 30px; }
+  .w-uuid { width: 300px; }
+  .w-sm { width: 96px; }
+  .w-md { width: 150px; }
+  button {
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: var(--accent);
+    border: 0;
+    border-radius: 6px;
+    padding: 7px 13px;
+    cursor: pointer;
+  }
+  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); font-weight: 500; }
+  button:hover { filter: brightness(1.08); }
+  details { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  details summary { cursor: pointer; }
+  details pre { max-height: 340px; }
+  details p.hint { margin: 8px 0 0; }
+  aside {
+    position: sticky;
+    top: 16px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    max-height: calc(100vh - 32px);
+    display: flex;
+    flex-direction: column;
+  }
+  aside h2 { font-size: 14px; margin: 0 0 8px; }
+  #req { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
+  #status { font-weight: 600; }
+  #status.ok { color: var(--ok); }
+  #status.bad { color: var(--bad); }
+  pre {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 10px;
+    overflow: auto;
+    margin: 8px 0 0;
+    flex: 1;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+</style>
+
+<header>
+  <h1>MyService mocks</h1>
+  <span class="sub">every external system, plus the channels that call us</span>
+  <span class="sub">
+    <a href="/__admin" target="_blank">route index</a> ·
+    <a href="/__admin/simulate" target="_blank">simulate help</a> ·
+    <a href="http://localhost:8080/swagger-ui.html" target="_blank">app swagger</a> ·
+    <a href="http://localhost:8081/actuator/health" target="_blank">app health</a>
+  </span>
+</header>
+
+<main>
+  <div class="cards">
+    <section>
+      <h2>Simulate an inbound document</h2>
+      <p class="hint">
+        Generates a order and delivers it over the channel's real transport, so the actual
+        listener runs — <code>scan-orders</code> and <code>queue-orders</code> are DE (REST, Kafka),
+        <code>partner-feed</code> is FR (RabbitMQ). The buyer is drawn from the live Directory
+        roster, which is why <code>complete</code> reaches a decided order and every other
+        scenario dead-ends on purpose, each in a different context.
+      </p>
+      <form id="f-doc">
+        <div class="row">
+          <label>channel
+            <select name="channel">
+              <option value="scan-orders">scan-orders</option>
+              <option value="queue-orders">queue-orders</option>
+              <option value="partner-feed">partner-feed</option>
+              <option value="random">random</option>
+            </select>
+          </label>
+          <label>scenario
+            <select name="scenario">
+              <option value="complete">complete</option>
+              <option value="incomplete">incomplete</option>
+              <option value="unknown-customer">unknown-customer</option>
+              <option value="multiple-matches">multiple-matches</option>
+              <option value="restricted">restricted</option>
+              <option value="discontinued">inactive</option>
+              <option value="random">random</option>
+            </select>
+          </label>
+          <label class="w-sm">count <input class="w-sm" name="count" type="number" min="1" max="5000" value="1"></label>
+          <label class="w-md">seed <input class="w-md" name="seed" placeholder="(random)"></label>
+          <label class="w-md">order amount <input class="w-md" name="amount" placeholder="(random)"></label>
+          <label>dry run <input name="dryRun" type="checkbox"></label>
+          <button>Deliver</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label style="flex:1">overrides (JSON, merged into every document)
+            <textarea name="overrides" rows="2" placeholder='{"customer":{"lastName":"Muller"}}'></textarea>
+          </label>
+        </div>
+        <!-- The generated document in full, because "what can I override" is otherwise a question
+             only simulate.mjs can answer. Merged field by field, so send just the part you mean. -->
+        <details>
+          <summary>everything a document has — override any part of it</summary>
+          <pre>{
+  "orderType": "RETAIL",
+  "customer": { "firstName": "Erika", "lastName": "Muller", "dateOfBirth": "1983-09-15", "city": "Hamburg", "zipCode": "20095" },
+  "consignee":               { "name": "Nordlicht Handel", "address": "Ritterstrasse 12, 10969 Berlin", "iban": "DE02120300000000202051" },
+  "consigneeAgent": { "name": "Elbtal Spedition",  "address": "Hafenweg 4, 20457 Hamburg", "iban": "DE02500105170137075030" },
+  "shipTo": "CONSIGNEE",
+  "amount": "4820.00",
+  "currency": "EUR",
+  "originDate": "2026-06-30",
+  "deliveryDate": "2026-08-10",
+  "externalReference": "61 G 3852/26",
+  "transferReference": "FTN-12345678",
+  "interest": { "startDate": "2026-06-30", "rate": "5.2", "periodicity": "YEARLY", "type": "FLAT", "endDate": null },
+  "extraCosts": [{ "label": "Carrier fee", "amount": "72.50" }]
+}</pre>
+          <p class="hint">
+            Valid JSON as it stands, so it can be pasted whole — but it is merged field by field, so
+            send only the part you mean: <code>{"amount":"250000.00"}</code> keeps the rest generated.
+            An explicit <code>null</code> clears a field, which is how to ask for one specific defect
+            instead of the random pair <code>scenario=incomplete</code> picks.
+          </p>
+          <p class="hint">
+            <code>orderType</code> · DE takes RETAIL, WHOLESALE, LOCAL_AUTHORITY,
+            POLICE, EXPEDITED, BACKORDER; FR carries only tax orders, and its listener hardcodes the
+            type whatever you put here.<br>
+            <code>shipTo</code> · CONSIGNEE or FORWARDER — decides whose IBAN gets paid.<br>
+            <code>interest.periodicity</code> · YEARLY, MONTHLY, DAILY · <code>interest.type</code> ·
+            FLAT or COMPOUND · <code>interest</code> and <code>consigneeAgent</code> may be
+            <code>null</code> outright.<br>
+            <code>customer</code> · last name + date of birth is one way to match, last name + city +
+            zip the other (a tracked decision) — drop both and nothing can resolve the buyer.
+          </p>
+        </details>
+      </form>
+    </section>
+
+    <section>
+      <h2>Simulate an account operation</h2>
+      <p class="hint">
+        Stock's movement feed. A deposit credits Stock <em>and</em> publishes the record —
+        both halves, because the reservation it triggers is checked against that balance; a release gives
+        a reservation back, so the gap reopens for the next deposit. Leave the ids blank to use the customer
+        behind the newest live hold.
+      </p>
+      <form id="f-op">
+        <div class="row">
+          <label>type
+            <select name="type">
+              <option value="DEPOSIT">DEPOSIT</option>
+              <option value="RESERVATION_RELEASED">RESERVATION_RELEASED</option>
+            </select>
+          </label>
+          <label class="w-md">amount <input class="w-md" name="amount" placeholder="500.00"></label>
+          <label class="w-sm">currency <input class="w-sm" name="currency" placeholder="EUR"></label>
+          <label class="w-sm">count <input class="w-sm" name="count" type="number" min="1" max="5000" value="1"></label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label>customerId
+            <input class="w-uuid" name="customerId" list="dl-customers" placeholder="(newest hold · or pick)">
+          </label>
+          <label>accountId
+            <input class="w-uuid" name="accountId" list="dl-accounts" placeholder="(their first ACTIVE account)">
+          </label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label class="w-md">valueDate <input class="w-md" name="valueDate" placeholder="(now)"></label>
+          <label>credit Stock <input name="credit" type="checkbox" checked></label>
+          <label>dry run <input name="dryRun" type="checkbox"></label>
+          <button>Publish</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Stock — balances</h2>
+      <p class="hint">
+        <code>balance</code> minus <code>held</code> is what a reservation can reach. Setting a balance
+        rewrites <code>held</code> too, so pass the current one back unless you mean to clear it.
+      </p>
+      <form id="f-balances">
+        <div class="row">
+          <label>accountId <input class="w-uuid" name="accountId" list="dl-accounts-all" required></label>
+          <label class="w-md">balance <input class="w-md" name="balance" placeholder="1250.00"></label>
+          <label class="w-md">held <input class="w-md" name="held" placeholder="0.00"></label>
+          <button>Set</button>
+          <button class="ghost" type="button" data-get="/__admin/state/balances">View all accounts</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Surcharges — fee notifications</h2>
+      <p class="hint">
+        The fee confirmation arrives over RabbitMQ, not in the response. <code>noise</code> publishes
+        a notification for a different fee type, which the listener must ignore.
+      </p>
+      <form id="f-fee">
+        <div class="row">
+          <label class="w-uuid">feeId / reference <input class="w-uuid" name="feeId"></label>
+          <label class="w-md">refund amount <input class="w-md" name="amount" placeholder="10.00"></label>
+          <button name="action" value="charge">Charge</button>
+          <button name="action" value="refund">Refund</button>
+          <button name="action" value="noise">Noise</button>
+          <button class="ghost" type="button" data-get="/__admin/state/fees">View fees</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Fault injection</h2>
+      <p class="hint">
+        Narrow with any of service / method / path (a regex). <code>delayMs</code> alone is latency,
+        not failure — the handler still runs, which is how a response timeout is driven against a
+        call that does eventually land.
+      </p>
+      <form id="f-fault">
+        <div class="row">
+          <label>service
+            <select name="service">
+              <option value="">(any)</option>
+              <option>directory</option>
+              <option>balances</option>
+              <option>accounts</option>
+              <option>fees</option>
+              <option>labels</option>
+              <option>reservations</option>
+            </select>
+          </label>
+          <label>method
+            <select name="method">
+              <option value="">(any)</option>
+              <option>GET</option>
+              <option>POST</option>
+              <option>PUT</option>
+            </select>
+          </label>
+          <label class="w-md">path regex <input class="w-md" name="path" placeholder="^/api/reservations$"></label>
+          <label class="w-sm">status <input class="w-sm" name="status" type="number" placeholder="503"></label>
+          <label class="w-sm">delayMs <input class="w-sm" name="delayMs" type="number" placeholder="8000"></label>
+          <label class="w-sm">times <input class="w-sm" name="times" type="number" placeholder="∞"></label>
+          <button>Add</button>
+          <button class="ghost" type="button" data-get="/__admin/faults">List</button>
+          <button class="ghost" type="button" data-delete="/__admin/faults">Clear all</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>State &amp; history</h2>
+      <p class="hint">
+        State is one editable JSON file per system, re-read when it changes on disk. Reset puts it
+        back to <code>seed/</code>; the request log is the last 500 calls the app actually made.
+      </p>
+      <form id="f-state">
+        <div class="row">
+          <label>system
+            <select name="system">
+              <option>directory</option>
+              <option>balances</option>
+              <option>accounts</option>
+              <option>fees</option>
+              <option>labels</option>
+              <option>reservations</option>
+            </select>
+          </label>
+          <button name="action" value="state">View state</button>
+          <button name="action" value="reset">Reset it</button>
+          <button class="ghost" name="action" value="reset-all">Reset everything</button>
+        </div>
+      </form>
+      <form id="f-req" style="margin-top:10px">
+        <div class="row">
+          <label>requests from
+            <select name="service">
+              <option value="">(all)</option>
+              <option>directory</option>
+              <option>balances</option>
+              <option>accounts</option>
+              <option>fees</option>
+              <option>labels</option>
+              <option>reservations</option>
+            </select>
+          </label>
+          <label class="w-sm">limit <input class="w-sm" name="limit" type="number" value="20"></label>
+          <button>Show</button>
+          <button class="ghost" type="button" data-delete="/__admin/requests">Clear log</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <aside>
+    <h2>Response <button id="copy" class="ghost" type="button" style="float:right;padding:3px 9px">copy</button></h2>
+    <div id="req">nothing sent yet</div>
+    <div><span id="status"></span></div>
+    <pre id="out">Pick something on the left.</pre>
+  </aside>
+</main>
+
+<!-- Ids the app has actually touched, filled in by refreshIds(). A datalist rather than a <select>
+     because both are true: picking from what exists is the common case, and pasting an id from psql
+     has to keep working. -->
+<datalist id="dl-customers"></datalist>
+<datalist id="dl-accounts"></datalist>
+<datalist id="dl-accounts-all"></datalist>
+
+<script>
+  const reqEl = document.getElementById('req');
+  const statusEl = document.getElementById('status');
+  const outEl = document.getElementById('out');
+
+  /** Drop blank fields so the server's own defaults apply — "" is not the same as "unset" here. */
+  const clean = (object) =>
+    Object.fromEntries(Object.entries(object).filter(([, value]) => value !== '' && value !== undefined && value !== null));
+
+  async function send(method, path, body) {
+    reqEl.textContent = method + ' ' + path;
+    statusEl.textContent = '';
+    statusEl.className = '';
+    outEl.textContent = 'sending…';
+    try {
+      const response = await fetch(path, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const raw = await response.text();
+      statusEl.textContent = response.status + ' ' + response.statusText;
+      statusEl.className = response.ok ? 'ok' : 'bad';
+      show(raw || '(no body)');
+      // Anything that wasn't a plain read may have invented a customer or an account — one small
+      // request to keep the pickers current, not the multi-megabyte state files.
+      if (method !== 'GET') refreshIds();
+    } catch (e) {
+      statusEl.textContent = 'failed';
+      statusEl.className = 'bad';
+      show(e.message + '\n\nIs the mock server still running?');
+    }
+  }
+
+  let lastBody = '';
+  const escapeHtml = (value) => value.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+
+  /** Pretty-print if it is JSON, and turn the URLs in it — the `next` hints — into real links. */
+  function show(raw) {
+    let body = raw;
+    try {
+      body = JSON.stringify(JSON.parse(raw), null, 2);
+    } catch {
+      /* not JSON: a plain-text rejection or a validation message, shown as it came */
+    }
+    lastBody = body;
+    outEl.innerHTML = escapeHtml(body).replace(
+      /https?:\/\/[^\s"',&<>]+/g,
+      (url) => '<a href="' + url + '" target="_blank" rel="noreferrer">' + url + '</a>',
+    );
+  }
+
+  document.getElementById('copy').addEventListener('click', async (event) => {
+    await navigator.clipboard.writeText(lastBody);
+    event.target.textContent = 'copied';
+    setTimeout(() => (event.target.textContent = 'copy'), 1200);
+  });
+
+  /** Submit handler: `build` turns the form's values into { method, path, body }. */
+  function wire(id, build) {
+    const form = document.getElementById(id);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(form, event.submitter));
+      const request = build(values, form);
+      if (request) send(request.method || 'POST', request.path, request.body);
+    });
+  }
+
+  // The ghost buttons are all "just fetch this" — one listener rather than six.
+  document.querySelectorAll('[data-get]').forEach((button) =>
+    button.addEventListener('click', () => send('GET', button.dataset.get)),
+  );
+  document.querySelectorAll('[data-delete]').forEach((button) =>
+    button.addEventListener('click', () => send('DELETE', button.dataset.delete)),
+  );
+
+  wire('f-doc', (v) => {
+    let overrides = {};
+    if (v.overrides && v.overrides.trim()) {
+      try {
+        overrides = JSON.parse(v.overrides);
+      } catch (e) {
+        statusEl.textContent = 'overrides is not valid JSON';
+        statusEl.className = 'bad';
+        outEl.textContent = e.message;
+        return null;
+      }
+    }
+    if (v.amount) overrides.amount = v.amount;
+    return {
+      path: '/__admin/simulate/orders',
+      body: clean({
+        channel: v.channel,
+        scenario: v.scenario,
+        count: Number(v.count || 1),
+        seed: v.seed,
+        dryRun: v.dryRun === 'on',
+        overrides: Object.keys(overrides).length ? overrides : undefined,
+      }),
+    };
+  });
+
+  wire('f-op', (v) => ({
+    path: '/__admin/simulate/deposit',
+    body: clean({
+      type: v.type,
+      customerId: v.customerId,
+      accountId: v.accountId,
+      amount: v.amount,
+      currency: v.currency,
+      valueDate: v.valueDate,
+      count: Number(v.count || 1),
+      // Only worth sending when it is the non-default, and only a deposit credits anything:
+      // false = publish without the money, so the reservation has nothing new to work with.
+      credit: v.type === 'DEPOSIT' && v.credit !== 'on' ? false : undefined,
+      dryRun: v.dryRun === 'on' ? true : undefined,
+    }),
+  }));
+
+  wire('f-balances', (v) => ({
+    method: 'PUT',
+    path: '/__admin/balances/accounts/' + v.accountId.trim(),
+    body: clean({ balance: v.balance, held: v.held }),
+  }));
+
+  wire('f-fee', (v) => {
+    // Noise is deliberately not about one fee — it is a notification for a different fee type
+    // altogether, so it has no id in its path.
+    if (v.action === 'noise') return { path: '/__admin/fees/noise', body: {} };
+    return {
+      path: '/__admin/fees/fees/' + encodeURIComponent(v.feeId.trim()) + '/' + v.action,
+      body: v.action === 'refund' ? clean({ amount: v.amount }) : {},
+    };
+  });
+
+  wire('f-fault', (v) => ({
+    path: '/__admin/faults',
+    body: clean({
+      service: v.service,
+      method: v.method,
+      path: v.path,
+      status: v.status ? Number(v.status) : undefined,
+      delayMs: v.delayMs ? Number(v.delayMs) : undefined,
+      times: v.times ? Number(v.times) : undefined,
+    }),
+  }));
+
+  wire('f-state', (v) => {
+    if (v.action === 'state') return { method: 'GET', path: '/__admin/state/' + v.system };
+    if (v.action === 'reset') return { path: '/__admin/reset/' + v.system, body: {} };
+    return { path: '/__admin/reset', body: {} };
+  });
+
+  wire('f-req', (v) => {
+    const query = new URLSearchParams(clean({ service: v.service, limit: v.limit }));
+    return { method: 'GET', path: '/__admin/requests' + (query.toString() ? '?' + query : '') };
+  });
+
+  // ------------------------------------------------------------------------------------------
+  // Ids you can pick instead of paste
+  // ------------------------------------------------------------------------------------------
+
+  const customerField = document.querySelector('#f-op [name="customerId"]');
+  const typeField = document.querySelector('#f-op [name="type"]');
+  const creditField = document.querySelector('#f-op [name="credit"]');
+
+  /**
+   * The customers and accounts the app has actually asked Accounts about, newest first.
+   *
+   * Read from the request log rather than Accounts's state deliberately: the state file is every
+   * customer that has ever existed here — megabytes after a load run — while the log is the handful
+   * you have been working with, which is both what you are looking for and one small request.
+   */
+  const accountsByCustomer = new Map();
+
+  function fill(id, entries) {
+    document.getElementById(id).innerHTML = entries
+      .map(([value, label]) => '<option value="' + value + '">' + escapeHtml(label) + '</option>')
+      .join('');
+  }
+
+  const accountOptions = (customers) =>
+    customers.flatMap((customer) => customer.accounts.map((a) => [a.accountId, a.category + ' · ' + a.status]));
+
+  /** The account picker follows the customer field: their accounts when it names one, else all. */
+  function fillAccounts() {
+    const chosen = accountsByCustomer.get(customerField.value.trim());
+    fill('dl-accounts', accountOptions(chosen ? [chosen] : [...accountsByCustomer.values()]));
+  }
+
+  async function refreshIds() {
+    try {
+      const response = await fetch('/__admin/requests?service=accounts&limit=100');
+      if (!response.ok) return;
+      const log = await response.json();
+      accountsByCustomer.clear();
+      for (const entry of log.reverse()) {
+        const id = (/customers\/([0-9a-f-]{36})\/accounts/i.exec(entry.path || '') || [])[1];
+        if (!id || !entry.response || !entry.response.accounts) continue;
+        if (!accountsByCustomer.has(id)) accountsByCustomer.set(id, entry.response);
+      }
+      fill(
+        'dl-customers',
+        [...accountsByCustomer].map(([id, c]) => [id, c.accounts.length + ' accounts · ' + c.legalEntity]),
+      );
+      fill('dl-accounts-all', accountOptions([...accountsByCustomer.values()]));
+      fillAccounts();
+    } catch {
+      /* the pickers are a convenience — never let them interrupt what you were doing */
+    }
+  }
+
+  customerField.addEventListener('input', fillAccounts);
+  // Crediting is a deposit's half of the story; a release has nothing to add to the balance.
+  typeField.addEventListener('change', () => {
+    creditField.disabled = typeField.value === 'RESERVATION_RELEASED';
+  });
+
+  // Cmd/Ctrl+Enter fires the form you are in, with its *first* button as the submitter — the cards
+  // whose buttons mean different things (view / reset / reset everything) must not default to the
+  // last one.
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+    const form = event.target.closest && event.target.closest('form');
+    if (form) form.requestSubmit(form.querySelector('button:not([type="button"])'));
+  });
+
+  refreshIds();
+</script>

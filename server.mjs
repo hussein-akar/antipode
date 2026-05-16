@@ -21,7 +21,9 @@
  */
 
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import * as directory from './services/directory.mjs';
 import * as balances from './services/balances.mjs';
@@ -32,10 +34,11 @@ import * as holds from './services/holds.mjs';
 
 import { adminRoutes as simulateRoutes } from './simulate.mjs';
 
-import { empty, json, readBody, text, writeResult } from './lib/http.mjs';
+import { empty, html, json, readBody, text, writeResult } from './lib/http.mjs';
 import { dataDir, knownStores, storeFor } from './lib/store.mjs';
 
 const services = [directory, balances, accounts, fees, labels, holds];
+const consoleFile = join(dirname(fileURLToPath(import.meta.url)), 'console.html');
 const port = Number(process.env.MOCK_PORT || 8090);
 const requestLogLimit = Number(process.env.MOCK_REQUEST_LOG_LIMIT || 500);
 const requestLog = [];
@@ -48,6 +51,10 @@ const faults = () => storeFor('faults');
 
 const adminRoutes = [
   { method: 'GET', pattern: /^\/__admin\/?$/, handler: () => text(200, index()) },
+  // The admin API with buttons on it (console.html). Read from disk per request, like everything
+  // else here, so editing the page needs no restart. Also served from `/`, which is what a browser
+  // pointed at this port asks for.
+  { method: 'GET', pattern: /^\/__admin\/console$/, handler: () => html(200, readFileSync(consoleFile, 'utf8')) },
   { method: 'GET', pattern: /^\/__admin\/health$/, handler: () => json(200, { status: 'UP', services: services.map((s) => s.name) }) },
 
   {
@@ -205,6 +212,8 @@ async function handle(req, res) {
   const query = Object.fromEntries(url.searchParams);
   const ctx = { req, body, headers: req.headers, idempotencyKey, query, params: [] };
 
+  if (pathname === '/') return writeResult(res, html(200, readFileSync(consoleFile, 'utf8')));
+
   if (pathname.startsWith('/__admin')) {
     const matched = resolve(adminRoutes, method, pathname);
     if (!matched) return writeResult(res, text(404, `No admin route for ${method} ${pathname}\n\n${index()}`));
@@ -278,5 +287,5 @@ createServer((req, res) => {
   console.log(`MyService external-system mocks listening on http://localhost:${port}`);
   console.log(`  systems: ${services.map((s) => s.name).join(', ')}`);
   console.log(`  state:   ${dataDir}${existsSync(dataDir) ? '' : ' (creating)'}  · stores: ${knownStores().join(', ')}`);
-  console.log('  admin:   GET /__admin');
+  console.log(`  admin:   GET /__admin  ·  console: http://localhost:${port}/`);
 });

@@ -5,8 +5,13 @@ A small Node server that plays every external system MyService calls — **Direc
 happened*. It replaces the canned WireMock mappings that used to sit here.
 
 It also drives the systems that call **MyService**: `POST /__admin/simulate/claims` publishes a
-generated claim document through Scan intake, Queue intake or Partner feed, over each channel's real
-transport. See [Simulating inbound documents](#simulating-inbound-documents).
+generated claim document through Scan intake, Queue intake or Partner feed, and
+`POST /__admin/simulate/deposit` puts money on an account and announces it on Balances's
+movement feed — each over its real transport. See
+[Simulating inbound documents](#simulating-inbound-documents) and
+[Simulating account operations](#simulating-account-operations).
+
+All of it has a **console** at <http://localhost:8090/> if you would rather click than curl.
 
 ## Why not WireMock
 
@@ -37,6 +42,12 @@ profile to point every real adapter at it:
 ./gradlew bootRun --args='--spring.profiles.active=local'
 ```
 
+Then open <http://localhost:8090/> for the console — every endpoint below as a form, with the
+options in dropdowns and the response beside them. The id fields offer the customers and accounts
+the app has actually asked about (read from the request log, so the list stays small and current),
+URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the form you are in. It is
+`console.html`, served from disk on each request, so editing it needs no restart.
+
 Standalone, without Docker (Node 18+, no `npm install` — there are no dependencies):
 
 ```bash
@@ -51,13 +62,14 @@ cd mocks && node server.mjs                       # or: MOCK_PORT=8091 node serv
 | `MOCK_RABBIT_USER` / `MOCK_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
 | `MOCK_KAFKA_BROKER` | `kafka:9092` | simulation only; `localhost:9092` outside Docker |
 | `MOCK_APP_URL` | `http://host.docker.internal:8080` | simulation only; where Scan intake posts |
-| `MOCK_QUEUE_INTAKE_TOPIC` / `MOCK_FRENCH_QUEUE` | the `application.yaml` defaults | simulation only |
+| `MOCK_QUEUE_INTAKE_TOPIC` / `MOCK_FRENCH_QUEUE` / `MOCK_ACCOUNT_OPERATIONS_TOPIC` | the `application.yaml` defaults | simulation only |
 
 ## Layout
 
 ```
 server.mjs          routing, fault injection, request log, admin API
-simulate.mjs        the other direction: publishing documents *into* the app
+simulate.mjs        the other direction: publishing documents and deposits *into* the app
+console.html        the admin API with buttons on it, served at /
 services/           one module per external system: its endpoints and its rules
 lib/                store, HTTP, money, AMQP publishing, Kafka producer, PDF rendering
 seed/               committed starting state, one file per system
@@ -200,14 +212,89 @@ that outlive the call, so they are reported in the response — `POST /__admin/r
 Other options: `count` (1–50), `seed` (any string — replays a run exactly; the seed used is always
 returned), `dryRun` (build the payloads, send nothing), and `overrides`, merged field by field into
 every generated document — `{"customer":{"lastName":"Muller"}}` keeps the rest of the generated
-customer, and an explicit `null` clears a field, which is how to ask for a specific defect.
+customer, and an explicit `null` clears a field, which is how to ask for a specific defect. The
+console lists a whole document — every field, with the values each one accepts — under the overrides
+box.
 
 The response says what happened to each document, per channel: the Kafka partition/offset, the AMQP
-`routed` flag, or Scan intake's `202` with the `documentId` and `fileId` the app minted.
+`routed` flag, or Scan intake's `202` with the `documentId` and `fileId` the app minted. It also gives the
+**`customerId`** of the roster entry the subject was drawn from — the id every follow-up needs (a
+deposit for them, their pool, their holds) and the one thing the document itself cannot carry. It is
+`null` exactly where no one is meant to match: `unknown-customer`, or an empty roster.
 
 The scan the DE channels deliver is a real one-page PDF (`lib/pdf.mjs`) rendered from the same fields
 the message carries, so "does the extracted data match the document" is a question an agent screen can
 actually be judged on.
+
+## Simulating account operations
+
+The intake channels deliver claims. **Balances's movement feed** delivers what happens to the
+money afterwards — deposits and hold changes, one Kafka stream into Hold — and it is the trigger
+behind the DE trickle story: a claim is `ACTIVE`, funds fall short, and every later deposit is frozen
+up to the remaining gap.
+
+```bash
+# €500 onto the account of whoever Holds is holding money for right now
+curl -X POST localhost:8090/__admin/simulate/deposit
+
+# a specific customer, a specific account, a specific amount
+curl -X POST localhost:8090/__admin/simulate/deposit -H 'Content-Type: application/json' \
+  -d '{"customerId":"…","accountId":"…","amount":"120.50"}'
+
+# give a hold back — the gap reopens for the next deposit
+curl -X POST localhost:8090/__admin/simulate/hold-release
+```
+
+**A deposit is two facts that have to agree, which is why this is an endpoint and not a one-line
+`kafka-console-producer`.** Balances's balance grew, *and* the feed says so. The freeze the message
+triggers is checked by Holds against that balance, so a hand-written record with no credit behind
+it is refused for insufficient funds every single time — which reads exactly like a broken deposit
+path and is really a missing half. So it credits Balances first, publishes second, and reports both
+halves and the resulting balance:
+
+```json
+{
+  "type": "DEPOSIT",
+  "customerId": "cabd059f-…", "accountId": "5030d7c7-…",
+  "amount": 800.00, "valueDate": "2026-08-15T06:55:24.257Z",
+  "credited": 800.00,
+  "balances": { "before": { "balance": 5774.07, "held": 5774.07, "available": 0.00 },
+             "after":  { "balance": 6574.07, "held": 5774.07, "available": 800.00 } },
+  "delivery": { "transport": "kafka", "topic": "myservice.hold.account-operations", "offsets": 0 }
+}
+```
+
+Nothing about the app's side is shortcut: the record goes onto the real topic, so
+`MovementListener` deserializes it, composes its `IdempotencyKey` from the record's own
+topic/partition/offset, and the use case runs in its own transaction. The hold it produces carries
+the message's `valueDate`, and matures a month and a day after it (a tracked decision) — not after the freeze.
+
+| option | |
+|---|---|
+| `customerId` | whose pool reacts. Default: the customer behind Holds's newest live hold — i.e. whoever you were just working on |
+| `accountId` | default: their first `ACTIVE` Accounts account; for a release, the account of their newest hold |
+| `amount` | default `500.00`; a release defaults to that hold's full remaining amount |
+| `currency` · `valueDate` | default `EUR` and now. `valueDate` is an ISO-8601 instant |
+| `count` | 1..5000 records, credited once for the total — each record is its own delivery, so its own idempotency key |
+| `type` | `DEPOSIT` or `HOLD_RELEASED`; `POST /__admin/simulate/hold-release` is the path form |
+| `credit` | `false` — publish without adding the money, so the freeze has only what was already available and Holds can refuse it 422 (the `ReservationRejected` branch) |
+| `dryRun` | `true` — return the exact record bytes, send nothing, change nothing |
+
+`HOLD_RELEASED` releases against Holds instead of crediting Balances, oldest hold first, because the
+release it announces is one that happened *outside* MyService (a competing hold, an expiry): the
+app is only told about it, it never asks. Announce more than the account holds and the app cannot
+match it either — `IncompleteRelease`, the retry topics, then the DLT — which is the point when that
+is the branch you want; the response says so when it happens.
+
+Two dead ends worth reaching on purpose:
+
+```bash
+# below the €1 de-minimis floor: observed, not frozen (a tracked decision/a tracked decision4)
+curl -X POST 'localhost:8090/__admin/simulate/deposit?amount=0.40'
+
+# announce money that never arrived: Holds refuses the freeze, the attempt is abandoned
+curl -X POST 'localhost:8090/__admin/simulate/deposit?amount=5000.00&credit=false'
+```
 
 ## Aging the world — `rewind.sh`
 
@@ -265,6 +352,8 @@ it — recreate the stack for a clean slate.
 | `DELETE /__admin/requests` | clear the log |
 | `GET|POST|DELETE /__admin/faults` | fault injection, below |
 | `GET /__admin/simulate` · `POST /__admin/simulate/{claims\|scan-intake\|queue-intake\|partner-feed}` | [publish a document into the app](#simulating-inbound-documents) |
+| `POST /__admin/simulate/{deposit\|hold-release}` | [credit an account and announce it on Balances's feed](#simulating-account-operations) |
+| `GET /` · `GET /__admin/console` | the console — every endpoint here as a form |
 | `PUT /__admin/balances/accounts/{accountId}` | `{"balance":"100.00"}` — set a balance directly |
 | `POST /__admin/fees/fees/{feeId}/charge` | publish `CHARGED` now |
 | `POST /__admin/fees/fees/{feeId}/refund` | publish `REFUNDED` (`{"amount":"10.00"}`) |
@@ -298,8 +387,9 @@ payment. Check with `GET /__admin/state/balances` — `attempts` counts the rese
 
 - **Scanner** — file sanitization is S3 + RabbitMQ, and `StubScanner` (the `local` profile)
   already auto-promotes dirty → clean.
-- **The Balances movement feed** — the other inbound Kafka topic (hold's
-  `MovementListener`). `lib/kafka.mjs` can now produce to it; nothing generates its messages
-  yet. Publish with the broker's own tooling, or add a generator next to `simulate.mjs`.
+- **Business-level deduplication of the movement feed** — a simulated deposit carries an
+  `operationId`, but the app ignores it (redelivery is already covered by the record's
+  topic/partition/offset), so publishing the same deposit twice really is two deposits here, as it
+  would be in production.
 - **Automated tests** still use in-process WireMock per test (`build.gradle.kts`); this server is for
   local runs.

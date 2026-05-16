@@ -32,6 +32,45 @@ export const name = 'holds';
 
 const store = () => storeFor('holds');
 
+/**
+ * Give back `cents` of whatever this account still holds, oldest hold first, and return what that
+ * actually reached.
+ *
+ * The counterpart to [routes]' release endpoint, for the releases nobody calls us about: a
+ * `HOLD_RELEASED` on Balances's movement feed reports a release that happened **outside**
+ * MyService (a competing hold, an expiry, an operator at the bank), so the app only ever *hears*
+ * about it — it never asks us to do it. The money still has to come back on Balances's side, or the
+ * mock's world stops adding up: the app's pool would shrink while `held` stayed inflated, and the
+ * next freeze would find funds that are not there.
+ *
+ * A short return means the feed is announcing more than this account holds. That is not corrected
+ * here — publishing it anyway is how `IncompleteRelease` (pool untouched, delivery retried, then
+ * DLT) gets driven on purpose.
+ */
+export function releaseAgainstAccount(accountId, cents) {
+  const holds = Object.entries(store().read().holds)
+    .filter(([, hold]) => hold.accountId === accountId && toCents(hold.remaining) > 0)
+    .sort(([, a], [, b]) => String(a.placedAt).localeCompare(String(b.placedAt)));
+
+  let left = cents;
+  const released = [];
+  for (const [holdReference, hold] of holds) {
+    if (left <= 0) break;
+    const remaining = toCents(hold.remaining);
+    const taken = Math.min(left, remaining);
+    releaseHold(accountId, taken);
+    store().write((s) => {
+      const target = s.holds[holdReference];
+      target.remaining = toDecimal(remaining - taken);
+      target.status = remaining - taken === 0 ? 'RELEASED' : 'PARTIALLY_RELEASED';
+      target.releasedAt = nowIso();
+    });
+    released.push({ holdReference, amount: toDecimal(taken) });
+    left -= taken;
+  }
+  return { released: cents - left, holds: released };
+}
+
 export const routes = [
   {
     method: 'POST',

@@ -37,7 +37,15 @@ function legalEntityFor(customerId, legalEntities) {
   return legalEntities[index];
 }
 
-function customerFor(customerId) {
+/**
+ * This customer's `{ legalEntity, accounts }`, inventing and writing them down the first time.
+ *
+ * Exported because the account-operations simulation resolves a deposit's account through exactly
+ * this call (`POST /__admin/simulate/deposit`): a deposit has to land on an account the app will
+ * also see when it reads the draining order, and provisioning it here rather than inventing an id
+ * locally is what guarantees that.
+ */
+export function customerFor(customerId) {
   const state = store().read();
   const known = state.customers[customerId];
   if (known) {

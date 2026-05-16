@@ -54,16 +54,23 @@
 import { randomUUID } from 'node:crypto';
 
 import { publishToQueue } from './lib/amqp.mjs';
-import { json, text } from './lib/http.mjs';
+import { json, reference, text } from './lib/http.mjs';
 import { produce } from './lib/kafka.mjs';
-import { decimal, encodeJson, toDecimal } from './lib/money.mjs';
+import { decimal, encodeJson, toCents, toDecimal } from './lib/money.mjs';
 import { renderPdf } from './lib/pdf.mjs';
 import { storeFor } from './lib/store.mjs';
+import { credit } from './services/balances.mjs';
+import { customerFor } from './services/accounts.mjs';
 import { setRestrictions } from './services/labels.mjs';
+import { releaseAgainstAccount } from './services/reservations.mjs';
 
 const appUrl = process.env.MOCK_APP_URL || 'http://host.docker.internal:8080';
 const queue-ordersTopic = process.env.MOCK_QUEUE_INTAKE_TOPIC || 'myservice.intake.germany.queue-orders-orders';
 const frenchQueue = process.env.MOCK_FRENCH_QUEUE || 'myservice.intake.france.tax-orders';
+const accountOperationsTopic = process.env.MOCK_ACCOUNT_OPERATIONS_TOPIC || 'myservice.hold.account-operations';
+
+/** Where a human reads this server's answers from — inside Docker the app is a different host. */
+const appUrlForHumans = appUrl.replace('host.docker.internal', 'localhost');
 
 const CHANNELS = ['scan-orders', 'queue-orders', 'partner-feed'];
 const SCENARIOS = ['complete', 'incomplete', 'unknown-customer', 'multiple-matches', 'restricted', 'inactive'];
@@ -210,6 +217,10 @@ function generate(rng, channel, scenario) {
   const market = MARKET_OF[channel];
   const french = market === 'FRANCE';
   const notes = [];
+  // The roster entry the buyer is drawn from, when there is one. Reported, because the id is what
+  // every follow-up needs (a deposit for this customer, their pool, their reservations) and the document
+  // itself only carries a name — leaving "now go find the id" as the next step of every local run.
+  let customerId = null;
 
   // --- customer -------------------------------------------------------------------------------
   const known = roster();
@@ -221,6 +232,7 @@ function generate(rng, channel, scenario) {
     customer = { firstName: pick(rng, FIRST_NAMES), lastName: 'Nomatch', dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };
   } else if (scenario === 'restricted' || scenario === 'inactive') {
     const labelled = ensureLabelled(rng, french, scenario === 'restricted' ? 'RESTRICTED_FLAG' : 'INACTIVE', notes);
+    customerId = labelled.customerId;
     customer = { firstName: labelled.firstName, lastName: labelled.lastName, dateOfBirth: labelled.dateOfBirth, city: labelled.city, zipCode: labelled.zipCode };
   } else if (known.length === 0) {
     const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
@@ -228,6 +240,7 @@ function generate(rng, channel, scenario) {
     notes.push('the Directory roster is empty — this customer is invented and will not match');
   } else {
     const chosen = pick(rng, known);
+    customerId = chosen.customerId;
     customer = { firstName: chosen.firstName, lastName: chosen.lastName, dateOfBirth: chosen.dateOfBirth, city: chosen.city, zipCode: chosen.zipCode };
     if (scenario === 'multiple-matches') {
       const twin = ensureNamesake(chosen);
@@ -277,7 +290,7 @@ function generate(rng, channel, scenario) {
   };
 
   const missing = scenario === 'incomplete' ? breakDocument(rng, document, french) : [];
-  return { document, scenario, market, missing, notes };
+  return { document, customerId, scenario, market, missing, notes };
 }
 
 /**
@@ -532,6 +545,9 @@ async function simulate({ body, query, params }) {
     externalReference: entry.document.externalReference,
     orderType: entry.document.orderType,
     customer: [entry.document.customer.firstName, entry.document.customer.lastName].filter(Boolean).join(' ') || null,
+    // Null for `unknown-customer` and an empty roster: those buyers are invented precisely so that
+    // nobody matches them, so there is no id to give.
+    customerId: entry.customerId,
     amount: entry.document.amount,
     ...(entry.missing.length ? { missing: entry.missing } : {}),
     ...(entry.notes.length ? { notes: entry.notes } : {}),
@@ -551,11 +567,271 @@ function redact(payload) {
   return { ...payload, file: { ...payload.file, contentBase64: `<${payload.file.contentBase64.length} base64 chars>` } };
 }
 
+// ---------------------------------------------------------------------------------------------
+// The other inbound feed: Stock's account operations (deposits and hold changes)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * `POST /__admin/simulate/deposit` — money lands on an account, and Reservation hears about it.
+ *
+ * The movement feed was the last inbound channel with no generator here. `lib/kafka.mjs`
+ * could already reach the topic, so it looked like a one-liner nobody had bothered to write; it is
+ * not, because **a deposit is two facts that have to agree**. Stock's balance grew, *and* the feed
+ * says so. The reservation that message triggers is checked by Reservations against that balance
+ * (`ProcessMovementUseCase` -> `AcquireReservationUseCase` -> `POST /api/reservations`), so a hand-written
+ * record with no credit behind it is refused for insufficient funds every single time — which reads
+ * exactly like a broken deposit path and is really a missing half. Hence one call that credits first
+ * and publishes second, and reports both halves so the disagreement is visible when there is one.
+ *
+ * Nothing about the app's side is shortcut: the record goes onto the real topic over the real
+ * producer, so `MovementListener` deserializes it, composes its `IdempotencyKey` from the
+ * record's own topic/partition/offset, and the use case runs in its own transaction.
+ *
+ * `type=RESERVATION_RELEASED` (or `POST /__admin/simulate/hold-release`) drives the same feed's other half —
+ * the DE open-until-paid reprocessing path. That one releases against Reservations instead of crediting
+ * Stock, because the release it announces is one that happened *outside* MyService: the app is only
+ * told, it never asks. See [releaseAgainstAccount].
+ *
+ * **Defaults are chosen so the zero-argument call does something meaningful.** With no `customerId`
+ * it picks the customer behind Reservations's newest live hold — i.e. whoever you were just working on,
+ * and by construction someone with a reservation pool, since a deposit for a customer who owes nothing is
+ * a legitimate but very boring no-op.
+ */
+const ACCOUNT_OPERATION_TYPES = ['DEPOSIT', 'RESERVATION_RELEASED'];
+const DEFAULT_DEPOSIT = '500.00';
+
+/** Stock's view of one account, in the shape the response reports it. */
+function accountSnapshot(accountId) {
+  const account = storeFor('balances').read().accounts[accountId];
+  if (!account) return null;
+  return {
+    balance: decimal(account.balance),
+    held: decimal(account.held),
+    available: decimal(Math.max(0, toCents(account.balance) - toCents(account.held))),
+  };
+}
+
+/**
+ * Every account Reservations still reservations money on, newest hold first, with the customer Accounts says
+ * owns it — the mock's own answer to "who is this server in the middle of a reservation for".
+ *
+ * Reservations's reservations are the only place this server records the *app's* interest in a customer (it
+ * has no view of the database), which makes them the one honest basis for a default customerId.
+ */
+function heldAccounts() {
+  const owners = new Map();
+  for (const [customerId, customer] of Object.entries(storeFor('accounts').read().customers ?? {})) {
+    for (const account of customer.accounts ?? []) owners.set(account.accountId, customerId);
+  }
+  return Object.values(storeFor('reservations').read().reservations ?? {})
+    .filter((hold) => toCents(hold.remaining) > 0)
+    .sort((a, b) => String(b.placedAt).localeCompare(String(a.placedAt)))
+    .map((hold) => ({ ...hold, customerId: owners.get(hold.accountId) ?? null }))
+    .filter((hold) => hold.customerId !== null);
+}
+
+const flag = (value, fallback) => (value === undefined ? fallback : value === true || value === 'true');
+
+async function accountOperation({ body, query, params }) {
+  const options = { ...query, ...(body ?? {}) };
+  const type = params[0] === 'hold-release' ? 'RESERVATION_RELEASED' : String(options.type ?? 'DEPOSIT').trim().toUpperCase();
+  if (!ACCOUNT_OPERATION_TYPES.includes(type)) {
+    return text(400, `Unknown type '${type}'. Known: ${ACCOUNT_OPERATION_TYPES.join(', ')}`);
+  }
+
+  const held = heldAccounts();
+  const customerId = options.customerId ?? held[0]?.customerId;
+  if (!customerId) {
+    return text(
+      400,
+      [
+        'customerId is required — no hold exists yet to infer one from.',
+        '',
+        'Reservation only acts on a deposit for a customer who owes something, so start with a order:',
+        '  POST /__admin/simulate/orders?channel=scan-orders&scenario=complete',
+        '',
+        'then call this again — the customer it froze funds for becomes the default.',
+      ].join('\n'),
+    );
+  }
+
+  const accounts = customerFor(customerId);
+  const accounts = accounts.accounts ?? [];
+  const heldHere = held.filter((hold) => hold.customerId === customerId);
+  const accountId =
+    options.accountId ??
+    (type === 'RESERVATION_RELEASED' ? heldHere[0]?.accountId : null) ??
+    accounts.find((account) => account.status === 'ACTIVE')?.accountId;
+
+  if (!accountId) {
+    return text(400, `Customer ${customerId} has no ACTIVE account in Accounts — see GET /__admin/state/accounts`);
+  }
+  if (options.accountId && !accounts.some((account) => account.accountId === options.accountId)) {
+    const theirs = accounts.map((account) => `${account.accountId} (${account.category}, ${account.status})`).join('\n  ');
+    return text(400, `Account ${options.accountId} is not one of customer ${customerId}'s:\n  ${theirs || '(none)'}`);
+  }
+
+  const requested =
+    options.amount ??
+    (type === 'RESERVATION_RELEASED' ? heldHere.find((hold) => hold.accountId === accountId)?.remaining : null) ??
+    DEFAULT_DEPOSIT;
+  let amountCents;
+  try {
+    amountCents = toCents(requested);
+  } catch (e) {
+    return text(400, e.message);
+  }
+  if (amountCents <= 0) return text(400, `amount must be positive (got ${JSON.stringify(requested)})`);
+
+  const count = Number(options.count ?? 1);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) return text(400, `count must be between 1 and ${MAX_COUNT}`);
+
+  const currency = String(options.currency ?? 'EUR').toUpperCase();
+  // Normalised, because the app's contract is an Instant: "2026-08-15" parses here and would then
+  // fail Jackson and go straight to the DLT, which is a confusing way to learn about a date format.
+  const given = options.valueDate ?? new Date().toISOString();
+  if (Number.isNaN(Date.parse(given))) return text(400, `valueDate must be an ISO-8601 instant (got ${JSON.stringify(given)})`);
+  const valueDate = new Date(given).toISOString();
+
+  const dryRun = flag(options.dryRun, false);
+  const shouldCredit = type === 'DEPOSIT' && flag(options.credit, true);
+  const total = amountCents * count;
+  const notes = [];
+
+  const records = Array.from({ length: count }, () => ({
+    key: accountId,
+    // encodeJson, not JSON.stringify: `amount` must arrive as a JSON number with its scale intact
+    // (JSON.stringify(500.00) is `500`, and Money equality is scale-sensitive). Same reason the
+    // Scan intake payload above goes through it.
+    value: encodeJson({
+      customerId,
+      accountId,
+      type,
+      amount: decimal(amountCents),
+      currency,
+      valueDate,
+      operationId: reference(type === 'DEPOSIT' ? 'BALANCES-DEP' : 'BALANCES-REL'),
+    }),
+  }));
+
+  const before = accountSnapshot(accountId);
+  if (dryRun) {
+    return json(200, {
+      dryRun: true,
+      type,
+      customerId,
+      accountId,
+      count,
+      amount: decimal(amountCents),
+      currency,
+      valueDate,
+      balances: { before, after: before },
+      wouldCredit: shouldCredit ? decimal(total) : null,
+      // The exact bytes, not a re-parse of them: the point of a dry run is to see what would go on
+      // the wire, and `amount` travelling as 500.00 rather than 500 is precisely the detail at stake.
+      records: records.map((record) => record.value),
+    });
+  }
+
+  // Credit *before* publishing: the app can be freezing against this balance within milliseconds of
+  // the record landing, and money that arrives after the reservation it is supposed to cover is a race
+  // this endpoint would be creating on its own.
+  if (shouldCredit) credit(accountId, total);
+
+  let released = null;
+  if (type === 'RESERVATION_RELEASED') {
+    released = releaseAgainstAccount(accountId, total);
+    if (released.released < total) {
+      notes.push(
+        `Reservations only had ${toDecimal(released.released)} left on this account, so the feed is announcing ` +
+          `more than is held — the app's pool cannot match it either: expect IncompleteRelease, the retry ` +
+          'topics, then the DLT. Deliberate if that is the branch you wanted.',
+      );
+    }
+  }
+
+  let delivery;
+  try {
+    const result = await produce(accountOperationsTopic, records);
+    delivery = {
+      transport: 'kafka',
+      topic: result.topic,
+      partition: result.partition,
+      offsets: count === 1 ? result.baseOffset : { from: result.baseOffset, to: result.baseOffset + count - 1 },
+    };
+  } catch (e) {
+    // All or nothing for the credit: money the app will never be told about is worse than no money,
+    // and the obvious next move — run it again — would otherwise credit twice.
+    if (shouldCredit) credit(accountId, -total);
+    return json(502, {
+      error: `Kafka produce failed: ${e.message}`,
+      rolledBack: shouldCredit ? decimal(total) : null,
+      // A release is *not* put back: restoring a partially-released hold to its previous status is
+      // more machinery than a broker outage deserves. Say so instead — the money is unreserved on
+      // Reservations's side and the app was never told, so re-run the release once the broker is back.
+      ...(released?.released
+        ? { notRolledBack: { reservationsReleased: decimal(released.released), resend: 'the app never heard about it' } }
+        : {}),
+      hint: 'is the broker up? `docker compose up -d kafka`',
+    });
+  }
+
+  if (!shouldCredit && type === 'DEPOSIT') {
+    notes.push(
+      'credit=false: no money was added, so the reservation this announces has only whatever was already ' +
+        'available on the account. Short of that, Reservations refuses it with 422 Insufficient funds — ' +
+        'the ReservationRejected branch, where the attempt is abandoned rather than retried.',
+    );
+  }
+  if (type === 'DEPOSIT' && amountCents < 100) {
+    notes.push(
+      'Below the €1 de-minimis reservation floor (myservice.hold.reservation-floor): recorded as an observed ' +
+        'deposit but not reserved, unless it closes the remaining gap outright (a tracked decision/a tracked decision4).',
+    );
+  }
+  if (count > 1) {
+    notes.push(
+      `${count} records, one credit of ${toDecimal(total)} — each record is its own delivery (its own ` +
+        'offset, so its own idempotency key) and is processed separately.',
+    );
+  }
+
+  return json(200, {
+    type,
+    customerId,
+    accountId,
+    count,
+    amount: decimal(amountCents),
+    currency,
+    valueDate,
+    credited: shouldCredit ? decimal(total) : null,
+    balances: { before, after: accountSnapshot(accountId) },
+    ...(released
+      ? {
+          // The helper counts in cents, like everything else that does money arithmetic here; the
+          // wire says decimals.
+          reservations: {
+            released: decimal(released.released),
+            reservations: released.reservations.map((hold) => ({ holdReference: hold.holdReference, amount: decimal(hold.amount) })),
+          },
+        }
+      : {}),
+    delivery,
+    ...(notes.length ? { notes } : {}),
+    next: [
+      `GET ${appUrlForHumans}/api/customers/${customerId}/hold`,
+      'GET /__admin/state/reservations',
+    ],
+  });
+}
+
 const help = () =>
   text(
     200,
     [
-      'Simulate an inbound order document — the channels that call MyService.',
+      'Simulate the systems that call MyService.',
+      '',
+      'A order document, over one of the three intake channels:',
       '',
       '  POST /__admin/simulate/orders            {"channel":"queue-orders","count":3}',
       '  POST /__admin/simulate/{scan-orders|queue-orders|partner-feed}',
@@ -579,6 +855,25 @@ const help = () =>
       '  incomplete        required fields dropped -> INCOMPLETE_DATA -> manual-review task',
       '  unknown-customer  registers, then the eligibility decision dead-ends on NO_MATCH',
       '  multiple-matches  adds a duplicate to the roster -> eligibility dead-ends on MULTIPLE_MATCHES',
+      '',
+      "Stock's movement feed (Kafka -> hold). A deposit credits Stock and publishes the",
+      'record, in that order — the reservation it triggers is checked against that balance:',
+      '',
+      '  POST /__admin/simulate/deposit                 {"amount":"500.00"}',
+      '  POST /__admin/simulate/hold-release            {"amount":"120.00"}',
+      '',
+      '  customerId  whose pool should react   (default: the customer behind the newest live hold)',
+      '  accountId   which account            (default: their first ACTIVE one; for a release, the',
+      '                                        account of their newest hold)',
+      '  amount      default 500.00; a release defaults to that hold\'s full remaining amount',
+      '  currency    default EUR',
+      '  valueDate   ISO-8601 instant, default now — the reservation\'s maturity anchors on it (a tracked decision)',
+      '  count       1..' + MAX_COUNT + ' records, one credit for the total (each is its own delivery)',
+      '  type        DEPOSIT | RESERVATION_RELEASED                        (the path form sets this too)',
+      '  credit      false — publish without crediting Stock, so the reservation is refused 422 on purpose',
+      '  dryRun      true — build the records, send nothing, change nothing',
+      '',
+      '  -> ' + accountOperationsTopic,
     ].join('\n'),
   );
 
@@ -586,4 +881,7 @@ export const adminRoutes = [
   { method: 'GET', pattern: /^\/__admin\/simulate\/?$/, handler: help },
   { method: 'POST', pattern: /^\/__admin\/simulate\/orders?$/, handler: simulate },
   { method: 'POST', pattern: /^\/__admin\/simulate\/(scan-orders|queue-orders|partner-feed)$/, handler: simulate },
+  // The other inbound feed. `hold-release` is a path form of `type`, the way the three channel paths
+  // above are a path form of `channel`.
+  { method: 'POST', pattern: /^\/__admin\/simulate\/(deposits?|hold-release)$/, handler: accountOperation },
 ];

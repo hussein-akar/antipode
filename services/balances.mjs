@@ -59,6 +59,26 @@ export function applyHold(accountId, cents) {
   });
 }
 
+/**
+ * Money lands on an account: `balance` grows, `held` does not — the new funds are available until
+ * something freezes them.
+ *
+ * Called by the account-operations simulation (`POST /__admin/simulate/deposit`), never by a route:
+ * real deposits reach Balances from the outside world, and the only reason this mock needs to model one
+ * is that the freeze the feed's message triggers is checked against this balance by Holds. A
+ * simulated deposit that published the message without crediting anything would be refused for
+ * insufficient funds every time.
+ */
+export function credit(accountId, cents) {
+  ensureAccount(accountId);
+  return store().write((state) => {
+    const account = state.accounts[accountId];
+    if (!account) return null; // provisionUnknownAccounts is off and this one is unknown
+    account.balance = toDecimal(toCents(account.balance) + cents);
+    return account;
+  });
+}
+
 /** Called by Holds on release — full or partial. Never drives `held` below zero. */
 export function releaseHold(accountId, cents) {
   store().write((state) => {
