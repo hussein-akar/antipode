@@ -9,10 +9,16 @@
  * no-match review, multi-match review) are reachable from data instead of from magic names hardcoded
  * in a stub mapping.
  *
- * The seeded roster is deliberately the same four people as `StubCustomerDirectory.SEED`, so the
- * in-process stub and this server answer identically and switching between them proves nothing
- * changed but the transport. Anna and Bernd Schmidt still share a last name and DOB — search without
- * a first name to land on `MULTIPLE_MATCHES`.
+ * The seed is **empty on purpose** — a reset leaves a world with nobody in it, and you build the cast
+ * you want (Jarfish, or `POST /__admin/customers`). The in-process `StubCustomerDirectory.SEED` keeps
+ * its own fixed five for tests; nothing here has to agree with it.
+ *
+ * **Every entry carries a `legalEntity`**, because the app will not link a customer booked outside the
+ * case's own market: automatic matching sends `legalEntity` and filters the answer on it again, so a
+ * German customer is no candidate at all for a French claim, and an entry with no entity is a
+ * candidate for nobody. `POST /__admin/customers` writes it here as well as into Accounts — one
+ * customer, one entity, whichever system you ask. To watch the rule bite, point a `partner-feed`
+ * document at a German customer: `NO_MATCH`, and the eligibility decision escalates for an agent.
  *
  * **`mode: "strict"`** (the default, Round 21): an unknown name is a genuine `NoMatch`, same as the
  * real bank's customer search would give you — it never invents a person. That dead end is no longer
@@ -56,6 +62,9 @@ function matches(customer, criteria) {
   if (criteria.dateOfBirth && customer.dateOfBirth !== criteria.dateOfBirth) return false;
   if (criteria.city?.trim() && !sameText(customer.city, criteria.city)) return false;
   if (criteria.zipCode?.trim() && !sameText(customer.zipCode, criteria.zipCode)) return false;
+  // Narrows like every other field — supplied by the automatic match (the case's own market), left
+  // off by the agent-facing search, which is meant to show people automation would have skipped.
+  if (criteria.legalEntity?.trim() && !sameText(customer.legalEntity, criteria.legalEntity)) return false;
   return true;
 }
 
@@ -73,11 +82,22 @@ export function findMatches(criteria) {
   return state.customers.filter((customer) => matches(customer, criteria)).map(toMatch);
 }
 
+/**
+ * The entity this customer is booked in, or null if the roster has never heard of them.
+ *
+ * Exported for Accounts's auto-provisioning: a customer the roster already places in one market must
+ * not be invented into another one when their accounts get made up, or the app would match them from
+ * a French document and then read a German customer's accounts.
+ */
+export function legalEntityOf(customerId) {
+  return store().read().customers.find((customer) => customer.customerId === customerId)?.legalEntity ?? null;
+}
+
 /** Round 21: matches carry display fields now, not just the id — `CustomerDirectoryClient.search`
  *  needs them to show an agent more than a bare UUID to pick between. */
 function toMatch(customer) {
-  const { customerId, firstName, lastName, dateOfBirth, city, zipCode } = customer;
-  return { customerId, firstName, lastName, dateOfBirth, city, zipCode };
+  const { customerId, firstName, lastName, dateOfBirth, city, zipCode, legalEntity } = customer;
+  return { customerId, firstName, lastName, dateOfBirth, city, zipCode, legalEntity: legalEntity ?? null };
 }
 
 export const routes = [
@@ -93,6 +113,8 @@ export const routes = [
 
       if (found.length === 0 && !forcedNoMatch && state.mode === 'auto-register' && criteria.lastName) {
         const registered = {
+          // The entity is part of the identity, not decoration: since the match query carries it, the
+          // same name asked for in two markets is two different people and must not derive one id.
           customerId: derivedUuid(
             'directory',
             criteria.lastName,
@@ -100,12 +122,17 @@ export const routes = [
             criteria.dateOfBirth ?? '',
             criteria.city ?? '',
             criteria.zipCode ?? '',
+            criteria.legalEntity ?? '',
           ),
           firstName: criteria.firstName ?? null,
           lastName: criteria.lastName,
           dateOfBirth: criteria.dateOfBirth ?? null,
           city: criteria.city ?? null,
           zipCode: criteria.zipCode ?? null,
+          // The market the asking case is filed in — which is exactly the entity an invented customer
+          // has to be in for this mode to keep its promise that any name reaches a claim. GERMANY
+          // only when nobody said (the agent-facing search, which sends no entity).
+          legalEntity: criteria.legalEntity ?? 'GERMANY',
           autoRegistered: true,
         };
         store().write((s) => s.customers.push(registered));

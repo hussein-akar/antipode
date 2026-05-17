@@ -17,14 +17,20 @@
  * systems agree about which accounts exist.
  *
  * Every customer also carries a **`legalEntity`** — same value domain as `Market` (`GERMANY`,
- * `FRANCE`, `ITALY`, `SPAIN`), but a distinct fact: it is the customer's own booking entity at the
- * bank, read off Accounts, and decides which T&Cs apply to them — independent of the market a
- * given claim claim is filed under. Derived the same way as invented account ids (stable
- * across calls), from `legalEntities` so it stays edit-in-place like everything else here.
+ * `FRANCE`, `ITALY`, `SPAIN`): the customer's own booking entity at the bank, which decides which
+ * T&Cs apply to them and, since the app started filtering candidates by market, which cases can be
+ * linked to them at all.
+ *
+ * For an invented customer it comes from **Directory's roster if they are in it**, and only otherwise
+ * from the derivation below (stable across calls, out of `legalEntities`, so it stays edit-in-place
+ * like everything else here). That order matters: the app resolves a customer through Directory and
+ * then reads their accounts here, so a customer placed in France by one system and Germany by the
+ * other is a world the app can match in and then fail to act in.
  */
 
 import { derivedUuid, json } from '../lib/http.mjs';
 import { storeFor } from '../lib/store.mjs';
+import { legalEntityOf } from './directory.mjs';
 import { ensureAccount } from './balances.mjs';
 
 export const name = 'accounts';
@@ -32,6 +38,8 @@ export const name = 'accounts';
 const store = () => storeFor('accounts');
 
 function legalEntityFor(customerId, legalEntities) {
+  const known = legalEntityOf(customerId);
+  if (known) return known;
   const digest = derivedUuid(customerId, 'accounts-legal-entity').replace(/-/g, '');
   const index = parseInt(digest.slice(0, 8), 16) % legalEntities.length;
   return legalEntities[index];

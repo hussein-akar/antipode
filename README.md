@@ -93,8 +93,8 @@ request** — no restart, no admin call. Broken JSON is logged and the last good
 ### Directory — `POST /api/customers/search`
 
 Real matching against the roster in `directory.json`, using the adapter's own rule: last name + DOB, or
-last name + city + zip when the document has no DOB (a tracked decision); a first name narrows further. None / one /
-several ⇒ `NoMatch` / `Match` / `MultipleMatches`.
+last name + city + zip when the document has no DOB (a tracked decision); a first name narrows further, and so does
+the case's own market. None / one / several ⇒ `NoMatch` / `Match` / `MultipleMatches`.
 
 The roster starts **empty**, and everyone in it got there because something asked for them — a
 `POST /__admin/customers`, or a simulated document that had nobody to name. Ids are minted at that
@@ -105,6 +105,13 @@ See [Building a world](#building-a-world).
   `MULTIPLE_MATCHES`. `POST /api/customers/search` itself doesn't collapse this the way the app's
   `findCustomer` does — it always returns every match, details included; the app's `search` port
   (Round 21) is what an agent's manual customer search calls to browse them.
+- **`legalEntity` narrows like every other field.** A case is only ever linked to a customer of its
+  own market, so the app sends `legalEntity` with the automatic match *and* filters the answer on it
+  again — a `GERMANY` customer is simply not a candidate for a French claim, and a roster entry with
+  no entity at all is a candidate for nobody. The **agent-facing search sends no entity**, on purpose:
+  it is the screen an agent reaches *because* automation refused, and it shows each candidate's
+  `legalEntity` so they can see why and link them anyway if that is the right call. Point a
+  `partner-feed` document at a German customer to watch it: `NO_MATCH`, escalated for an agent.
 - **`lastName: "Nomatch"`** always misses (`neverMatchLastNames`).
 - **`mode: "strict"`** (default, Round 21) makes an unrecognized name a genuine `NoMatch` — the
   document dead-ends into manual review, same as the real bank's search would. Resolve it by hand:
@@ -205,6 +212,16 @@ curl -X POST localhost:8090/__admin/customers -H 'Content-Type: application/json
 | `GET /__admin/account-defaults` | what an account opens at when that `balance` is omitted — the category's `accountTemplates` amount, or Balances's `defaultBalance` for a category no template covers. Configuration, not contents: it is what a *new* account would hold, which is why it is not in the listing above |
 | `POST /__admin/customers/{id}/labels` | `{"labels":["RESTRICTED_FLAG"]}`, or `[]` to clear |
 
+**`legalEntity` (default `GERMANY`) decides which market's documents can reach them**, and is written
+into Directory's roster as well as Accounts's record — one customer, one entity, whichever system you
+ask. Create a `FRANCE` customer before simulating a `partner-feed` document, or the claim will
+register and then dead-end on `NO_MATCH`:
+
+```bash
+curl -X POST localhost:8090/__admin/customers -H 'Content-Type: application/json' \
+  -d '{"lastName":"Moreau","dateOfBirth":"1984-11-23","city":"Lyon","zipCode":"69002","legalEntity":"FRANCE"}'
+```
+
 **Why it is worth the trouble: every number downstream becomes one you chose.** A customer holding
 exactly `100.00`, sent a claim for `5000.00`, produces a hold of exactly `100.00` — then a `60.00`
 deposit produces a second hold of exactly `60.00`. Nothing to subtract from a random opening balance
@@ -296,6 +313,18 @@ it cannot simply be rewritten. `lib/s3.mjs` connects to `MOCK_S3_CONNECT` while 
 a real customer, whose accounts Accounts invents and Balances funds — one call reaches a registered,
 decided claim with money behind it. Purely random names could not do that: under the default
 `strict` mode an invented name is a genuine `NoMatch`, so every simulated document would dead-end.
+
+**From the roster of that document's own market**, since a case is never linked to another entity's
+customer: a `partner-feed` document draws a `FRANCE` customer, and creates one if the roster holds
+none — so a German-only world still reaches a decided French claim in one call instead of
+dead-ending on a `NO_MATCH` nothing in the request asked for. Override the customer and the same rule
+applies to whoever you named: the response says so when they exist but in the wrong entity, which is
+otherwise indistinguishable from a typo.
+
+**Partner feed always files `WHOLESALE`.** It is the FR tax pipeline, its message carries no
+type field, and `PartnerOrderListener` registers one — so an `overrides` naming another type
+is pinned back and reported as ignored, rather than echoed as a type the app never saw. The other
+three channels carry the type on the wire and take whatever you give them.
 
 Which is why the dead ends are reached **on purpose** instead — and along **three independent axes**,
 because that is what they are. Each one stops the document somewhere else:

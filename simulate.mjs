@@ -197,11 +197,19 @@ function mod97(value) {
 // Generating one document
 // ---------------------------------------------------------------------------------------------
 
-/** The roster this server already answers customer searches from — the whole reason a generated
- *  document resolves to a real customer instead of dead-ending. */
-function roster() {
+/**
+ * The roster this server already answers customer searches from — the whole reason a generated
+ * document resolves to a real customer instead of dead-ending.
+ *
+ * [market], when given, keeps only customers booked in it. The app will not link a customer of
+ * another entity (it sends `legalEntity` with the match and filters the answer on it again), so
+ * drawing a German buyer for a French document would produce a run that looks fine — delivered,
+ * registered — and then dead-ends on `NO_MATCH` for a reason nothing in the request asked for.
+ */
+function roster(market = null) {
   const state = storeFor('directory').read();
-  return Array.isArray(state.customers) ? state.customers : [];
+  const all = Array.isArray(state.customers) ? state.customers : [];
+  return market ? all.filter((customer) => customer.legalEntity === market) : all;
 }
 
 /**
@@ -226,6 +234,10 @@ function ensureNamesake(customer) {
     dateOfBirth: customer.dateOfBirth,
     city: customer.city,
     zipCode: customer.zipCode,
+    // Same entity as the person they are a duplicate of. A twin in the other market is filtered out
+    // before the count and would leave exactly one candidate — a clean match, which is the opposite
+    // of what this scenario exists to produce.
+    legalEntity: customer.legalEntity,
   };
   store.write((state) => state.customers.push(twin));
   return twin;
@@ -238,8 +250,8 @@ function ensureNamesake(customer) {
  * her into a review case. The label still outlives this call — it is a mutation of two systems'
  * state, and the response says so, like the duplicate twin.
  */
-function ensureLabelled(rng, french, labels, notes) {
-  const labelled = invent(rng, french, { labels, legalEntity: french ? 'FRANCE' : 'GERMANY' }, notes);
+function ensureLabelled(rng, market, labels, notes) {
+  const labelled = invent(rng, market === 'FRANCE', { labels, legalEntity: market }, notes);
   notes.push(
     `added ${labelled.firstName} ${labelled.lastName} (${labelled.customerId}) to the Directory roster ` +
       `with Restrictions label${labels.length > 1 ? 's' : ''} ${labels.join(' + ')}`,
@@ -271,7 +283,7 @@ function generate(rng, channel, variant, market = MARKET_OF[channel], customerOv
   // One roster entry, chosen or created, that this document names — or none, for a buyer invented
   // precisely so nobody matches them. The `multiple` and `labels` treatments then apply to whoever
   // that turned out to be, which is what lets the three axes combine at all.
-  const known = roster();
+  const known = roster(market);
   let customer;
   let source = null;
 
@@ -287,14 +299,15 @@ function generate(rng, channel, variant, market = MARKET_OF[channel], customerOv
       );
     }
   } else if (labels.length) {
-    source = ensureLabelled(rng, french, labels, notes);
+    source = ensureLabelled(rng, market, labels, notes);
   } else if (known.length === 0 && !customerOverridden) {
-    // Nobody to draw from — the state a reset leaves. Create one for real rather than inventing a
-    // name that matches nothing: a document naming someone who exists in no system dead-ends on
-    // NO_MATCH, which is a poor way to greet a fresh world. Registered like any other customer, so
-    // the next document can draw them again.
-    source = invent(rng, french, {}, notes);
-    notes.push('the roster was empty, so this customer was created (with the standard accounts) — build one deliberately with POST /__admin/customers');
+    // Nobody in this market to draw from — the state a reset leaves, and the state a German-only
+    // roster leaves a French document in. Create one for real rather than inventing a name that
+    // matches nothing: a document naming someone who exists in no system (or in the wrong entity)
+    // dead-ends on NO_MATCH, which is a poor way to greet a fresh world. Registered like any other
+    // customer, so the next document in this market can draw them again.
+    source = invent(rng, french, { legalEntity: market }, notes);
+    notes.push(`no ${market} customer was in the roster, so this one was created (with the standard accounts) — build one deliberately with POST /__admin/customers`);
   } else if (known.length === 0) {
     // The overrides name somebody specific, so whoever we drew would be discarded by the merge —
     // and creating a customer nobody goes on to use is worse than leaving the field to the override.
@@ -584,9 +597,16 @@ const tryParse = (value) => {
  */
 function resolveCustomer(generated) {
   const named = generated.document.customer ?? {};
-  const found = findMatches(named);
+  // With the market, exactly as the app asks it: automatic matching narrows on `legalEntity` and
+  // drops whatever it cannot place there, so anyone booked in another entity is not a candidate.
+  const found = findMatches({ ...named, legalEntity: generated.market });
   generated.customerId = found.length === 1 ? found[0].customerId : null;
   const wanted = generated.variant.customer;
+
+  // Named somebody real, in the wrong market — reported instead of the "nothing matches" note below,
+  // whose advice (create them, or drop the override) is exactly the wrong advice here: the person is
+  // right there, spelled as you typed them, and it is the entity that stops the link.
+  const elsewhere = found.length === 0 && named.lastName ? findMatches(named) : [];
 
   if (found.length > 1 && wanted !== 'multiple') {
     generated.notes.push(
@@ -602,16 +622,47 @@ function resolveCustomer(generated) {
   if (found.length === 0 && wanted !== 'no-match') {
     const who = [named.firstName, named.lastName].filter(Boolean).join(' ') || '(nobody named)';
     generated.notes.push(
-      `nothing in the Directory roster matches "${who}" — the order registers and the eligibility ` +
-        'decision then dead-ends on NO_MATCH, so no order goes ACTIVE and nothing is reserved. ' +
-        'Create them first (POST /__admin/customers with these fields), or drop the customer ' +
-        'override and let the run use someone who exists.',
+      elsewhere.length
+        ? `"${who}" exists, but in ${[...new Set(elsewhere.map((customer) => customer.legalEntity ?? 'no entity'))].join('/')} — ` +
+            `this is a ${generated.market} document, and a case is never linked to another entity's customer. ` +
+            'The order registers and the eligibility decision then dead-ends on NO_MATCH, so no order ' +
+            `goes ACTIVE and nothing is reserved. Name a ${generated.market} customer, or create this one there too.`
+        : `no ${generated.market} customer in the Directory roster matches "${who}" — the order registers and the eligibility ` +
+            'decision then dead-ends on NO_MATCH, so no order goes ACTIVE and nothing is reserved. ' +
+            'Create them first (POST /__admin/customers with these fields), or drop the customer ' +
+            'override and let the run use someone who exists.',
     );
   }
   if (found.length < 2 && wanted === 'multiple') {
     generated.notes.push(
       `customer=multiple asked for an ambiguous buyer, but this document matches ${found.length} — ` +
         'MULTIPLE_MATCHES will not be reached',
+    );
+  }
+}
+
+/**
+ * Partner feed delivers **tax-authority orders and nothing else** (00-overview §3a), so a
+ * document generated for that channel is one, whatever else was asked for.
+ *
+ * Generation already produces `WHOLESALE` for every FR document; this is about `overrides`, which
+ * are merged afterwards and can name any type at all. Before, that override went into the response
+ * and nowhere else: the wire message has no type field, `PartnerOrderListener` hardcodes
+ * `WHOLESALE` at reception, and the run reported a `orderType` the system never saw. So the
+ * type is pinned back and the override reported as ignored, rather than echoed as if it had landed.
+ *
+ * The other three channels carry the type on the wire and are left alone — pinning DE's would take
+ * away the one field most worth overriding there.
+ */
+function pinPartner feedType(generated, channel) {
+  if (channel !== 'partner-feed') return;
+  const asked = generated.document.orderType;
+  if (asked === 'WHOLESALE') return;
+  generated.document.orderType = 'WHOLESALE';
+  if (asked) {
+    generated.notes.push(
+      `orderType ${asked} ignored: Partner feed is the FR tax pipeline, its message carries no ` +
+        'type, and the listener registers WHOLESALE — use the manual channel to file another type',
     );
   }
 }
@@ -710,6 +761,7 @@ async function simulate({ body, query, params }) {
       Boolean(options.overrides?.customer?.lastName),
     );
     merge(generated.document, options.overrides);
+    pinPartner feedType(generated, channel);
     noteTypePreemption(generated);
     resolveCustomer(generated);
     return { channel, dryRun, ok: false, ...generated };

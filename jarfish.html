@@ -162,6 +162,13 @@
         pressing Create with the form empty gives you a whole, matchable person. Fill in what you
         want to be able to recognise, or to name from a document's <code>overrides</code>.
       </p>
+      <p class="hint">
+        <strong><code>legalEntity</code> decides which market's documents can reach them.</strong> A
+        case is only ever linked to a customer of its own entity, so a German customer named on a
+        French document is a <code>NO_MATCH</code> that escalates to an agent — not a link. Match it
+        to the market you plan to file in: <code>FRANCE</code> for <code>partner-feed</code>,
+        <code>GERMANY</code> for <code>scan-orders</code> and <code>queue-orders</code>.
+      </p>
       <form id="f-customer">
         <div class="row">
           <label class="w-md">firstName <input class="w-md" name="firstName" placeholder="(random)"></label>
@@ -373,14 +380,18 @@
           </p>
           <p class="hint">
             <code>orderType</code> · DE takes RETAIL, WHOLESALE, LOCAL_AUTHORITY,
-            POLICE, EXPEDITED, BACKORDER; FR carries only tax orders, and its listener hardcodes the
-            type whatever you put here.<br>
+            POLICE, EXPEDITED, BACKORDER. <strong>Partner feed is always WHOLESALE</strong> —
+            it is the FR tax pipeline, its message carries no type field at all, and the listener
+            registers one; override it there and the run pins it back and says so, rather than
+            reporting a type the app never saw.<br>
             <code>shipTo</code> · CONSIGNEE or FORWARDER — decides whose IBAN gets paid.<br>
             <code>interest.periodicity</code> · YEARLY, MONTHLY, DAILY · <code>interest.type</code> ·
             FLAT or COMPOUND · <code>interest</code> and <code>consigneeAgent</code> may be
             <code>null</code> outright.<br>
             <code>customer</code> · last name + date of birth is one way to match, last name + city +
-            zip the other (a tracked decision) — drop both and nothing can resolve the buyer.
+            zip the other (a tracked decision) — drop both and nothing can resolve the buyer. The market narrows it
+            further: only customers whose <code>legalEntity</code> is this document's market are
+            candidates at all, so overriding the customer means naming one of <em>theirs</em>.
           </p>
         </details>
       </form>

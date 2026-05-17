@@ -62,7 +62,9 @@ function describe(customerId) {
     // A customer Accounts knows but Directory does not cannot be matched from a document at all —
     // worth saying, since it looks like a working customer everywhere else.
     inRoster: Boolean(roster),
-    legalEntity: known?.legalEntity ?? null,
+    // Accounts first — it is the one the app's account view reads — but the roster answers for a
+    // customer Accounts has never heard of, which is exactly who a document can still name.
+    legalEntity: known?.legalEntity ?? roster?.legalEntity ?? null,
     labels: labels().read().labels[customerId] ?? [],
     accounts: (known?.accounts ?? []).map((account) => {
       const money = balances[account.accountId];
@@ -190,6 +192,11 @@ export function createCustomer(request) {
     dateOfBirth: field('dateOfBirth') ?? null,
     city: field('city') ?? null,
     zipCode: field('zipCode') ?? null,
+    // Directory's roster carries the entity too, not just Accounts's record. The app's automatic
+    // matching narrows on it and drops whatever it cannot place, so a roster entry without one is a
+    // person no case can ever be linked to — and the two systems disagreeing about someone's entity
+    // is the kind of inconsistency this endpoint exists to make impossible.
+    legalEntity,
   };
   if (!person.dateOfBirth && !(person.city && person.zipCode)) {
     notes.push(
@@ -246,9 +253,12 @@ function addAccounts({ params, body }) {
   const existing = describe(customerId);
   if (!existing) return text(404, `no customer ${customerId} — create them first (POST /__admin/customers)`);
   if (!accounts().read().customers[customerId]) {
-    // In the roster but never seen by Accounts: give them a home before adding to it.
+    // In the roster but never seen by Accounts: give them a home before adding to it, in the entity
+    // the roster already has them in — inventing a second one here would split one customer across
+    // two markets, and the app would then match them in one and freeze them in the other.
+    const legalEntity = directory().read().customers.find((c) => c.customerId === customerId)?.legalEntity ?? 'GERMANY';
     accounts().write((state) => {
-      state.customers[customerId] = { legalEntity: 'GERMANY', accounts: [] };
+      state.customers[customerId] = { legalEntity, accounts: [] };
     });
   }
 
