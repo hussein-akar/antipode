@@ -86,6 +86,8 @@
     min-width: 0;
   }
   textarea { font-family: var(--mono); font-size: 12px; width: 100%; }
+  /* A field the channel decides for you, rather than one you left alone. */
+  select:disabled { color: var(--muted); background: var(--bg); opacity: 1; cursor: not-allowed; }
   input[type="checkbox"] { width: auto; justify-self: start; height: 30px; }
   .w-uuid { width: 300px; }
   .w-sm { width: 96px; }
@@ -291,6 +293,17 @@
               <option value="random">random</option>
             </select>
           </label>
+          <!-- Shown always, because every document has one — but only editable where it is a
+               choice. scan-orders and queue-orders *are* the German pipeline and partner-feed the French
+               one, and the app reads the market off the channel, not off anything we could send:
+               an editable box here would offer a French queue-orders document it would then register
+               as German. Manual is the exception — an agent uploads in the market they work in. -->
+          <label>market
+            <select name="market" title="the channel's own market; editable for manual, which is an agent rather than a pipeline">
+              <option value="GERMANY">GERMANY</option>
+              <option value="FRANCE">FRANCE</option>
+            </select>
+          </label>
           <label>data
             <select name="data">
               <option value="complete">complete</option>
@@ -321,15 +334,9 @@
           <label>dry run <input name="dryRun" type="checkbox"></label>
           <button>Deliver</button>
         </div>
-        <!-- Manual is the one channel that is not a market's own pipeline, and the only one with a
-             human in it — so it alone has these, and they stay hidden until it is picked. -->
+        <!-- Manual is the only channel with a human in it, and these are that human's steps — so
+             they stay hidden until it is picked. -->
         <div class="row" id="manual-only" style="margin-top:10px" hidden>
-          <label>market
-            <select name="market">
-              <option value="GERMANY">GERMANY</option>
-              <option value="FRANCE">FRANCE</option>
-            </select>
-          </label>
           <label class="w-md">agent <input class="w-md" name="agent" placeholder="sim.agent"></label>
           <label>fill the data <input name="fillData" type="checkbox" checked></label>
           <label>submit it <input name="submit" type="checkbox" checked></label>
@@ -662,8 +669,9 @@
         seed: v.seed,
         dryRun: v.dryRun === 'on',
         overrides: Object.keys(overrides).length ? overrides : undefined,
-        // Only meaningful for manual — and `random` may roll it, so pass them there too.
-        market: manual ? v.market : undefined,
+        // Absent whenever the market select is locked to the channel's own — the server derives
+        // the same value there, and `random` may roll a manual document, so it travels there too.
+        market: v.market,
         agent: manual ? v.agent : undefined,
         fillData: manual && v.fillData !== 'on' ? false : undefined,
         submit: manual && v.submit !== 'on' ? false : undefined,
@@ -822,11 +830,27 @@
     }
   }
 
+  // Kept beside MARKET_OF in simulate.mjs: the same three facts, once for the form and once for
+  // the generator. A channel missing here is one you may pick a market for.
+  const MARKET_OF = { scan-orders: 'GERMANY', queue-orders: 'GERMANY', partner-feed: 'FRANCE' };
   const channelField = document.querySelector('#f-doc [name="channel"]');
+  const marketField = document.querySelector('#f-doc [name="market"]');
   const manualRow = document.getElementById('manual-only');
-  channelField.addEventListener('change', () => {
-    manualRow.hidden = channelField.value !== 'manual' && channelField.value !== 'random';
+  // What the agent last chose, so that stepping through queue-orders and back to manual does not
+  // quietly hand their FRANCE back as GERMANY.
+  let chosenMarket = marketField.value;
+  const showChannel = () => {
+    const channel = channelField.value;
+    const fixed = MARKET_OF[channel];
+    marketField.value = fixed ?? chosenMarket;
+    marketField.disabled = Boolean(fixed);
+    manualRow.hidden = channel !== 'manual' && channel !== 'random';
+  };
+  marketField.addEventListener('change', () => {
+    chosenMarket = marketField.value;
   });
+  channelField.addEventListener('change', showChannel);
+  showChannel();
 
   // What a blank balance means, per category. Configuration, so it is fetched once rather than with
   // every refresh — and from its own endpoint, not the customer listing, where those numbers looked

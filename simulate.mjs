@@ -118,7 +118,8 @@ const RANDOM_LABELS = [[], [], [], [], ['RESTRICTED_FLAG'], ['INACTIVE']];
 const MAX_COUNT = 5000;
 
 // Manual is the one channel that is not a market's own pipeline — an agent uploads in whichever
-// market they work in — so it takes `market` as an option and only defaults to DE.
+// market they work in — so it takes `market` as an option and only defaults to DE. Jarfish keeps
+// the other three here as well, to lock its market dropdown wherever the channel already answers it.
 const MARKET_OF = { scan-orders: 'GERMANY', queue-orders: 'GERMANY', partner-feed: 'FRANCE', manual: 'GERMANY' };
 const DEFAULT_AGENT = 'sim.agent';
 
