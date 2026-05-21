@@ -770,6 +770,12 @@ async function simulate({ body, query, params }) {
   const batchId = `BATCH-${new Date().toISOString().slice(0, 10)}-${String(int(rng, 1, 999)).padStart(3, '0')}`;
   const byChannel = (channel) => entries.filter((entry) => entry.channel === channel);
 
+  // A French order's reservation is sized against the the allowance, which nothing sends us — see the helper.
+  const frenchEntries = entries.filter((entry) => entry.market === 'FRANCE');
+  if (frenchEntries.length && !dryRun) {
+    await ensureProtectedBalance(frenchEntries[0].notes);
+  }
+
   await deliverScan intake(byChannel('scan-orders'));
   await deliverQueue intake(byChannel('queue-orders'));
   await deliverPartner feed(byChannel('partner-feed'), batchId);
@@ -918,6 +924,46 @@ async function deliverManual(entries, options) {
         `${e.message} — the app must be running with --spring.profiles.active=local, and its object ` +
         'storage reachable from here (MOCK_S3_CONNECT; the presigned URL names the app\'s own endpoint).';
     }
+  }
+}
+
+/**
+ * FR's reservation needs an the allowance on record for today, and the seed deliberately has none — the value comes
+ * from a government announcement, and with none recorded the app routes every French order to an
+ * agent instead of guessing the floor (20-hold §3c). That is correct behaviour and a dead end for
+ * anyone trying the happy path, so a French run records one first, through the app's own admin
+ * endpoint rather than by writing to its database.
+ *
+ * Recorded once per day per run: posting a second row for the same effective date is allowed (it is
+ * how a correction is made) but there is nothing to correct here.
+ */
+let sbiEnsuredFor = null;
+async function ensureProtectedBalance(notes) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (sbiEnsuredFor === today) return;
+  try {
+    const existing = await fetch(`${appUrl}/api/admin/hold/reorder-levels`);
+    if (existing.ok) {
+      const rows = tryParse(await existing.text());
+      if (Array.isArray(rows) && rows.some((row) => row.effectiveFrom <= today)) {
+        sbiEnsuredFor = today;
+        return;
+      }
+    }
+    const created = await fetch(`${appUrl}/api/admin/hold/reorder-levels`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: encodeJson({ amount: 635.71, effectiveFrom: today, agent: 'jarfish' }),
+    });
+    if (created.ok) {
+      sbiEnsuredFor = today;
+      notes.push(
+        'no the allowance (monthly allowance) was on record, so 635.71 EUR was recorded from today — without ' +
+          'one the app hands every French reservation to an agent rather than guessing the floor',
+      );
+    }
+  } catch {
+    // The app being unreachable is reported by the delivery itself, in its own words.
   }
 }
 

@@ -321,6 +321,29 @@ dead-ending on a `NO_MATCH` nothing in the request asked for. Override the custo
 applies to whoever you named: the response says so when they exist but in the wrong entity, which is
 otherwise indistinguishable from a typo.
 
+**A French run records an the allowance first, if none is on record.** France freezes once, at acceptance, and
+sizes that freeze against the *monthly allowance* — a figure the French government
+announces and no integration sends us, so the app keeps it as agent-recorded reference data and, with
+none on record for the day, hands **every** French freeze to an agent rather than guessing the floor
+(20-hold §3c). Correct, and a dead end for anyone trying the happy path, so a run that will produce
+a French document `POST`s one (635.71 EUR, from today) through the app's own
+`/api/admin/hold/reorder-levels` — never by writing to its database — and says so in the
+response `notes`. Record your own beforehand and it is left alone.
+
+**A second French claim inside 30 days goes to an agent — unless it came in the same batch.** The
+automatic freeze is for a customer with no *other delivery's* claim accepted in the last thirty days
+(a tracked decision1). The distinction is easy to see here, because `count` shares one batch id across the run:
+
+- `channel=partner-feed&count=2` with the same customer ⇒ **one batch, two orders**. Both stay
+  automated, and the payout run splits what was frozen equally between them — one delivery is one
+  priority tier.
+- Two separate calls ⇒ **two batches**. The second claim's freeze arrives as a `FREEZE_CREATION` task
+  with `RECENT_ACCEPTANCE` in its `context`.
+
+Place an agent's freeze by hand with `POST /api/claims/{id}/hold/freeze` — it is sized
+against the balances captured when *that* claim was accepted, so a deposit simulated in between is
+out of its reach however long you wait.
+
 **Partner feed always files `WHOLESALE`.** It is the FR tax pipeline, its message carries no
 type field, and `PartnerOrderListener` registers one — so an `overrides` naming another type
 is pinned back and reported as ignored, rather than echoed as a type the app never saw. The other
