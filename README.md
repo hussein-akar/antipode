@@ -482,11 +482,16 @@ curl -X POST 'localhost:8090/__admin/simulate/deposit?amount=5000.00&credit=fals
 ## Aging the world — `rewind.sh`
 
 The one thing no admin endpoint can fake is **time**: the waiting period (`registeredAt` + 1 month
-+ 1 day), hold maturity, and the lever-3 review dates are all real clocks, deliberately not
-configurable. Rewinding every past-anchored timestamp simulates N elapsed days instead — the
-claim's `registeredAt` and its interest `startDate`, every hold's `acquired_at`/`matures_at`,
-the scheduled review dates, `watched_since` and the observed deposits. A world where everything
-happened N days earlier is indistinguishable from a world where N days have passed.
++ 1 day) and the lever-3 review dates are real clocks, deliberately not configurable. Rewinding every
+past-anchored timestamp simulates N elapsed days instead — the claim's `registeredAt` and its
+interest `startDate`, every hold's `acquired_at`, and the scheduled review dates. A world where
+everything happened N days earlier is indistinguishable from a world where N days have passed.
+
+**It rewinds less than it used to, and that is a tracked decision3 (Round 40).** Holds carried a statutory month
+each, with a deposit ledger and a watch window behind them to prove how old the money was, so ageing
+the world meant turning four more clocks in step. That month is granted once per claim, from service
+(the notification rule), so there is one clock left to turn and a rewound world has fewer ways to
+come out inconsistent.
 
 Two ways to run it, one set of statements (`rewind.sql`, so they cannot drift apart):
 
