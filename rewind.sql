@@ -14,6 +14,9 @@
 --   - reservation_entries acquired_at                     -> draw-down order, so an aged world still consumes
 --                                                      oldest-first the way the live one would
 --   - reservation_reviews next_review_at       -> scheduled reviews come N days closer (and fall due)
+--   - reservation_allowance_periods             -> the subject's the allowance month ages with everything else, so
+--                                                      a rewind across a month boundary hands them a fresh
+--                                                      allowance instead of a month already spent
 -- Payment value dates are left alone: they only exist once a payout executed, and rewinding an
 -- executed payment would rewrite history rather than age it.
 --
@@ -45,6 +48,22 @@ UPDATE reservation_reviews
 SET next_review_at = next_review_at - interval '@DAYS@ days',
     scheduled_at   = scheduled_at   - interval '@DAYS@ days'
 WHERE @SCOPE@;
+
+-- The subject's the allowance month (Round 41). `period_month` is re-truncated rather than shifted by days,
+-- because it is a month key and not a moment: rewinding 40 days has to land on the first of a month
+-- or nothing will match it again. A rewind that crosses a boundary therefore leaves today's freeze
+-- opening a *fresh* month, which is the honest ageing — a month spent in July is not spent in August.
+UPDATE reservation_allowance_periods
+SET period_month = date_trunc('month', period_month - interval '@DAYS@ days')::date,
+    opened_at    = opened_at - interval '@DAYS@ days'
+WHERE @SCOPE@;
+
+-- Credits carry no customer of their own — they belong to a period — so the scope reaches them
+-- through it. Ageing them with the period keeps the identity's arithmetic intact: a credit that
+-- stayed put while its period moved would read as money arriving before the month it landed in.
+UPDATE reservation_period_receipts
+SET observed_at = observed_at - interval '@DAYS@ days'
+WHERE period_id IN (SELECT id FROM reservation_allowance_periods WHERE @SCOPE@);
 
 -- Counted under the same scope, so the answer describes what was actually touched. The holds line
 -- counts what is protected rather than what has matured — with one clock there is no second state a
