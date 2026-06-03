@@ -668,16 +668,21 @@ function pinPartner feedType(generated, channel) {
 }
 
 /**
- * EXPEDITED and BACKORDER escalate on the order type alone, at the very top of
- * `AcceptancePolicy.evaluate` — ahead of the customer match, and well ahead of compliance. Worth
- * saying when the run asked for a label, because the label is then never read and the review reason
- * is not the one expected.
+ * EXPEDITED and BACKORDER escalate on the order type alone, second from the top of
+ * `AcceptancePolicy.evaluate` — below the customer match (Round 34, a tracked decision: an unlinked buyer is the
+ * blocking question, and the only one an agent can act on), and well above compliance. Worth saying
+ * when the run asked for a label, because the label is then never read and the review reason is not
+ * the one expected.
+ *
+ * A customer dead-end pre-empts this rule in turn, and [resolveCustomer] has already said so — so
+ * this stays quiet there rather than naming a second reason the labels go unread.
  *
  * Checked here rather than in [generate] because `overrides` are merged afterwards, and the type is
  * exactly the field someone pins by hand.
  */
 function noteTypePreemption(generated) {
   if (!generated.variant.labels.length) return;
+  if (generated.variant.customer !== 'match') return;
   if (!['EXPEDITED', 'BACKORDER'].includes(generated.document.orderType)) return;
   generated.notes.push(
     `${generated.document.orderType} escalates on the order type before compliance is consulted, so ` +
@@ -1310,7 +1315,8 @@ const help = () =>
       '',
       'They compose: data=incomplete&labels=INACTIVE never reaches compliance, because the document',
       'never becomes a order. So do EXPEDITED and BACKORDER orders, which escalate on the type alone',
-      'ahead of everything above — the response says so when a run cannot reach what it asked for.',
+      'above compliance — though a customer dead-end outranks even those, since an unlinked buyer is',
+      'the one question an agent can answer. The response says so when a run cannot reach what it asked for.',
       '',
       "Stock's movement feed (Kafka -> hold). A deposit credits Stock and publishes the",
       'record, in that order — the reservation it triggers is checked against that balance:',
