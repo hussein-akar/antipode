@@ -52,7 +52,7 @@ const sameText = (a, b) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().t
  * It used to short-circuit on `dateOfBirth` and treat city+zip as a single pair, which mirrored the
  * caller's *exact-match* rule (a tracked decision) rather than what a search service does. That made a lone
  * `city=Berlin` match nobody even when correct — so widening an agent's search by clearing one
- * address field narrowed it to zero instead (reported from the FE, 2026-08-02). Strictness belongs to
+ * address field narrowed it to zero instead (reported from the FE, 2026-07-11). Strictness belongs to
  * the caller, in which fields it chooses to send (`CustomerDirectoryClient.toMatchRequest`), not
  * here. This now mirrors `StubCustomerDirectory.matchesSearch` exactly, which had it right.
  */
