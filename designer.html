@@ -431,7 +431,10 @@
   .fieldrows .arg { display: flex; align-items: center; gap: 5px; }
   .fieldrows .arg > span { font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
   .fieldrows .arg > input { width: 88px; }
-  .fieldrows .extra > .why { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Fixed, so the arguments and the hint beside it keep their room. Left to grow, the picker takes
+     the whole line and the thing it needs explaining sits off the edge of it. */
+  .fieldrows .extra > select { flex: 0 0 168px; }
+  .fieldrows .extra > .why { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fieldsum > .item > .inv { font: 10.5px var(--mono); color: var(--accent); }
 
   /* What the rail shows instead of the editor: enough to recognise the form, not enough to edit. */
@@ -1951,7 +1954,8 @@
         }),
         h('span', {}, 'folded'),
       ),
-      chosen ? h('span', { class: 'why' }, chosen.hint) : null,
+      // Truncated to keep the row one line, so the whole sentence lives in the tooltip.
+      chosen ? h('span', { class: 'why', title: chosen.hint }, chosen.hint) : null,
     );
   }
 
