@@ -257,6 +257,9 @@
   .topo .btn:hover .ic { stroke: var(--tink); }
   .topo .btn.play .ic { fill: var(--beam); stroke: none; }
   .topo .ch.busy .card { stroke: var(--beam); }
+  /* In the lane but not of it: no wire leaves this card, because where it lands is what you typed. */
+  .topo .ch.loose .card { stroke-dasharray: 5 4; }
+  .topo .ch.loose .sb { font-family: var(--mono); font-size: 9px; }
   .topo .core .card { fill: rgba(92, 184, 255, 0.06); stroke: rgba(92, 184, 255, 0.35); }
   .topo .core.hit .card { stroke: var(--beam); filter: url(#topo-glow); }
   .topo .core .ttl { font-size: 15px; font-weight: 700; letter-spacing: 0.14em; fill: #dceafd; }
@@ -337,7 +340,8 @@
     <p class="hint" id="topo-hint">
       Click a system to fan out <b>the calls we make on it</b> — the power button breaks one (or the
       whole system), the clock slows it, in whichever way the two pickers say. On a channel the
-      sliders say <b>what it sends</b>, and the triangle sends it.
+      sliders say <b>what it sends</b>, and the triangle sends it — including on <b>Custom call</b>,
+      where what it sends is any method and any path you like.
     </p>
     <div class="right">
       <!-- What the two switches *mean*. Held here rather than on each node because it is one
@@ -767,6 +771,64 @@
     </section>
 
     <section>
+      <h2>Custom call</h2>
+      <p class="hint">
+        The escape hatch: any method, any path on this server, with the body and headers you type.
+        Everything else on this page is a form for one call it already knows about — this is for the
+        ones it does not, and for the ones you want to make <em>wrong</em> on purpose: a reservation with no
+        amount, a search with a body the app would never send, the same
+        <code>Idempotency-Key</code> twice.
+      </p>
+      <p class="hint">
+        It is a call like any other, so it is <strong>logged and drawn like any other</strong>: hit
+        <code>/api/reservations</code> and Reservations's wire lights up exactly as it does for the app. Paths
+        are relative to this server (<code>:8090</code>); an absolute URL is allowed but only reaches
+        an origin that permits it — MyService's own <code>/api/**</code> allows the SPA's origin
+        alone (<code>myservice.web.cors.allowed-origins</code>), not this one.
+      </p>
+      <form id="f-custom">
+        <div class="row">
+          <label>method
+            <select name="method">
+              <option>GET</option>
+              <!-- The default is a real call to a real system, so the very first press of the run
+                   button lights Directory's wire and shows what this card is for. -->
+              <option selected>POST</option>
+              <option>PUT</option>
+              <option>PATCH</option>
+              <option>DELETE</option>
+            </select>
+          </label>
+          <label style="flex:1;min-width:220px">path
+            <input name="path" placeholder="/api/customers/search" value="/api/customers/search">
+          </label>
+          <button>Send</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label style="flex:1" title="one name=value per line; encoded and appended to the path, keeping anything already typed there">query (one name=value per line, encoded onto the path)
+            <textarea name="query" rows="2" placeholder="limit=20"></textarea>
+          </label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label style="flex:1" title="one Name: value per line; a Content-Type typed here wins over the assumed one">headers (one Name: value per line)
+            <textarea name="headers" rows="2" placeholder="Idempotency-Key: hold-1"></textarea>
+          </label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label style="flex:1">body
+            <textarea name="body" rows="3" placeholder='{"lastName":"Muller"}'>{"lastName":"Muller"}</textarea>
+          </label>
+        </div>
+        <p class="hint" id="custom-note" hidden>A GET carries no body, so this one is left off.</p>
+      </form>
+      <p class="hint">
+        Sent as JSON when it parses as JSON, as text when it does not — which is how to send the
+        malformed body a real client one day will. <code>GET /__admin</code> lists every route this
+        server has, if you are looking for one.
+      </p>
+    </section>
+
+    <section>
       <h2>State &amp; history</h2>
       <p class="hint">
         State is one editable JSON file per system, re-read when it changes on disk. Reset puts it
@@ -836,17 +898,26 @@
 
   let sends = 0;
 
-  async function send(method, path, body) {
+  /**
+   * Every request this page makes, in one place.
+   *
+   * `body` is an object to be sent as JSON, or a **string** to be sent exactly as typed — the
+   * custom-call card needs the second, because a body that is not valid JSON is a thing a real
+   * client will one day send us and a thing this server should be watched handling. `headers` is
+   * merged last, so a hand-typed `Content-Type` wins over the one assumed here.
+   */
+  async function send(method, path, body, headers) {
     sends += 1;
     reqEl.textContent = method + ' ' + path;
     statusEl.textContent = '';
     statusEl.className = '';
     outEl.textContent = 'sending…';
+    const payload = typeof body === 'string' ? body : body ? JSON.stringify(body) : undefined;
     try {
       const response = await fetch(path, {
         method,
-        headers: body ? { 'Content-Type': 'application/json' } : undefined,
-        body: body ? JSON.stringify(body) : undefined,
+        headers: { ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+        body: payload,
       });
       const raw = await response.text();
       statusEl.textContent = response.status + ' ' + response.statusText;
@@ -893,7 +964,7 @@
       event.preventDefault();
       const values = Object.fromEntries(new FormData(form, event.submitter));
       const request = build(values, form);
-      if (request) send(request.method || 'POST', request.path, request.body);
+      if (request) send(request.method || 'POST', request.path, request.body, request.headers);
     });
   }
 
@@ -954,6 +1025,73 @@
       credit: v.type === 'DEPOSIT' && v.credit !== 'on' ? false : undefined,
     }),
   }));
+
+  /**
+   * The one form that states no options at all — it is the request, spelled out.
+   *
+   * `query` and `headers` are line-per-entry rather than JSON because they are typed far more often
+   * than they are pasted, and a missing brace in a header list is a worse error message than a
+   * missing colon. The body goes out as typed: parsed and re-serialised when it is JSON, sent
+   * verbatim when it is not, since "what does this server do with a broken body" is a question this
+   * card exists to ask.
+   */
+  wire('f-custom', (v) => {
+    const path = (v.path ?? '').trim();
+    if (!path) return fail('a path is required', 'Something like /api/reservations — GET /__admin lists them all.');
+    const pairs = lines(v.query).map((line) => {
+      const at = line.indexOf('=');
+      return at < 0 ? [line, ''] : [line.slice(0, at).trim(), line.slice(at + 1).trim()];
+    });
+    const headers = {};
+    for (const line of lines(v.headers)) {
+      const at = line.indexOf(':');
+      if (at < 0) return fail('a header needs a colon', 'This one has none:\n\n  ' + line);
+      headers[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+    }
+    const query = new URLSearchParams(pairs).toString();
+    const body = (v.body ?? '').trim();
+    return {
+      method: v.method,
+      // Whatever is already in the path stays: `?a=1` typed there and `b=2` listed below are both
+      // the caller saying it, and dropping either would be this page editing the call.
+      path: query ? path + (path.includes('?') ? '&' : '?') + query : path,
+      // Not `clean`: an empty object or an empty string is a body somebody meant to send.
+      body: body ? tryJson(body) : undefined,
+      headers: Object.keys(headers).length ? headers : undefined,
+    };
+  });
+
+  /** A refusal that never left the browser, reported where a server's refusal would have been. */
+  function fail(what, detail) {
+    statusEl.textContent = what;
+    statusEl.className = 'bad';
+    outEl.textContent = detail;
+    return null;
+  }
+
+  const lines = (value) => (value ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
+  /** JSON if it is JSON, the string itself if it is not — the caller sends either one. */
+  const tryJson = (value) => {
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  };
+
+  // A GET with a body is a `fetch` that throws before it reaches anyone, so the field steps aside
+  // and says why — disabled, so it is left out of the request rather than quietly ignored in it.
+  const customMethod = document.querySelector('#f-custom [name="method"]');
+  const customBody = document.querySelector('#f-custom [name="body"]');
+  const customNote = document.getElementById('custom-note');
+  const showCustomBody = () => {
+    const bodiless = customMethod.value === 'GET' || customMethod.value === 'HEAD';
+    customBody.disabled = bodiless;
+    customBody.closest('.row').hidden = bodiless;
+    customNote.hidden = !bodiless;
+  };
+  customMethod.addEventListener('change', showCustomBody);
+  showCustomBody();
 
   wire('f-customer', (v) => ({
     path: '/__admin/customers',
@@ -1168,14 +1306,25 @@
   const SVGNS = 'http://www.w3.org/2000/svg';
   const XLINK = 'http://www.w3.org/1999/xlink';
 
-  /** Left: the four document channels plus Stock's movement feed. A click *fires* one. */
+  /**
+   * Left: the four document channels plus Stock's movement feed. A click *fires* one.
+   *
+   * And under them the custom call, which is `loose` — in this lane because it is a button that
+   * makes traffic, but with **no wire into the core and no count of its own**, because it has no
+   * fixed destination. Whatever path you type is where its beam lands: `POST /api/reservations` lights
+   * Reservations's wire on the right, from the log, exactly as the app's own call does. A wire drawn
+   * from this card would be a wire that never pulses.
+   */
   const CHANNELS = [
     { key: 'scan-orders', name: 'Scan intake', sub: 'REST multipart' },
     { key: 'queue-orders', name: 'Queue intake', sub: 'Kafka' },
     { key: 'partner-feed', name: 'Partner feed', sub: 'RabbitMQ · FR tax' },
     { key: 'manual', name: 'Agent upload', sub: 'REST · the eight calls' },
     { key: 'deposit', name: 'Stock feed', sub: 'Kafka · account operations' },
+    { key: 'custom', name: 'Custom call', sub: 'any method · any path', loose: true },
   ];
+  /** The ones with a destination — the wires, the anchors on the core, and the counts are theirs. */
+  const WIRED = CHANNELS.filter((channel) => !channel.loose);
 
   /** Right: the six systems this server plays. A click takes one *down*. */
   const SERVICES = [
@@ -1275,7 +1424,7 @@
     });
   }
 
-  const CH = { x: 24, w: 214, h: 52, top: 68, gap: 20 };
+  const CH = { x: 24, w: 214, h: 52, top: 58, gap: 15, loose: 16 };
   const SV = { x: 766, w: 250, h: 56, top: 30, gap: 16 };
   const CORE = { x: 420, y: 163, w: 200, h: 150 };
   const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: 112 };
@@ -1289,9 +1438,10 @@
    */
   const VIEW = { closed: [0, 0, 1040, 470], open: [0, 0, 1380, 470] };
 
-  const chY = (i) => CH.top + i * (CH.h + CH.gap);
+  // `loose` is the gap that says the last card is not one of the five above it.
+  const chY = (i) => CH.top + i * (CH.h + CH.gap) + (i < WIRED.length ? 0 : CH.loose);
   const svY = (i) => SV.top + i * (SV.h + SV.gap);
-  const inAnchor = (i) => CORE.y + 28 + i * ((CORE.h - 56) / (CHANNELS.length - 1));
+  const inAnchor = (i) => CORE.y + 28 + i * ((CORE.h - 56) / (WIRED.length - 1));
   const outAnchor = (i) => CORE.y + 25 + i * ((CORE.h - 50) / (SERVICES.length - 1));
   const curve = (x1, y1, x2, y2) => 'M' + x1 + ' ' + y1 + 'C' + (x1 + 78) + ' ' + y1 + ',' + (x2 - 78) + ' ' + y2 + ',' + x2 + ' ' + y2;
   const round = (value) => Math.round(value * 10) / 10;
@@ -1326,20 +1476,22 @@
 
     // Wires first, so the cards sit on top of where they land.
     '<g id="topo-wires">' +
-    CHANNELS.map((c, i) => '<path class="edge" id="edge-in-' + c.key + '" d="' + curve(CH.x + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)) + '"/>').join('') +
+    WIRED.map((c, i) => '<path class="edge" id="edge-in-' + c.key + '" d="' + curve(CH.x + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)) + '"/>').join('') +
     SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), SV.x, svY(i) + SV.h / 2) + '"/>').join('') +
     '</g>' +
 
     // The channels: a card, a count, and the same two buttons the systems have — one that opens
     // what gets sent, one that sends it.
     CHANNELS.map((c, i) =>
-      '<g class="node ch" data-ch="' + c.key + '" transform="translate(' + CH.x + ',' + chY(i) + ')">' +
+      '<g class="node ch' + (c.loose ? ' loose' : '') + '" data-ch="' + c.key + '" transform="translate(' + CH.x + ',' + chY(i) + ')">' +
       '<rect class="card" width="' + CH.w + '" height="' + CH.h + '" rx="11"/>' +
       '<text class="nm" x="16" y="22">' + c.name + '</text>' +
-      '<text class="sb" x="16" y="38">' + c.sub + '</text>' +
-      '<text class="tel" x="' + (CH.w - 68) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
-      button('config', CH.w - 52, CH.h / 2, SLIDERS, 'what ' + c.name + ' sends') +
-      button('play', CH.w - 24, CH.h / 2, PLAY, 'send one through ' + c.name) +
+      // The custom card's second line is not a description but its *current* call, since that is
+      // the one thing about it nothing else on the page can tell you.
+      '<text class="sb" x="16" y="38" id="sub-' + c.key + '">' + c.sub + '</text>' +
+      (c.loose ? '' : '<text class="tel" x="' + (CH.w - 68) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>') +
+      button('config', CH.w - 52, CH.h / 2, SLIDERS, c.loose ? 'the call this makes' : 'what ' + c.name + ' sends') +
+      button('play', CH.w - 24, CH.h / 2, PLAY, c.loose ? 'make it' : 'send one through ' + c.name) +
       '</g>').join('') +
 
     // MyService: not a mock, so it has no controls — only what the log says is passing through it,
@@ -1578,7 +1730,7 @@
   function paintTelemetry() {
     inCount.textContent = totals.in;
     outCount.textContent = totals.out;
-    for (const channel of CHANNELS) {
+    for (const channel of WIRED) {
       const count = calls.get(channel.key) ?? 0;
       document.getElementById('count-' + channel.key).textContent = count ? '×' + count : '';
     }
@@ -1841,10 +1993,76 @@
   const pop = document.getElementById('topo-pop');
   const popBody = document.getElementById('pop-body');
   const channelNode = (key) => svg.querySelector('[data-ch="' + key + '"]');
-  const formFor = (key) => document.getElementById(key === 'deposit' ? 'f-op' : 'f-doc');
+  const FORM_OF = { deposit: 'f-op', custom: 'f-custom' };
+  const formFor = (key) => document.getElementById(FORM_OF[key] ?? 'f-doc');
   let popKey = null;
   let popHome = null; // the paragraph standing in for the form while it is up here
   let running = false; // a submit the run button asked for, rather than one the panel should keep
+
+  // ---- one configuration per card ---------------------------------------------------------------
+  //
+  // Four cards share `f-doc`, because the options a simulated document has are stated once in this
+  // file and a second statement of them is a second thing to keep true. But *sharing the form* is
+  // not *sharing the answers*: setting Queue intake to 1000 documents was setting Scan intake to 1000 too,
+  // which is nobody's model of a card with its own button on it.
+  //
+  // So the form travels and the values do not. Each card keeps its own set, the card down the page
+  // keeps the set it had before the form left, and a card opened for the first time gets the
+  // defaults the markup shipped with rather than whatever the last card was doing.
+
+  const savedValues = new Map(); // card key -> its values
+  const shipped = new Map(); // form id -> the values the page loaded with
+  let homeValues = null; // the card below's own, held while its form is up on the map
+
+  /** Every named control's value — checkboxes by state, everything else by string. */
+  function snapshot(form) {
+    const values = {};
+    for (const field of form.elements) {
+      if (!field.name) continue;
+      values[field.name] = field.type === 'checkbox' ? field.checked : field.value;
+    }
+    return values;
+  }
+
+  /**
+   * Put a set back, and let every field that watches another field catch up.
+   *
+   * `channel` overrides whatever the set says, because on the map the card *is* the channel — and
+   * `chosenMarket` is re-seeded from the set before the lock reads it, or a manual document saved
+   * for FRANCE would come back as whatever market the last form to hold that select left in it.
+   */
+  function applyValues(form, values, channel) {
+    for (const field of form.elements) {
+      if (!field.name || !(field.name in values)) continue;
+      if (field.type === 'checkbox') field.checked = values[field.name];
+      else field.value = values[field.name];
+    }
+    if (form.elements.channel) {
+      if (form.elements.market && !MARKET_OF[channel ?? form.elements.channel.value]) {
+        chosenMarket = form.elements.market.value;
+      }
+      if (channel) form.elements.channel.value = channel;
+      form.elements.channel.dispatchEvent(new Event('change'));
+    }
+    if (form.elements.method) form.elements.method.dispatchEvent(new Event('change'));
+    if (form.id === 'f-custom') paintCustom();
+  }
+
+  const valuesFor = (key) => savedValues.get(key) ?? shipped.get(formFor(key).id);
+
+  /** What the custom card is currently pointed at — its own second line, since it has no fixed one. */
+  function paintCustom() {
+    const form = document.getElementById('f-custom');
+    const label = document.getElementById('sub-custom');
+    const values = popKey === 'custom' ? snapshot(form) : valuesFor('custom');
+    const text = values.method + ' ' + ((values.path ?? '').trim() || '(no path)');
+    label.textContent = text;
+    let shown = text;
+    while (shown.length > 5 && label.getComputedTextLength() > CH.w - 76) {
+      shown = shown.slice(0, -2) + '…';
+      label.textContent = shown;
+    }
+  }
 
   /**
    * Open a channel's form on the map — the *same* form as the one in the cards below, moved here
@@ -1866,14 +2084,12 @@
     stub.className = 'hint';
     stub.textContent = 'This form is up on the map, on ' + channel.name + ' — closing it there brings it back.';
     popHome = { form, stub };
+    homeValues = snapshot(form);
     form.replaceWith(stub);
     popBody.appendChild(form);
-    // Setting it here is what locks the market and shows the agent's own steps — the same change
-    // the select would have raised, from the card instead of from the field.
-    if (form.elements.channel) {
-      form.elements.channel.value = key;
-      form.elements.channel.dispatchEvent(new Event('change'));
-    }
+    // The channel goes in here rather than being left to the select, which is what locks the market
+    // and shows the agent's own steps — the same change the field would have raised, from the card.
+    applyValues(form, valuesFor(key), form.elements.channel ? key : undefined);
     document.getElementById('pop-title').textContent = channel.name;
     document.getElementById('pop-sub').textContent = channel.sub;
     pop.classList.toggle('manual', key === 'manual');
@@ -1884,13 +2100,18 @@
     return undefined;
   }
 
+  /** Keep what the card was set to, hand the form back, and give it the values it left home with. */
   function closeChannel() {
     if (!popKey) return;
+    savedValues.set(popKey, snapshot(popHome.form));
     popHome.stub.replaceWith(popHome.form);
     channelNode(popKey).classList.remove('open');
+    const { form } = popHome;
     popHome = null;
     popKey = null;
     pop.hidden = true;
+    applyValues(form, homeValues);
+    homeValues = null;
   }
 
   /**
@@ -1902,10 +2123,11 @@
    */
   function runChannel(key) {
     const form = formFor(key);
-    if (form.elements.channel) {
-      form.elements.channel.value = key;
-      form.elements.channel.dispatchEvent(new Event('change'));
-    }
+    const open = popKey === key;
+    // Not open: the form is down the page holding somebody else's answers, so this card's go in,
+    // and whatever was there goes back afterwards — pressing run must not edit the card below.
+    const restore = open ? null : snapshot(form);
+    if (!open) applyValues(form, valuesFor(key), form.elements.channel ? key : undefined);
     const before = sends;
     running = true;
     try {
@@ -1913,6 +2135,7 @@
     } finally {
       running = false;
     }
+    if (restore) applyValues(form, restore);
     if (sends === before) return; // refused before it left — the reason is in the response panel
     if (popKey) closeChannel();
     flashChannel(key);
@@ -1938,6 +2161,12 @@
     setTimeout(() => node.classList.remove('busy'), 700);
   }
 
+  // The state every card starts from, read after the page's own listeners have settled the fields.
+  for (const id of ['f-doc', 'f-op', 'f-custom']) shipped.set(id, snapshot(document.getElementById(id)));
+  paintCustom();
+
+  document.getElementById('f-custom').addEventListener('input', paintCustom);
+  document.getElementById('f-custom').addEventListener('change', paintCustom);
   document.getElementById('pop-save').addEventListener('click', closeChannel);
   window.addEventListener('resize', positionPop);
   // Submitting the form while it is up here means *keep this*, not *send it* — so the event is

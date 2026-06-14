@@ -65,9 +65,22 @@ the Balances feed — and `save` keeps it and closes; the triangle is what deliv
 transport, with whatever was last saved (on a fresh page, the defaults that reach a decided
 claim). It is not a copy of the form in the cards below, it is that form, moved up onto the map
 and put back when the panel closes, so the dozen options a simulated document has are stated once
-rather than twice. What it configures is the **document**; the card you press is the **transport** —
-which is why the panel does not ask for the channel (the card said) or the market (the channel says,
-except on a manual upload, where an agent chooses). Below that, the id fields offer the
+rather than twice. **The form is shared; the answers are not** — each card keeps its own set, and the
+card down the page keeps the set it had before the form came up, so turning Queue intake up to 1000
+documents leaves Scan intake at one. What it configures is the **document**; the card you press is the
+**transport** — which is why the panel does not ask for the channel (the card said) or the market
+(the channel says, except on a manual upload, where an agent chooses).
+
+**The last card in that lane is `Custom call`** — dashed, because it is in the lane without being of
+it: any method, any path on this server, with the query, headers and body you type, and so no wire
+into the core, because where it lands is what you typed. Its second line is not a description but the
+call itself, and the call is a call like any other — hit `/api/holds` and Holds's wire on the
+right lights up exactly as it does for the app. It is the escape hatch: every other form here is one
+call this console already knows about, and this is for the ones it does not, or for the ones you want
+to make *wrong* on purpose — a hold with no amount, the same `Idempotency-Key` twice, a body that is
+not JSON at all (typed as it is, sent as it is). Paths are relative to `:8090`; an absolute URL is
+allowed but only reaches an origin that permits it, which MyService's own `/api/**` does for the
+SPA's origin alone. Below that, the id fields offer the
 customers and accounts that exist, URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the
 form you are in. It is `jarfish.html`, served from disk on each request, so editing it needs no
 restart.
