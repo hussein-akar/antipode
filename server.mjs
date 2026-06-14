@@ -122,6 +122,20 @@ const adminRoutes = [
       return empty(204);
     },
   },
+  // One rule, by id — what "bring that system back up" is, when the rules beside it were somebody
+  // else's deliberate narrowing and clearing the lot would take those with it.
+  {
+    method: 'DELETE',
+    pattern: /^\/__admin\/faults\/([\w-]+)$/,
+    handler: ({ params }) => {
+      const removed = faults().write((state) => {
+        const before = state.rules.length;
+        state.rules = state.rules.filter((rule) => rule.id !== params[0]);
+        return before - state.rules.length;
+      });
+      return removed ? empty(204) : text(404, `No fault rule '${params[0]}'`);
+    },
+  },
 
   ...services.flatMap((service) => service.admin ?? []),
 
