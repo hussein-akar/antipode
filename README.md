@@ -20,22 +20,66 @@ than curl.
 
 ## Why not WireMock
 
-The systems this app integrates with are stateful, and almost every hard decision in the codebase is
-about what happens when we call one of them **twice**:
+**First, what WireMock actually does**, because two things are commonly said against it that are not
+true and a comparison resting on them falls over on contact with anyone who knows the tool. It has an
+admin API: you `POST /__admin/mappings` and the stub is live, `DELETE` and it is gone, and
+`POST /__admin/mappings/reset` reloads the files from disk — **no restart, for any of it**. And it is
+not limited to canned answers: **Scenarios** are a genuine state machine (`requiredScenarioState` →
+`newScenarioState`), so *"the first call returns 202 and the second 409"* is native. Fixed and random
+delays, dribbled responses and connection resets are built in too, so fault injection is not a
+difference either.
 
-- **a tracked decision8** — bounded retries on ambiguous outcomes, made safe by an `Idempotency-Key`.
-- **a tracked decision0** — a freeze attempt staged before Holds is called, resumed by a reconciler that
-  cannot know whether the first call landed.
-- **30-payouts.md §4** — the payout reconciler resending a transfer under the payout's own key.
+**The difference is not stateful versus stateless. It is *derived* state versus *enumerated* state.**
 
-Canned mappings answer the second call exactly like the first, so *"the retry was recognised"* and
-*"we just did it again"* are indistinguishable — the one question those designs exist to answer.
-A fixed balance has the same problem in the other direction: freezing 300 € of a 1250 € account left
-the next read saying 1250 € forever, so no local run could ever show a second freeze finding less
-money than the first.
+A scenario makes you author every state's response *and* the transitions between them: the balance
+before the hold, the balance after the hold, and the edge joining them. Antipode holds a world and
+computes the response from it — `POST /api/holds` subtracts from `balances.json`, and the next balance
+call *calculates* its answer. Nobody wrote "the reduced balance response" down. You state the rule
+once and every consequence follows from it.
 
-Here, a hold reduces the balance, a replayed key returns the original reference, and everything is a
-JSON file you can read, edit while the server runs, and reset.
+That distinction bites in two places, and they are the two the codebase this was built for turns on.
+
+**Values that did not exist when the mapping was written.** Almost every hard decision in that
+codebase is about what happens when it calls a system **twice** — bounded retries on an ambiguous
+outcome made safe by an `Idempotency-Key`, a freeze attempt staged before the call and resumed by a
+reconciler that cannot know whether the first one landed, a payout reconciler resending a transfer
+under the payout's own key. The key is minted at runtime, milliseconds ago. Antipode stores it against
+a reference *it* minted and hands that same reference back on replay, for any key at all. A mapping
+cannot match a key nobody knew about, or return a reference nobody wrote down; reach for the state
+extension to fix that and you are writing code anyway, inside somebody else's framework. So *"the
+retry was recognised"* and *"we just did it again"* stay indistinguishable — the one question those
+designs exist to answer.
+
+**Combinatorics.** Freeze 300 € of a 1250 € account, a 500 € deposit lands, release 100 €, freeze
+again against the new gap. Every step's correct answer is arithmetic over the steps before it. With
+enumerated stubs you author each reachable state, and the set is not bounded. With a fixed balance you
+do not even reach step two: the next read says 1250 € forever, so no local run can show a second
+freeze finding less money than the first.
+
+**Authoring is the same point in different clothes: you edit the world, not the answers.**
+`vim data/balances.json`, drop a balance to `100.00`, mark an account `CLOSED` — that is editing a
+*fact*, and every endpoint that reads it now agrees. Editing one mapping edits one *answer*, and its
+neighbours know nothing about it.
+
+**What this costs, stated plainly.** Antipode is bespoke code — `services/balances.mjs` is JavaScript
+somebody maintains, where a mapping is declarative JSON any engineer can add without reading the
+source. WireMock also brings record-and-playback against a real backend, a verification API for
+asserting what was called, proxying, gRPC and GraphQL, and a large community; none of that is here.
+*"We wrote our own mock server"* is a sentence that has aged badly in plenty of codebases, and it is
+only worth saying when the world is the thing being tested.
+
+**Which is why they are not competitors, and the codebase this came from still runs both.** Its
+adapter tests use WireMock in-process, one instance per test, because there you want to pin one exact
+interaction and assert that it happened. Antipode is the world you *explore*: one process, several systems
+that agree with each other, state that survives a restart, and a clock you can wind backwards.
+
+| | WireMock | Antipode |
+|---|---|---|
+| unit of authorship | a response | a system's rules |
+| what a test asserts | this exact call happened | the world ended up in this state |
+| scope | one test, isolated | one world, shared across a session |
+| state | scenario transitions you enumerate | a store you mutate and query |
+| cost | mappings anyone can write | code somebody maintains |
 
 ## Running
 
