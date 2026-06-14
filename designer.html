@@ -61,15 +61,70 @@
   header {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 9px 14px;
+    gap: 7px;
+    padding: 10px 18px;
     border-bottom: 1px solid var(--line);
     background: var(--card);
     flex: none;
   }
-  header h1 { font-size: 14px; margin: 0 8px 0 0; letter-spacing: .2px; }
+  header h1 { font-size: 14px; margin: 0 5px 0 0; letter-spacing: .2px; white-space: nowrap; }
   header h1 span { color: var(--muted); font-weight: 400; }
   header .spacer { flex: 1; }
+
+  /* Buttons that belong together sit together, with a hairline where the grouping changes: what you
+     do to the document as a whole, then what you do to the changes on this page. */
+  header .group { display: flex; align-items: center; gap: 6px; }
+  header .rule { width: 1px; height: 18px; background: var(--line); margin: 0 5px; flex: none; }
+
+  /* Presets, import, export and history are four ways of picking up a whole document — rare, and
+     none of them a thing you press by accident. One button that opens them keeps the bar for what
+     you actually do here, which is save. */
+  header .menu { position: relative; display: flex; }
+  header .menu i { font-style: normal; font-size: 10px; opacity: .8; }
+  header .sheet {
+    position: absolute;
+    top: calc(100% + 7px);
+    right: 0;
+    z-index: 50;
+    width: 264px;
+    padding: 5px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .16);
+  }
+  header .sheet[hidden] { display: none; }
+  header .sheet button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    color: var(--ink);
+    font-weight: 500;
+    padding: 7px 9px;
+    border-radius: 6px;
+  }
+  header .sheet button:hover { background: var(--sunk); filter: none; }
+  header .sheet button small { display: block; color: var(--muted); font-weight: 400; font-size: 11.5px; margin-top: 1px; }
+  header .sheet hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
+
+  /* This one leaves the page, so it is not a button and does not sit flush against the edge. */
+  header .leave {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--muted);
+    text-decoration: none;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 11px;
+    white-space: nowrap;
+  }
+  header .leave:hover { color: var(--accent); border-color: var(--accent); background: var(--sunk); }
+  header .leave i { font-style: normal; transition: transform .14s ease; }
+  header .leave:hover i { transform: translateX(2px); }
   .chip {
     font-family: var(--mono);
     font-size: 11.5px;
@@ -83,6 +138,10 @@
   .chip.dirty { color: var(--warn); border-color: var(--warn); }
   .chip.bad { color: var(--bad); border-color: var(--bad); }
   .chip.ok { color: var(--ok); border-color: var(--ok); }
+  /* The verdict on this config is a chip rather than a button you press, because it is true
+     continuously — but it opens the detail, so it is still something you can click. */
+  button.chip { font-family: var(--mono); font-weight: 400; padding: 3px 10px; }
+  button.chip:hover { filter: none; border-color: currentColor; }
 
   button {
     font: inherit;
@@ -320,9 +379,23 @@
     margin: 0;
   }
   .problems { display: grid; gap: 5px; margin-bottom: 10px; }
-  .problems div { font-size: 12px; border-left: 2px solid var(--bad); padding-left: 8px; }
-  .problems div.warning { border-left-color: var(--warn); }
+  .problems div, .problems button { font-size: 12px; border-left: 2px solid var(--bad); padding-left: 8px; }
+  .problems div.warning, .problems button.warning { border-left-color: var(--warn); }
   .problems code { color: var(--muted); }
+  /* A problem knows where it is, so most of them are a way of getting there. */
+  .problems button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    color: var(--ink);
+    font-weight: 400;
+    border-radius: 0 5px 5px 0;
+    padding: 2px 8px;
+  }
+  .problems button:hover { background: var(--sunk); filter: none; }
+  .problems h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); margin: 12px 0 2px; }
+  .problems h3:first-child { margin-top: 0; }
   dialog {
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -355,26 +428,37 @@
 <header>
   <h1>Antipode <span>designer</span></h1>
   <span class="chip" id="chip-core">—</span>
-  <span class="chip" id="chip-port">—</span>
   <span class="chip" id="chip-state">loading…</span>
+  <button class="chip" id="chip-problems" type="button" title="what is wrong with this config, if anything">checking…</button>
   <span class="spacer"></span>
-  <button class="quiet" id="btn-presets">presets</button>
-  <button class="quiet" id="btn-import">import</button>
-  <button class="quiet" id="btn-export">export</button>
-  <button class="ghost" id="btn-check">check</button>
-  <button class="ghost" id="btn-revert">revert</button>
-  <button id="btn-save">save</button>
-  <a href="/" title="the console — the map, live">console →</a>
+  <span class="menu">
+    <button class="quiet" id="btn-doc" aria-haspopup="true" aria-expanded="false">document <i>&#9662;</i></button>
+    <div class="sheet" id="doc-menu" hidden>
+      <button type="button" id="btn-presets">presets<small>start from a world someone already built</small></button>
+      <button type="button" id="btn-import">import<small>paste a config into this page</small></button>
+      <button type="button" id="btn-export">export<small>take this one out as JSON</small></button>
+      <hr>
+      <button type="button" id="btn-history">version history<small>go back to an earlier save</small></button>
+    </div>
+  </span>
+  <span class="rule"></span>
+  <span class="group">
+    <button class="ghost" id="btn-discard" hidden title="throw away the changes on this page">discard</button>
+    <button id="btn-save">save</button>
+  </span>
+  <span class="rule"></span>
+  <a class="leave" href="/" title="the console — the map, live">console <i>&#8594;</i></a>
 </header>
 
 <main>
   <aside class="rail">
     <h2 class="section">drag onto the map</h2>
-    <div class="drop" draggable="true" data-new="service">
-      <b>External service</b><span>something your service calls</span>
-    </div>
+    <!-- Left to right, the way the map reads and the way a request travels: in, through, out. -->
     <div class="drop" draggable="true" data-new="channel">
-      <b>Inbound channel</b><span>something that calls your service</span>
+      <b>Inbound channel</b><span>a way in — a call, a topic, a queue</span>
+    </div>
+    <div class="drop" draggable="true" data-new="service">
+      <b>External service</b><span>a system yours calls, answered here</span>
     </div>
 
     <h2 class="section">the world</h2>
@@ -562,12 +646,13 @@
       state.config = clone(result.config);
       state.saved = clone(result.config);
       renderAll(true);
-      const warnings = result.warnings?.length ? ` · ${result.warnings.length} warning${result.warnings.length === 1 ? '' : 's'}` : '';
-      toast(`saved${warnings}`, 'ok');
+      // What was wrong with it is the chip's sentence, not this one's — it is still true afterwards.
+      toast('saved', 'ok');
       if (result.config.server.port !== servedPort()) offerRestart(result.config.server.port);
     } catch (e) {
       const errors = e.detail?.errors ?? [];
-      if (errors.length) showProblems(errors, e.detail?.warnings ?? []);
+      // The refusal carries its own reasons, so they are shown rather than the chip's last verdict.
+      if (errors.length) showProblems({ errors, warnings: e.detail?.warnings ?? [] });
       toast(errors.length ? `not saved — ${errors.length} problem${errors.length === 1 ? '' : 's'}` : `not saved: ${e.message}`, 'bad');
     }
   }
@@ -613,8 +698,6 @@
   function renderChips() {
     const config = state.config;
     $('chip-core').textContent = config.core.name;
-    $('chip-port').textContent = `:${config.server.port}`;
-    $('chip-port').className = `chip${config.server.port !== servedPort() ? ' dirty' : ''}`;
     const chip = $('chip-state');
     if (dirty()) {
       chip.textContent = 'unsaved changes';
@@ -624,6 +707,10 @@
       chip.className = 'chip ok';
     }
     $('btn-save').disabled = !dirty();
+    // Nothing to throw away is nothing to offer: the button appears with the first change and goes
+    // when it is saved, which is also the only honest answer to "do we need revert".
+    $('btn-discard').hidden = !dirty();
+    scheduleCheck();
   }
 
   window.addEventListener('beforeunload', (event) => {
@@ -2057,28 +2144,122 @@
     });
   }
 
-  function showProblems(errors, warnings) {
-    const list = h('div', { class: 'problems' });
-    errors.forEach((problem) => list.append(h('div', {}, h('code', {}, problem.where), ' ', problem.message)));
-    warnings.forEach((problem) => list.append(h('div', { class: 'warning' }, h('code', {}, problem.where), ' ', problem.message)));
-    if (!errors.length && !warnings.length) list.append(h('div', { class: 'ok', style: { borderLeftColor: 'var(--ok)' } }, 'Nothing wrong with it.'));
-    openDialog(errors.length ? 'This config would not be served' : 'Checked', list, [h('button', { type: 'button', onclick: closeDialog }, 'close')]);
+  /**
+   * A problem says where it is in the document, so most of them are also a way of getting there.
+   *
+   * `where` is the same dotted path the server builds — `services.directory.endpoints.<id>`,
+   * `channels.french`, `core.name` — which is enough to open the thing being complained about. The
+   * ones that resolve to nothing (an expression's location is prose, not a path) stay plain text.
+   */
+  function locate(where) {
+    const parts = String(where ?? '').split('.');
+    if (parts[0] === 'core' || parts[0] === 'server') return () => select(parts[0]);
+    if (parts[0] === 'transports' && parts[1]) return () => select('transport', parts[1]);
+    if (parts[0] === 'channels' && parts[1] && find('channel', parts[1])) return () => select('channel', parts[1]);
+    if (parts[0] === 'services' && parts[1]) {
+      const service = find('service', parts[1]);
+      if (!service) return null;
+      if (parts[2] === 'endpoints' && parts[3]) {
+        const endpoint = service.endpoints.find((entry) => String(entry.id) === parts[3]);
+        if (endpoint) return () => { select('service', service.key); openEndpoint(service, endpoint); };
+      }
+      return () => select('service', service.key);
+    }
+    return null;
+  }
+
+  function problemRow(problem, tone, suffix) {
+    const go = locate(problem.where);
+    const parts = [h('code', {}, problem.where), ' ', problem.message, suffix ? h('code', {}, '  ' + suffix) : null];
+    return go
+      ? h('button', { class: tone, type: 'button', onclick: () => { closeDialog(); go(); } }, ...parts)
+      : h('div', { class: tone }, ...parts);
   }
 
   /**
-   * Check the document on screen, not the one on disk.
+   * The verdict, in three parts, because they are three different sentences.
    *
-   * Validation lives on the server so there is one implementation of it, and this posts the working
-   * copy up to be checked without saving it. Otherwise "check" would be a button that tells you
-   * whether the *last* version was fine, which is the least useful moment to ask.
+   * An error stops the save. A broken expression does not — the document is still well-formed, so it
+   * persists and then fails at request time, which is a worse place to find out. A warning is neither
+   * and is worth seeing anyway. Flattening them into one list would make the first two look alike.
    */
-  async function check() {
+  function showProblems(report) {
+    const { errors = [], warnings = [], expressions = [] } = report;
+    const list = h('div', { class: 'problems' });
+
+    if (errors.length) {
+      list.append(h('h3', {}, 'stops the save'));
+      errors.forEach((problem) => list.append(problemRow(problem)));
+    }
+    if (expressions.length) {
+      list.append(h('h3', {}, 'saves, then fails when it runs'));
+      expressions.forEach((problem) => list.append(problemRow(problem, undefined, problem.source)));
+    }
+    if (warnings.length) {
+      list.append(h('h3', {}, 'worth a look'));
+      warnings.forEach((problem) => list.append(problemRow(problem, 'warning')));
+    }
+    if (!errors.length && !warnings.length && !expressions.length) {
+      list.append(h('div', { style: { borderLeftColor: 'var(--ok)' } }, 'Nothing wrong with it.'));
+    }
+
+    openDialog(errors.length ? 'This config would not be served' : expressions.length ? 'It would save, but not run' : 'Checked', list, [
+      h('button', { type: 'button', onclick: closeDialog }, 'close'),
+    ]);
+  }
+
+  /**
+   * The document on screen is checked continuously, not when asked.
+   *
+   * There used to be a `check` button next to `save`, which is the wrong shape for the question:
+   * whether a config is sound is true at every moment, not at the moment you press something, and a
+   * button you have to remember is one you find out you needed after saving. Validation still lives
+   * on the server so there is one implementation of it — the working copy is posted up to be judged
+   * without being stored — but the answer now sits in the bar as a chip, and `save` shows the same
+   * report when it refuses. Nothing was removed except the need to ask.
+   */
+  let report = null;
+  let checkTimer = null;
+  let checkToken = 0;
+
+  function scheduleCheck() {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(runCheck, 450);
+  }
+
+  async function runCheck() {
+    const token = (checkToken += 1);
+    let next;
     try {
       const result = await api('POST', '/__admin/config/validate', state.config);
-      const expressions = (result.expressions ?? []).map((problem) => ({ where: problem.where, message: problem.message + '  (' + problem.source + ')' }));
-      showProblems([...result.errors, ...expressions], result.warnings);
-    } catch (e) {
-      toast(e.message, 'bad');
+      next = { errors: result.errors ?? [], warnings: result.warnings ?? [], expressions: result.expressions ?? [] };
+    } catch {
+      next = null; // the server is not answering; the chip says so rather than claiming a verdict
+    }
+    if (token !== checkToken) return; // a later edit already asked; that answer is the current one
+    report = next;
+    paintProblems();
+  }
+
+  function paintProblems() {
+    const chip = $('chip-problems');
+    if (!report) {
+      chip.textContent = 'not checked';
+      chip.className = 'chip';
+      return;
+    }
+    const { errors, warnings, expressions } = report;
+    const stopping = errors.length + expressions.length;
+    const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+    if (stopping) {
+      chip.textContent = count(stopping, 'problem');
+      chip.className = 'chip bad';
+    } else if (warnings.length) {
+      chip.textContent = count(warnings.length, 'warning');
+      chip.className = 'chip dirty';
+    } else {
+      chip.textContent = 'checks out';
+      chip.className = 'chip ok';
     }
   }
 
@@ -2228,14 +2409,29 @@
   // Wiring
   // ---------------------------------------------------------------------------------------------
 
+  // ---- the document menu ----
+  const docMenu = $('doc-menu');
+  const setMenu = (open) => {
+    docMenu.hidden = !open;
+    $('btn-doc').setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  $('btn-doc').addEventListener('click', (event) => {
+    event.stopPropagation();
+    setMenu(docMenu.hidden);
+  });
+  document.addEventListener('click', () => setMenu(false));
+  /** Each item opens a dialog, so the menu that opened it gets out of the way first. */
+  const item = (id, action) => $(id).addEventListener('click', () => { setMenu(false); action(); });
+
   $('btn-save').addEventListener('click', save);
-  $('btn-check').addEventListener('click', check);
-  $('btn-presets').addEventListener('click', showPresets);
-  $('btn-import').addEventListener('click', importConfig);
-  $('btn-export').addEventListener('click', exportConfig);
+  $('chip-problems').addEventListener('click', () => showProblems(report ?? {}));
+  item('btn-presets', showPresets);
+  item('btn-import', importConfig);
+  item('btn-export', exportConfig);
+  item('btn-history', showHistory);
   $('btn-tidy').addEventListener('click', tidy);
-  $('btn-revert').addEventListener('click', async () => {
-    if (dirty() && !(await confirmDialog('Throw away the changes on this page?', 'The server\'s copy is loaded back in.', 'discard'))) return;
+  $('btn-discard').addEventListener('click', async () => {
+    if (!(await confirmDialog('Throw away the changes on this page?', 'The server\'s copy is loaded back in. Anything already saved is untouched — this only drops what has not been.', 'discard'))) return;
     await load('reloaded from the server');
   });
   $('btn-add-transport').addEventListener('click', () => {
@@ -2256,7 +2452,8 @@
       return;
     }
     if (event.key !== 'Escape') return;
-    if (!$('drawer').hidden) closeDrawer();
+    if (!docMenu.hidden) setMenu(false);
+    else if (!$('drawer').hidden) closeDrawer();
     else if (dialog.open) closeDialog();
     else if (state.selection) { state.selection = null; renderAll(true); }
   });
