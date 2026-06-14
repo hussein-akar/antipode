@@ -37,25 +37,13 @@ import { adminRoutes as rewindRoutes } from './rewind.mjs';
 import { adminRoutes as simulateRoutes } from './simulate.mjs';
 
 import { empty, html, json, readBody, text, writeResult } from './lib/http.mjs';
+import { clear, entries, push, stats } from './lib/log.mjs';
 import { dataDir, knownStores, storeFor } from './lib/store.mjs';
 
 const services = [directory, balances, accounts, fees, labels, holds];
 /** Jarfish: this server's own console. Named, because "the console" is what every project has one of. */
 const jarfishFile = join(dirname(fileURLToPath(import.meta.url)), 'jarfish.html');
 const port = Number(process.env.ORB_PORT || 8090);
-const requestLogLimit = Number(process.env.ORB_REQUEST_LOG_LIMIT || 500);
-const requestLog = [];
-let sequence = 0;
-/**
- * Counts that outlive the log's window.
- *
- * The log is the last 500 calls, which is the right size for *reading*. It is the wrong thing to
- * count from: 100 documents through one channel is 100 deliveries plus every call the app makes
- * answering them, so the burst rolls the log clean past its own beginning and a reader adding up
- * rows reports the tail of it as the whole. These are incremented once per call and never trimmed,
- * so `×100` is `×100` however fast it happened. `DELETE /__admin/requests` is the reset for both.
- */
-const counters = { in: 0, out: 0, services: {} };
 
 const faults = () => storeFor('faults');
 
@@ -100,32 +88,24 @@ const adminRoutes = [
   {
     method: 'GET',
     pattern: /^\/__admin\/requests$/,
-    handler: ({ query }) => {
+    handler: ({ query }) =>
       // `since` is for a reader that is *following* the log rather than looking at it: give me
       // everything after the last one I saw. Polling for "the newest 60" quietly loses whatever
       // arrived beyond 60 between two polls, which is exactly what a burst is.
-      const since = Number(query.since || 0);
-      const filtered = requestLog.filter(
-        (entry) => entry.seq > since && (!query.service || entry.service === query.service),
-      );
-      return json(200, filtered.slice(-Number(query.limit || 50)));
-    },
+      json(200, entries({ since: Number(query.since || 0), service: query.service ?? null, limit: Number(query.limit || 50) })),
   },
   // The numbers alone, for a reader that wants them exact: the log answers *what* was called and
   // this answers *how many*, and only the second one survives the burst that rolls the first.
   {
     method: 'GET',
     pattern: /^\/__admin\/stats$/,
-    handler: () => json(200, { seq: sequence, ...counters }),
+    handler: () => json(200, stats()),
   },
   {
     method: 'DELETE',
     pattern: /^\/__admin\/requests$/,
     handler: () => {
-      requestLog.length = 0;
-      counters.in = 0;
-      counters.out = 0;
-      counters.services = {};
+      clear();
       return empty(204);
     },
   },
@@ -268,9 +248,9 @@ async function handle(req, res) {
   if (pathname.startsWith('/__admin')) {
     const matched = resolve(adminRoutes, method, pathname);
     if (!matched) return writeResult(res, text(404, `No admin route for ${method} ${pathname}\n\n${index()}`));
-    const result = await matched.route.handler({ ...ctx, params: matched.params });
-    const responseBody = writeResult(res, result);
-    recordInbound({ pathname, method, result, responseBody, started });
+    // No inbound row here: a delivery is logged by the code that makes it, at the moment it makes
+    // it, so that what the app does in answer cannot be logged ahead of it — see lib/log.mjs.
+    writeResult(res, await matched.route.handler({ ...ctx, params: matched.params }));
     return undefined;
   }
 
@@ -312,67 +292,6 @@ function record({ service, method, pathname, idempotencyKey, body, result, respo
   const key = idempotencyKey ? ` key=${idempotencyKey}` : '';
   const injected = fault ? ` (fault ${fault.id})` : '';
   console.log(`[${service}] ${method} ${pathname} -> ${result.status}${key}${injected} ${took}ms`);
-}
-
-/**
- * The other direction, in the same log.
- *
- * `GET /__admin/requests` used to answer only "what did the app call us for", which is half a
- * picture: a document pushed through Scan intake is the same kind of fact — one delivery, over one
- * transport, with a time and an outcome — pointing the other way, and nothing recorded it. So a
- * simulate call lands here too, marked `direction: "in"`, and **one entry per delivery, not per
- * request**: `count=3` is three documents through three channels, and a reader that drew one would
- * be under-counting the traffic it is watching. Bodies are left off — a simulation echoes the whole
- * document back, and 500 of those is not a log, it is a heap.
- */
-function recordInbound({ pathname, method, result, responseBody, started }) {
-  const channels = deliveredChannels(pathname, result, responseBody ? tryParse(responseBody) : null);
-  const took = Date.now() - started;
-  // A proxied custom call *is* the call it made, so the row names that rather than the envelope it
-  // arrived in: three of them would otherwise read as three identical `POST /__admin/call`s.
-  const made = result.delivered ?? null;
-  channels.forEach((channel) =>
-    push({
-      service: channel,
-      direction: 'in',
-      method: made?.method ?? method,
-      path: made?.path ?? pathname,
-      status: result.status,
-      tookMs: took,
-      started,
-    }),
-  );
-}
-
-const SIMULATED_DOCUMENTS = /^\/__admin\/simulate\/(claims?|scan-intake|queue-intake|partner-feed|manual)$/;
-const SIMULATED_FEED = /^\/__admin\/simulate\/(deposits?|hold-release)$/;
-const PROXIED_CALL = /^\/__admin\/call$/;
-
-/** Which channels this admin call actually pushed something through — none, for the rest of them. */
-function deliveredChannels(pathname, result, parsed) {
-  // The custom call is a delivery too, and `delivered` is the only thing that says so: its status
-  // is the app's, so a 502 from the app and a 502 from a call that never left look identical here.
-  if (PROXIED_CALL.test(pathname)) return result.delivered ? ['custom'] : [];
-  if (SIMULATED_FEED.test(pathname)) {
-    // Each record is its own Kafka delivery, with its own offset and so its own idempotency key.
-    return result.status < 400 ? new Array(Number(parsed?.count) || 1).fill('deposit') : [];
-  }
-  if (!SIMULATED_DOCUMENTS.test(pathname)) return [];
-  // `ok` is null for a dry run: nothing was delivered, so nothing arrived.
-  return (Array.isArray(parsed?.results) ? parsed.results : []).filter((entry) => entry.ok === true).map((entry) => entry.channel);
-}
-
-/**
- * One entry, with the sequence number a reader dedupes on. Two deliveries of the same simulate call
- * are identical in every other field — same instant, same path, same outcome — so a fingerprint
- * would silently collapse them into one.
- */
-function push({ started, ...entry }) {
-  requestLog.push({ seq: (sequence += 1), at: new Date(started).toISOString(), ...entry });
-  if (requestLog.length > requestLogLimit) requestLog.splice(0, requestLog.length - requestLogLimit);
-  const bucket = counters.services[entry.service] ?? (counters.services[entry.service] = { in: 0, out: 0 });
-  bucket[entry.direction] += 1;
-  counters[entry.direction] += 1;
 }
 
 const tryParse = (value) => {

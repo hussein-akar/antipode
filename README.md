@@ -119,13 +119,13 @@ cd orb && node server.mjs                       # or: ORB_PORT=8091 node server.
 ## Layout
 
 ```
-server.mjs          routing, fault injection, request log, admin API
+server.mjs          routing, fault injection, admin API
 simulate.mjs        the other direction: publishing documents and deposits *into* the app
 customers.mjs       building the world: customers, their accounts, their labels
 jarfish.html        the admin API with buttons on it, served at /
 rewind.sql          the time machine's statements, shared by rewind.sh and POST /__admin/rewind
 services/           one module per external system: its endpoints and its rules
-lib/                store, HTTP, money, AMQP publishing, Kafka producer, PDF rendering
+lib/                store, HTTP, the request log, money, AMQP publishing, Kafka producer, PDF rendering
 seed/               committed starting state, one file per system
 data/               live state — gitignored, created from seed/, safe to delete
 ```
@@ -437,12 +437,21 @@ runs don't quietly start drawing a flagged customer. Both are mutations of state
 call, so they are reported in the response — `POST /__admin/reset/directory` (and
 `/__admin/reset/labels`) undoes them.
 
-Other options: `count`, `seed` (any string — replays a run exactly; the seed used is always
-returned), `dryRun` (build the payloads, send nothing), and `overrides`, merged field by field into
-every generated document — `{"customer":{"lastName":"Muller"}}` keeps the rest of the generated
+Other options: `count`, `parallel`, `seed` (any string — replays a run exactly; the seed used is
+always returned), `dryRun` (build the payloads, send nothing), and `overrides`, merged field by field
+into every generated document — `{"customer":{"lastName":"Muller"}}` keeps the rest of the generated
 customer, and an explicit `null` clears a field, which is how to ask for a specific defect. The
 console lists a whole document — every field, with the values each one accepts — under the overrides
 box.
+
+**`parallel` is how many of them are in flight at once** (default 8, `1` for one after another). It
+exists because a `count` used to be a queue: an Scan intake document is a synchronous request that does not
+answer until the app has searched Directory, read Accounts, screened Labels and asked Balances for
+balances, and manual makes eight calls per document, so ten of either was ten of those round trips
+end to end — long enough that the first was finished before the second was sent, which is the one
+thing a batch is not. The four channels run concurrently now too. Keep the window sane: the app holds
+fifteen database connections and gives up waiting for one after three seconds, so a very wide window
+does not arrive faster, it arrives as timeouts.
 
 The response says what happened to each document, per channel: the Kafka partition/offset, the AMQP
 `routed` flag, or Scan intake's `202` with the `documentId` and `fileId` the app minted. It also gives the
@@ -648,7 +657,7 @@ it — recreate the stack for a clean slate.
 |---|---|
 | `GET /__admin/state` · `GET|PUT /__admin/state/{system}` | read / replace state |
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to `seed/` |
-| `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, last 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with |
+| `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, last 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery goes in, not when it comes back, so what the app does answering it can never be logged first; until it answers the row reads `"status": null`, which is a delivery still inside the app |
 | `GET /__admin/stats` | the numbers alone: `in`, `out`, and both per system, from counters the log's window cannot roll past |
 | `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind Jarfish's `reset counts` |
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
@@ -668,10 +677,20 @@ it — recreate the stack for a clean slate.
 **The request log runs both ways.** An entry carries `direction`: `"out"` is a call the app made to
 one of these systems (with its `request`, `response` and `idempotencyKey`), `"in"` is a document or
 account operation pushed into the app through a channel, one entry **per delivery** — `count=3` is
-three — and named by that channel (`scan-intake`, `queue-intake`, `partner-feed`, `manual`, `deposit`).
-Inbound entries carry no bodies: a simulation echoes the whole document back, and 500 of those is a
-heap, not a log. Every entry has a `seq`, which is what a reader should dedupe on; two deliveries of
-one simulate call agree in every other field.
+three — and named by that channel (`scan-intake`, `queue-intake`, `partner-feed`, `manual`, `deposit`,
+`custom`). Inbound entries carry no bodies: a simulation echoes the whole document back, and 500 of
+those is a heap, not a log. Every entry has a `seq`, which is what a reader should dedupe on; two
+deliveries of one simulate call agree in every other field.
+
+An inbound entry is written **as the delivery leaves here**, and `status` is filled in when the app
+answers. That ordering is the whole point of it: the app calls Directory, Accounts and Holds
+*inside* the request an Scan intake document arrives on, and a row written when that request returned
+would carry a higher `seq` than every call it caused — the map drew a two-hundred-document Queue intake
+batch as a wall of outbound traffic with the IN count beside it still reading zero. So a broker
+publish is logged on the ack (the ack *is* the delivery) and a call into the app is logged before
+it, with `"status": null` meaning it is still in there — which the map draws as a hollow dot. A
+delivery that never left is not logged at all; one the app *refused* is, because a 409 from the
+idempotency guard means the document arrived.
 
 ### Fault injection
 

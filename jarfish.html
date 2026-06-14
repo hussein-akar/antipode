@@ -273,6 +273,11 @@
   .topo .pulse.many text { font-family: var(--mono); font-size: 8.5px; font-weight: 700; fill: #06121d; filter: none; }
   .topo .pulse.many.bad text, .topo .pulse.many.warn text { fill: #1a0b0e; }
   .topo .pulse.warn { fill: var(--slow); }
+  /* A delivery still inside the app: hollow, because its outcome has not happened yet. It is drawn
+     as it goes in rather than held back — the calls the app makes answering it are already on their
+     way to the systems, and a wire with nothing on it would say nothing went in. */
+  .topo .pulse.pending { fill: none; stroke: var(--beam); stroke-width: 1.4; filter: none; }
+  .topo .pulse.many.pending text { fill: var(--beam); }
   .topo .burst { fill: none; stroke: var(--down); stroke-width: 1.6; }
   .topo .lane { font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; fill: rgba(127, 147, 168, 0.75); }
 
@@ -593,6 +598,9 @@
             </select>
           </label>
           <label class="w-sm">count <input class="w-sm" name="count" type="number" min="1" max="5000" value="1"></label>
+          <!-- Empty, not 8: the placeholder shows the server's default and the field only travels
+               when you have deliberately moved it, so there is no second copy of that number. -->
+          <label class="w-sm" title="deliveries in flight at once. 1 sends them one after another; the app pools 15 database connections, so a very wide window comes back as timeouts rather than documents">at once <input class="w-sm" name="parallel" type="number" min="1" max="64" placeholder="8"></label>
           <label class="w-md">seed <input class="w-md" name="seed" placeholder="(random)"></label>
           <label class="w-md">order amount <input class="w-md" name="amount" placeholder="(random)"></label>
           <button>Deliver</button>
@@ -1015,6 +1023,7 @@
         customer: v.customer,
         labels: v.labels,
         count: Number(v.count || 1),
+        parallel: v.parallel ? Number(v.parallel) : undefined,
         seed: v.seed,
         overrides: Object.keys(overrides).length ? overrides : undefined,
         // Absent whenever the market select is locked to the channel's own — the server derives
@@ -1739,8 +1748,11 @@
    * rule with only `delayMs` is latency: that call does land, and calling it a failure here would
    * contradict the one thing the fault card is most careful to say.
    */
-  const outcomeOf = (entry) => (entry.status >= 500 ? 'bad' : entry.status >= 400 ? 'warn' : 'ok');
-  const inkFor = (outcome) => (outcome === 'ok' ? '' : 'var(--' + (outcome === 'bad' ? 'down' : 'slow') + ')');
+  const outcomeOf = (entry) =>
+    // No status yet is a delivery the app has not answered — see `pending` in orb/lib/log.mjs.
+    entry.status === null ? 'pending' : entry.status >= 500 ? 'bad' : entry.status >= 400 ? 'warn' : 'ok';
+  const INK = { bad: 'var(--down)', warn: 'var(--slow)', pending: 'var(--muted)' };
+  const inkFor = (outcome) => INK[outcome] ?? '';
 
   /** How long the dot takes: the call's own latency, floored so an instant one is still watchable. */
   const flightMs = (took) => Math.min(3200, Math.max(650, 650 + (took || 0) * 0.28));
@@ -1749,7 +1761,9 @@
   const endpointFor = (entry) =>
     (ENDPOINTS[entry.service] ?? []).find((endpoint) => endpoint.method === entry.method && endpoint.re.test(entry.path));
 
-  const worse = { ok: 0, warn: 1, bad: 2 };
+  // `pending` sits under `ok`: it is the least a group can be, and the value a group starts at, so
+  // any member with an outcome of its own replaces it and a group of only in-flight ones keeps it.
+  const worse = { pending: 0, ok: 1, warn: 2, bad: 3 };
   const edgeIdFor = (service, inbound) => (inbound ? 'edge-in-' : 'edge-out-') + service;
 
   /** Above this many down one wire in one tick, the count is drawn instead of the calls. */
@@ -1809,7 +1823,7 @@
     const groups = new Map();
     const rows = new Map(); // service|direction -> how many of them we were actually shown
     const add = (edgeId, outcome, took, n, member) => {
-      const group = groups.get(edgeId) ?? { n: 0, outcome: 'ok', took: 0, members: [], endpoints: new Map() };
+      const group = groups.get(edgeId) ?? { n: 0, outcome: 'pending', took: 0, members: [], endpoints: new Map() };
       group.n += n;
       if (member) group.members.push(member);
       if (worse[outcome] > worse[group.outcome]) group.outcome = outcome;

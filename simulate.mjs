@@ -55,6 +55,7 @@ import { randomUUID } from 'node:crypto';
 
 import { publishToQueue } from './lib/amqp.mjs';
 import { json, passthrough, reference, text } from './lib/http.mjs';
+import { arriving } from './lib/log.mjs';
 import { produce } from './lib/kafka.mjs';
 import { decimal, encodeJson, toCents, toDecimal } from './lib/money.mjs';
 import { DE_CITIES, FIRST_NAMES, FR_CITIES, LAST_NAMES, randomPerson } from './lib/people.mjs';
@@ -116,6 +117,22 @@ const RANDOM_DATA = ['complete', 'complete', 'complete', 'complete', 'incomplete
 const RANDOM_CUSTOMER = ['match', 'match', 'match', 'match', 'no-match', 'multiple'];
 const RANDOM_LABELS = [[], [], [], [], ['RESTRICTED_FLAG'], ['INACTIVE']];
 const MAX_COUNT = 5000;
+/**
+ * How many deliveries of one channel are in flight at once.
+ *
+ * Delivering them one after another made a run measure the *app* rather than the channel. An Scan intake
+ * document is a synchronous request that does not answer until the app has searched Directory, read
+ * Accounts, screened Restrictions and asked Stock for balances, so ten of them in a row is ten of those
+ * round trips end to end — a batch nobody can watch arrive, because the first is finished before the
+ * second is sent. No real channel waits for us to finish reading the last one.
+ *
+ * Bounded rather than all at once, and the bound matters more than it looks: the app reservations fifteen
+ * database connections and gives up waiting for one after three seconds, so two hundred simultaneous
+ * documents do not arrive faster — they arrive as a great many 500s. `parallel=` moves the window
+ * when a flood is the thing being tested.
+ */
+const PARALLEL = 8;
+const MAX_PARALLEL = 64;
 
 // Manual is the one channel that is not a market's own pipeline — an agent uploads in whichever
 // market they work in — so it takes `market` as an option and only defaults to DE. Jarfish keeps
@@ -500,13 +517,13 @@ const scanName = (document) => `order-${String(document.externalReference ?? 'un
 // Delivery — each channel over its own real transport
 // ---------------------------------------------------------------------------------------------
 
-async function deliverScan intake(entries) {
-  for (const entry of entries) {
+async function deliverScan intake(entries, parallel) {
+  await inFlight(entries, parallel, async (entry) => {
     const { document } = entry;
     const payload = { orderType: document.orderType, ...orderOf(document) };
     const scan = scanOf(document);
     entry.payload = payload;
-    if (entry.dryRun) continue;
+    if (entry.dryRun) return;
 
     const form = new FormData();
     // encodeJson, not the FormData default: the `data` part must arrive as application/json with its
@@ -514,17 +531,25 @@ async function deliverScan intake(entries) {
     form.append('data', new Blob([encodeJson(payload)], { type: 'application/json' }));
     form.append('file', new Blob([scan], { type: 'application/pdf' }), scanName(document));
 
+    // Logged as it goes, not as it comes back: the app calls Directory, Accounts and Reservations
+    // *inside* this await, and those calls must not reach the log ahead of the document that
+    // caused them. Same reason in every delivery below.
+    const settle = arriving({ service: 'scan-orders', method: 'POST', path: '/api/intake/scan-orders/orders' });
     try {
       const response = await fetch(`${appUrl}/api/intake/scan-orders/orders`, { method: 'POST', body: form });
+      settle(response.status);
       const body = await response.text();
       entry.delivery = { transport: 'rest', url: `${appUrl}/api/intake/scan-orders/orders`, status: response.status, response: tryParse(body) };
       entry.ok = response.ok;
       if (!response.ok) entry.error = `the app answered ${response.status}`;
     } catch (e) {
+      // 502 is what this server answers when the app is not there, and it is the truth about the
+      // row too: the delivery left here and found nothing at the other end.
+      settle(502);
       entry.ok = false;
       entry.error = `POST to ${appUrl} failed: ${e.message} — is the app running with --spring.profiles.active=local?`;
     }
-  }
+  });
 }
 
 async function deliverQueue intake(entries) {
@@ -547,6 +572,9 @@ async function deliverQueue intake(entries) {
     entries.forEach((entry, index) => {
       entry.ok = true;
       entry.delivery = { transport: 'kafka', topic: result.topic, partition: result.partition, offset: result.baseOffset + index };
+      // The ack *is* the delivery, so this row is born settled — and born before the app has
+      // consumed a single one of them, which is the whole point on a batch of two hundred.
+      arriving({ service: 'queue-orders', method: 'PRODUCE', path: result.topic })(200);
     });
   } catch (e) {
     entries.forEach((entry) => {
@@ -556,19 +584,24 @@ async function deliverQueue intake(entries) {
   }
 }
 
-async function deliverPartner feed(entries, batchId) {
-  for (const entry of entries) {
+async function deliverPartner feed(entries, batchId, parallel) {
+  // Each publish is its own HTTP round trip to RabbitMQ's management API (lib/amqp.mjs), which is
+  // the slow way to publish and was being done strictly one at a time.
+  await inFlight(entries, parallel, async (entry) => {
     // FR delivers one message per document, each carrying the batch it arrived in.
     const payload = { batchId, ...orderOf(entry.document) };
     entry.payload = payload;
-    if (entry.dryRun) continue;
+    if (entry.dryRun) return;
 
     const result = await publishToQueue(frenchQueue, payload);
     entry.ok = result.published;
     entry.delivery = { transport: 'amqp', queue: frenchQueue, batchId, routed: result.routed };
+    // Unroutable is 404 rather than a failure: the broker took it and had nowhere to put it, which
+    // is the same shape of answer as a path nobody serves.
+    if (result.published) arriving({ service: 'partner-feed', method: 'PUBLISH', path: frenchQueue })(result.routed ? 200 : 404);
     if (!result.published) entry.error = 'RabbitMQ publish failed — see the mock server log';
     else if (!result.routed) entry.error = 'published, but no queue was bound — the app declares this queue, so is it running?';
-  }
+  });
 }
 
 const tryParse = (value) => {
@@ -713,6 +746,21 @@ function resolveVariant(rng, scenario, axes) {
   };
 }
 
+/**
+ * `task` over `items`, at most `size` of them running at once.
+ *
+ * One iterator and `size` workers pulling from it, so whichever finishes first takes the next and a
+ * slow delivery reservations up nothing but itself — where chunking into groups of `size` would make every
+ * group as slow as the worst member of it.
+ */
+async function inFlight(items, size, task) {
+  const queue = items[Symbol.iterator]();
+  const workers = Array.from({ length: Math.min(size, items.length) }, async () => {
+    for (const item of queue) await task(item);
+  });
+  await Promise.all(workers);
+}
+
 /** Drops the axes the caller did not name, so the echo says what was asked rather than what defaulted. */
 const clean = (axes) => Object.fromEntries(Object.entries(axes).filter(([, value]) => value !== null));
 
@@ -729,6 +777,7 @@ async function simulate({ body, query, params }) {
     labels: options.labels === undefined ? null : parseRestrictions(options.labels),
   };
   const count = Math.min(Number(options.count ?? 1), MAX_COUNT);
+  const parallel = Math.min(Number(options.parallel ?? PARALLEL), MAX_PARALLEL);
   const seed = options.seed ?? randomUUID();
   const dryRun = options.dryRun === true || options.dryRun === 'true';
   // Only manual reads this: the other three channels *are* a market's pipeline.
@@ -753,6 +802,7 @@ async function simulate({ body, query, params }) {
     return text(400, `Unknown label. Known: ${LABELS.join(', ')}, none, random (or several, comma-separated)`);
   }
   if (!Number.isFinite(count) || count < 1) return text(400, `count must be between 1 and ${MAX_COUNT}`);
+  if (!Number.isFinite(parallel) || parallel < 1) return text(400, `parallel must be between 1 and ${MAX_PARALLEL} (deliveries in flight at once)`);
 
   const rng = rngFor(seed);
   const entries = Array.from({ length: count }, () => {
@@ -781,10 +831,14 @@ async function simulate({ body, query, params }) {
     await ensureProtectedBalance(frenchEntries[0].notes);
   }
 
-  await deliverScan intake(byChannel('scan-orders'));
-  await deliverQueue intake(byChannel('queue-orders'));
-  await deliverPartner feed(byChannel('partner-feed'), batchId);
-  await deliverManual(byChannel('manual'), options);
+  // Four channels at once, not one after another: they are four separate systems, and `random`
+  // spread over all of them used to take as long as each in turn.
+  await Promise.all([
+    deliverScan intake(byChannel('scan-orders'), parallel),
+    deliverQueue intake(byChannel('queue-orders')),
+    deliverPartner feed(byChannel('partner-feed'), batchId, parallel),
+    deliverManual(byChannel('manual'), options, parallel),
+  ]);
 
   const results = entries.map((entry) => ({
     channel: entry.channel,
@@ -810,7 +864,7 @@ async function simulate({ body, query, params }) {
   return json(status, {
     seed,
     dryRun,
-    requested: { channel: requested, scenario, ...clean(axes), count },
+    requested: { channel: requested, scenario, ...clean(axes), count, ...(count > 1 ? { parallel } : {}) },
     delivered,
     results,
   });
@@ -849,18 +903,24 @@ function redact(payload) {
  * an agent's worklist shows before anyone touches it. `submit=false` stops after step 4, which is
  * the document filled in but not yet a case.
  */
-async function deliverManual(entries, options) {
+async function deliverManual(entries, options, parallel) {
   const agent = options.agent ?? DEFAULT_AGENT;
   const fillData = options.fillData === undefined ? true : options.fillData === true || options.fillData === 'true';
   const submit = options.submit === undefined ? true : options.submit === true || options.submit === 'true';
 
-  for (const entry of entries) {
+  // Eight calls per document, so this is the channel that gained the most from not being a queue of
+  // one. Concurrently is also the truer picture: `count=5` is five agents at five desks, not one
+  // agent who does nothing else all afternoon.
+  await inFlight(entries, parallel, async (entry) => {
     const { document } = entry;
     entry.payload = { market: entry.market, documentType: 'CLAIM', agent, ...orderOf(document) };
-    if (entry.dryRun) continue;
+    if (entry.dryRun) return;
 
     const steps = [];
     entry.delivery = { transport: 'rest', agent, steps };
+    // Null until the registration call is in flight, so a run that dies at the upload slot logs no
+    // delivery — nothing arrived — while one that dies *during* registration still closes its row.
+    let settleManual = null;
     try {
       const slot = await appCall(steps, 'POST', '/api/files/upload-url');
       if (!slot.ok) throw new Error(`could not mint an upload slot (${slot.status})`);
@@ -870,6 +930,9 @@ async function deliverManual(entries, options) {
       steps.push({ step: 'PUT {uploadUrl}', status: put.status, bytes: scan.length });
       if (put.status >= 300) throw new Error(`object storage refused the scan (${put.status}): ${put.body.slice(0, 200)}`);
 
+      // Of the eight calls this channel makes, this is the delivery: the one where the document
+      // comes into being. The other seven are the agent working it afterwards.
+      settleManual = arriving({ service: 'manual', method: 'POST', path: '/api/intake/manual' });
       const registered = await appCall(steps, 'POST', '/api/intake/manual', {
         market: entry.market,
         documentType: 'CLAIM',
@@ -877,6 +940,7 @@ async function deliverManual(entries, options) {
         storageKey: slot.body.storageKey,
         filename: scanName(document),
       });
+      settleManual(registered.status);
       if (!registered.ok) throw new Error(`the app refused the upload (${registered.status})`);
 
       // Every id the follow-up work needs: the document to open, the file to poll, the task the
@@ -886,7 +950,7 @@ async function deliverManual(entries, options) {
       entry.ok = true;
       if (!fillData) {
         entry.note = 'fillData=false — the document is RECEIVED with empty data and an open task, exactly as an agent finds it';
-        continue;
+        return;
       }
 
       // The task this upload opened, taken off the queue: an agent's edit is refused (409
@@ -910,7 +974,7 @@ async function deliverManual(entries, options) {
       if (!filled.ok) throw new Error(`the app refused the data (${filled.status})`);
       if (!submit) {
         entry.note = 'submit=false — the document carries the data but is still RECEIVED';
-        continue;
+        return;
       }
 
       const submitted = await appCall(steps, 'POST', `/api/documents/${registered.body.documentId}/submit`, { agent });
@@ -924,12 +988,13 @@ async function deliverManual(entries, options) {
           'the document stays RECEIVED with its task, for an agent to fix and submit';
       }
     } catch (e) {
+      settleManual?.(502);
       entry.ok = false;
       entry.error =
         `${e.message} — the app must be running with --spring.profiles.active=local, and its object ` +
         'storage reachable from here (ORB_S3_CONNECT; the presigned URL names the app\'s own endpoint).';
     }
-  }
+  });
 }
 
 /**
@@ -1202,6 +1267,9 @@ async function accountOperation({ body, query, params }) {
       partition: result.partition,
       offsets: count === 1 ? result.baseOffset : { from: result.baseOffset, to: result.baseOffset + count - 1 },
     };
+    // One row per record: each is its own Kafka delivery, with its own offset and so its own
+    // idempotency key, and a reader that drew one would be under-counting the feed it is watching.
+    records.forEach(() => arriving({ service: 'deposit', method: 'PRODUCE', path: result.topic })(200));
   } catch (e) {
     // All or nothing for the credit: money the app will never be told about is worse than no money,
     // and the obvious next move — run it again — would otherwise credit twice.
@@ -1307,16 +1375,17 @@ async function call({ body, query }) {
   if (payload !== undefined && !Object.keys(headers).some((name) => name.toLowerCase() === 'content-type')) {
     headers['Content-Type'] = 'application/json';
   }
+  // Logged as the call it makes rather than the envelope it came in, and opened *before* the app
+  // answers: everything the app does answering it is logged in between, and used to be logged
+  // first. A 502 below is this server's own, for a call that never reached anything.
+  const settle = arriving({ service: 'custom', method, path });
   try {
     const response = await fetch(appUrl + path, { method, headers, body: payload });
+    settle(response.status);
     const raw = await response.text();
-    return {
-      ...passthrough(response.status, raw, (response.headers.get('content-type') ?? 'text/plain').split(';')[0]),
-      // Read by the request log: it arrived, whatever the app then said about it — and the log
-      // records *this* rather than the envelope it came in, because this is what was delivered.
-      delivered: { method, path },
-    };
+    return passthrough(response.status, raw, (response.headers.get('content-type') ?? 'text/plain').split(';')[0]);
   } catch (e) {
+    settle(502);
     return text(502, `${method} ${appUrlForHumans}${path} failed: ${e.message} — is the app running with --spring.profiles.active=local?`);
   }
 }
@@ -1372,6 +1441,9 @@ const help = () =>
       '             ' + SCENARIOS.join(' | ') + ' | random',
       '             (an explicit axis overrides the part of it that it names)',
       '  count      1..' + MAX_COUNT + '                                         (default: 1)',
+      '  parallel   deliveries in flight at once, 1..' + MAX_PARALLEL + '              (default: ' + PARALLEL + ')',
+      '             (1 is one after another; the app pools 15 DB connections, so a very wide',
+      '              window arrives as timeouts rather than as documents)',
       '  seed       any string — replays an earlier run exactly     (default: random, returned)',
       '  dryRun     true — build the payloads, send nothing',
       '  overrides  merged into every generated document, e.g. {"customer":{"lastName":"Muller"}}',
