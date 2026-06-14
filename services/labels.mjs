@@ -29,6 +29,7 @@ export function setLabels(customerId, labels) {
 
 export const routes = [
   {
+    name: 'labels',
     method: 'GET',
     pattern: /^\/api\/customers\/([0-9a-fA-F-]{36})\/labels$/,
     handler: ({ params }) => json(200, { labels: store().read().labels[params[0]] ?? [] }),

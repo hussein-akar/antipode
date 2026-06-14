@@ -89,6 +89,7 @@ export function releaseHold(accountId, cents) {
 
 export const routes = [
   {
+    name: 'balances',
     method: 'POST',
     pattern: /^\/api\/accounts\/balances$/,
     handler: ({ body }) => {
@@ -108,6 +109,7 @@ export const routes = [
     },
   },
   {
+    name: 'payments',
     method: 'POST',
     pattern: /^\/api\/payments$/,
     handler: ({ body, idempotencyKey }) => {

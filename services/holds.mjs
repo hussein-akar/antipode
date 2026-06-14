@@ -73,6 +73,7 @@ export function releaseAgainstAccount(accountId, cents) {
 
 export const routes = [
   {
+    name: 'hold',
     method: 'POST',
     pattern: /^\/api\/holds$/,
     handler: ({ body, idempotencyKey }) => {
@@ -122,6 +123,7 @@ export const routes = [
     },
   },
   {
+    name: 'release',
     method: 'POST',
     pattern: /^\/api\/holds\/([^/]+)\/release$/,
     handler: ({ params, body }) => {

@@ -102,6 +102,7 @@ function toMatch(customer) {
 
 export const routes = [
   {
+    name: 'search',
     method: 'POST',
     pattern: /^\/api\/customers\/search$/,
     handler: ({ body }) => {

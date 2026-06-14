@@ -54,7 +54,9 @@
 import { randomUUID } from 'node:crypto';
 
 import { publishToQueue } from './lib/amqp.mjs';
-import { json, passthrough, reference, text } from './lib/http.mjs';
+import { forHumans } from './lib/channels.mjs';
+import { config } from './lib/config.mjs';
+import { json, reference, text } from './lib/http.mjs';
 import { arriving } from './lib/log.mjs';
 import { produce } from './lib/kafka.mjs';
 import { decimal, encodeJson, toCents, toDecimal } from './lib/money.mjs';
@@ -68,13 +70,28 @@ import { credit } from './services/balances.mjs';
 import { customerFor } from './services/accounts.mjs';
 import { releaseAgainstAccount } from './services/reservations.mjs';
 
-const appUrl = process.env.ANTIPODE_APP_URL || 'http://host.docker.internal:8080';
-const queue-ordersTopic = process.env.ANTIPODE_QUEUE_INTAKE_TOPIC || 'myservice.intake.germany.queue-orders-orders';
-const frenchQueue = process.env.ANTIPODE_FRENCH_QUEUE || 'myservice.intake.france.tax-orders';
-const accountOperationsTopic = process.env.ANTIPODE_ACCOUNT_OPERATIONS_TOPIC || 'myservice.hold.account-operations';
+/**
+ * Where these four channels send, read from the config rather than compiled in.
+ *
+ * They were four `process.env` constants, which is the right shape while a server plays exactly one
+ * product: the topic names are that product's, and an environment variable is how you point a
+ * container at a different broker. Since `config/antipode.json` became the topology, they are fields
+ * on the channels themselves — editable in the designer beside the card that sends down them — and
+ * these read that, falling back to the environment and then to the names this server shipped with,
+ * so an existing checkout with no config behaves exactly as it did.
+ *
+ * Functions rather than constants because the config is re-read when it changes: a value captured at
+ * import time would keep sending to the topic that was configured when the process started.
+ */
+const channelTarget = (key, fallback) => config().channels.find((channel) => channel.key === key)?.destination?.target || fallback;
+
+const appUrl = () => config().core.baseUrl || process.env.ANTIPODE_APP_URL || 'http://host.docker.internal:8080';
+const queue-ordersTopic = () => channelTarget('queue-orders', process.env.ANTIPODE_QUEUE_INTAKE_TOPIC || 'myservice.intake.germany.queue-orders-orders');
+const frenchQueue = () => channelTarget('partner-feed', process.env.ANTIPODE_FRENCH_QUEUE || 'myservice.intake.france.tax-orders');
+const accountOperationsTopic = () => channelTarget('deposit', process.env.ANTIPODE_ACCOUNT_OPERATIONS_TOPIC || 'myservice.hold.account-operations');
 
 /** Where a human reads this server's answers from — inside Docker the app is a different host. */
-const appUrlForHumans = appUrl.replace('host.docker.internal', 'localhost');
+const appUrlForHumans = () => forHumans(appUrl());
 
 const CHANNELS = ['scan-orders', 'queue-orders', 'partner-feed', 'manual'];
 /**
@@ -536,10 +553,10 @@ async function deliverScan intake(entries, parallel) {
     // caused them. Same reason in every delivery below.
     const settle = arriving({ service: 'scan-orders', method: 'POST', path: '/api/intake/scan-orders/orders' });
     try {
-      const response = await fetch(`${appUrl}/api/intake/scan-orders/orders`, { method: 'POST', body: form });
+      const response = await fetch(`${appUrl()}/api/intake/scan-orders/orders`, { method: 'POST', body: form });
       settle(response.status);
       const body = await response.text();
-      entry.delivery = { transport: 'rest', url: `${appUrl}/api/intake/scan-orders/orders`, status: response.status, response: tryParse(body) };
+      entry.delivery = { transport: 'rest', url: `${appUrl()}/api/intake/scan-orders/orders`, status: response.status, response: tryParse(body) };
       entry.ok = response.ok;
       if (!response.ok) entry.error = `the app answered ${response.status}`;
     } catch (e) {
@@ -547,7 +564,7 @@ async function deliverScan intake(entries, parallel) {
       // row too: the delivery left here and found nothing at the other end.
       settle(502);
       entry.ok = false;
-      entry.error = `POST to ${appUrl} failed: ${e.message} — is the app running with --spring.profiles.active=local?`;
+      entry.error = `POST to ${appUrl()} failed: ${e.message} — is the app running with --spring.profiles.active=local?`;
     }
   });
 }
@@ -568,7 +585,7 @@ async function deliverQueue intake(entries) {
   if (entries.every((entry) => entry.dryRun)) return;
 
   try {
-    const result = await produce(queue-ordersTopic, records);
+    const result = await produce(queue-ordersTopic(), records);
     entries.forEach((entry, index) => {
       entry.ok = true;
       entry.delivery = { transport: 'kafka', topic: result.topic, partition: result.partition, offset: result.baseOffset + index };
@@ -593,12 +610,12 @@ async function deliverPartner feed(entries, batchId, parallel) {
     entry.payload = payload;
     if (entry.dryRun) return;
 
-    const result = await publishToQueue(frenchQueue, payload);
+    const result = await publishToQueue(frenchQueue(), payload);
     entry.ok = result.published;
-    entry.delivery = { transport: 'amqp', queue: frenchQueue, batchId, routed: result.routed };
+    entry.delivery = { transport: 'amqp', queue: frenchQueue(), batchId, routed: result.routed };
     // Unroutable is 404 rather than a failure: the broker took it and had nowhere to put it, which
     // is the same shape of answer as a path nobody serves.
-    if (result.published) arriving({ service: 'partner-feed', method: 'PUBLISH', path: frenchQueue })(result.routed ? 200 : 404);
+    if (result.published) arriving({ service: 'partner-feed', method: 'PUBLISH', path: frenchQueue() })(result.routed ? 200 : 404);
     if (!result.published) entry.error = 'RabbitMQ publish failed — see the mock server log';
     else if (!result.routed) entry.error = 'published, but no queue was bound — the app declares this queue, so is it running?';
   });
@@ -1012,7 +1029,7 @@ async function ensureProtectedBalance(notes) {
   const today = new Date().toISOString().slice(0, 10);
   if (sbiEnsuredFor === today) return;
   try {
-    const existing = await fetch(`${appUrl}/api/admin/hold/reorder-levels`);
+    const existing = await fetch(`${appUrl()}/api/admin/hold/reorder-levels`);
     if (existing.ok) {
       const rows = tryParse(await existing.text());
       if (Array.isArray(rows) && rows.some((row) => row.effectiveFrom <= today)) {
@@ -1020,7 +1037,7 @@ async function ensureProtectedBalance(notes) {
         return;
       }
     }
-    const created = await fetch(`${appUrl}/api/admin/hold/reorder-levels`, {
+    const created = await fetch(`${appUrl()}/api/admin/hold/reorder-levels`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: encodeJson({ amount: 635.71, effectiveFrom: today, agent: 'antipode' }),
@@ -1039,7 +1056,7 @@ async function ensureProtectedBalance(notes) {
 
 /** One call to the app, recorded in `steps` as it goes so a failure says how far it got. */
 async function appCall(steps, method, path, body) {
-  const response = await fetch(`${appUrl}${path}`, {
+  const response = await fetch(`${appUrl()}${path}`, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? encodeJson(body) : undefined,
@@ -1260,7 +1277,7 @@ async function accountOperation({ body, query, params }) {
 
   let delivery;
   try {
-    const result = await produce(accountOperationsTopic, records);
+    const result = await produce(accountOperationsTopic(), records);
     delivery = {
       transport: 'kafka',
       topic: result.topic,
@@ -1330,94 +1347,10 @@ async function accountOperation({ body, query, params }) {
     delivery,
     ...(notes.length ? { notes } : {}),
     next: [
-      `GET ${appUrlForHumans}/api/customers/${customerId}/hold`,
+      `GET ${appUrlForHumans()}/api/customers/${customerId}/hold`,
       'GET /__admin/state/reservations',
     ],
   });
-}
-
-/**
- * The fifth channel: one arbitrary call to MyService, made from here.
- *
- * The four above are *modelled* — each knows what a delivery down it looks like, and the console
- * has a form for it. This one knows nothing about what it carries: it sends the method, path,
- * headers and body it is handed. Two reasons it is a route here rather than a `fetch` in the page:
- *
- *  - the browser cannot make that call. The app allows the SPA's origin alone for `/api/**`
- *    (`myservice.web.cors.allowed-origins`), and a console served from this port is not it.
- *  - a call made from a browser tab is not traffic on this map. Coming through here it is one
- *    delivery like any other — logged, counted, and drawn down the custom card's wire into the core.
- *
- * It deliberately cannot reach the systems on the right. A call straight to Reservations would be
- * testing this mock rather than the system it exists to stand around, and everything that arrives
- * at MyService should arrive the way something outside it would send it.
- *
- * The app's own status, bytes and content type come back as this route's, so a use case answering
- * 422 reads as a 422 here rather than as a 200 wrapping one. A 502 is ours, and means the call
- * never left.
- */
-async function call({ body, query }) {
-  const spec = { ...(body && !body.__unparseable ? body : {}), ...query };
-  const method = String(spec.method || 'GET').toUpperCase();
-  const path = String(spec.path ?? '');
-  if (!path.startsWith('/')) {
-    return text(400, 'POST /__admin/call needs a path on the app, starting with a slash — {"path":"/api/tasks"}.\nGET /__admin/call lists every path it publishes.');
-  }
-  const headers = { ...(spec.headers ?? {}) };
-  // As typed, when it is a string: "what does this endpoint do with a malformed body" is a question
-  // worth asking of a real API, and re-serialising it here would answer a different one.
-  const payload =
-    spec.body === undefined || spec.body === null || spec.body === ''
-      ? undefined
-      : typeof spec.body === 'string'
-        ? spec.body
-        : encodeJson(spec.body);
-  if (payload !== undefined && !Object.keys(headers).some((name) => name.toLowerCase() === 'content-type')) {
-    headers['Content-Type'] = 'application/json';
-  }
-  // Logged as the call it makes rather than the envelope it came in, and opened *before* the app
-  // answers: everything the app does answering it is logged in between, and used to be logged
-  // first. A 502 below is this server's own, for a call that never reached anything.
-  const settle = arriving({ service: 'custom', method, path });
-  try {
-    const response = await fetch(appUrl + path, { method, headers, body: payload });
-    settle(response.status);
-    const raw = await response.text();
-    return passthrough(response.status, raw, (response.headers.get('content-type') ?? 'text/plain').split(';')[0]);
-  } catch (e) {
-    settle(502);
-    return text(502, `${method} ${appUrlForHumans}${path} failed: ${e.message} — is the app running with --spring.profiles.active=local?`);
-  }
-}
-
-/**
- * Every path the app publishes, from the app's own spec.
- *
- * So the custom call has something to offer rather than expecting the caller to remember 56 routes,
- * and so that list can never be a second copy of the truth: it is `/v3/api-docs`, read live. What
- * the spec leaves out is left out here too — everything under `/internal` is deliberately not in it
- * (`springdoc.paths-to-exclude`), and it is still callable, just not listed.
- */
-async function appRoutes() {
-  const failure = (note) => json(502, { app: appUrlForHumans, paths: [], note });
-  try {
-    const response = await fetch(`${appUrl}/v3/api-docs`);
-    const raw = await response.text();
-    if (!response.ok) return failure(`the app answered ${response.status} for /v3/api-docs`);
-    const spec = JSON.parse(raw);
-    const paths = Object.entries(spec.paths ?? {})
-      .flatMap(([path, operations]) =>
-        Object.entries(operations).map(([method, operation]) => ({
-          method: method.toUpperCase(),
-          path,
-          summary: operation.summary ?? '',
-        })),
-      )
-      .sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
-    return json(200, { app: appUrlForHumans, paths });
-  } catch (e) {
-    return failure(`${appUrlForHumans} is not answering: ${e.message}`);
-  }
 }
 
 const help = () =>
@@ -1449,9 +1382,9 @@ const help = () =>
       '  overrides  merged into every generated document, e.g. {"customer":{"lastName":"Muller"}}',
       '',
       'Channels:',
-      '  scan-orders            GERMANY   REST multipart -> ' + appUrl,
-      '  queue-orders        GERMANY   Kafka  -> ' + queue-ordersTopic,
-      '  partner-feed  FRANCE    AMQP   -> ' + frenchQueue,
+      '  scan-orders            GERMANY   REST multipart -> ' + appUrl(),
+      '  queue-orders        GERMANY   Kafka  -> ' + queue-ordersTopic(),
+      '  partner-feed  FRANCE    AMQP   -> ' + frenchQueue(),
       '  manual           DE or FR  REST, as an agent: presign -> PUT the scan -> register ->',
       '                             take the task it opens -> fill the data -> submit',
       '',
@@ -1490,7 +1423,7 @@ const help = () =>
       '  credit      false — publish without crediting Stock, so the reservation is refused 422 on purpose',
       '  dryRun      true — build the records, send nothing, change nothing',
       '',
-      '  -> ' + accountOperationsTopic,
+      '  -> ' + accountOperationsTopic(),
       '',
       'And the one that is not a simulation at all — any call you like, on the app itself, made from',
       'here because a browser cannot make it (the app allows the SPA\'s origin alone for /api/**):',
@@ -1499,7 +1432,7 @@ const help = () =>
       '  GET  /__admin/call    every path the app publishes, read live from its own /v3/api-docs',
       '',
       '  method   default GET',
-      '  path     required, and on the app (' + appUrlForHumans + ') — the systems this server plays',
+      '  path     required, and on the app (' + appUrlForHumans() + ') — the systems this server plays',
       '           are not reachable this way on purpose: everything arriving at MyService should',
       '           arrive the way something outside it would send it',
       '  headers  {"Idempotency-Key":"..."} — Content-Type defaults to application/json with a body',
@@ -1509,6 +1442,24 @@ const help = () =>
     ].join('\n'),
   );
 
+/**
+ * The two document makers, published for a configured channel to point at.
+ *
+ * `POST /__admin/channels/queue-orders` and `POST /__admin/simulate/queue-orders` are the same delivery
+ * made two ways: the first is the generic channel route every configured channel answers on, the
+ * second is this product's own long-standing one. A generator is what lets the first reach a payload
+ * the generic template engine could never build — a document naming a customer who genuinely exists
+ * in Directory's roster, with a rendered PDF behind it and, for a manual upload, eight calls in order.
+ *
+ * See `presets/myservice.json`, where each channel card carries `"generator": "myservice/order"`
+ * and the form fields the console asks for before sending.
+ */
+export const generators = {
+  order: ({ channel, options }) => simulate({ body: { ...options, channel: options.channel ?? channel.key }, query: {}, params: [] }),
+  accountOperation: ({ channel, options }) =>
+    accountOperation({ body: { ...options, type: options.type ?? (channel.key === 'hold-release' ? 'RESERVATION_RELEASED' : 'DEPOSIT') }, query: {}, params: [] }),
+};
+
 export const adminRoutes = [
   { method: 'GET', pattern: /^\/__admin\/simulate\/?$/, handler: help },
   { method: 'POST', pattern: /^\/__admin\/simulate\/orders?$/, handler: simulate },
@@ -1516,7 +1467,4 @@ export const adminRoutes = [
   // The other inbound feed. `hold-release` is a path form of `type`, the way the three channel paths
   // above are a path form of `channel`.
   { method: 'POST', pattern: /^\/__admin\/simulate\/(deposits?|hold-release)$/, handler: accountOperation },
-  // The generic one. Not under /simulate/, because it simulates nothing: it is the call itself.
-  { method: 'POST', pattern: /^\/__admin\/call$/, handler: call },
-  { method: 'GET', pattern: /^\/__admin\/call$/, handler: appRoutes },
 ];

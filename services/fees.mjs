@@ -30,6 +30,7 @@ const timers = new Map();
 
 export const routes = [
   {
+    name: 'fees',
     method: 'POST',
     pattern: /^\/api\/fees$/,
     handler: ({ body, idempotencyKey }) => {

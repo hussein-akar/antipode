@@ -85,6 +85,7 @@ export function customerFor(customerId) {
 
 export const routes = [
   {
+    name: 'accounts',
     method: 'GET',
     pattern: /^\/api\/customers\/([0-9a-fA-F-]{36})\/accounts$/,
     handler: ({ params }) => json(200, customerFor(params[0])),
