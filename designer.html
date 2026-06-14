@@ -1452,7 +1452,18 @@
         mono: true,
         hint: 'what a channel or an emit names it by',
       }),
-      picker('kind', transport.kind, state.schema.transportKinds, (value) => { transport.kind = value; commit(true); }),
+      // The kinds nothing can publish down are labelled rather than hidden: a pack reads a postgres
+      // or an s3 transport for its connection details, so declaring one is legitimate — pointing a
+      // channel at it is the mistake, and `validate()` is what catches that.
+      picker(
+        'kind',
+        transport.kind,
+        (state.schema.transportKinds ?? []).map((kind) => ({
+          value: kind,
+          label: (state.schema.sendableKinds ?? []).includes(kind) ? kind : kind + ' \u2014 for a pack to read, not to send down',
+        })),
+        (value) => { transport.kind = value; commit(true); },
+      ),
       ...(TRANSPORT_SETTINGS[transport.kind] ?? []).map(([name, hint]) =>
         field(name, transport[name] ?? '', (value) => { transport[name] = value; commit(false); }, { mono: true, hint }),
       ),

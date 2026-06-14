@@ -26,6 +26,7 @@ import { forgetStore, storeFor } from './lib/store.mjs';
 import {
   HTTP_METHODS,
   TRANSPORT_KINDS,
+  SENDABLE_KINDS,
   blankTransport,
   config,
   history,
@@ -79,6 +80,9 @@ const schema = () =>
   json(200, {
     methods: HTTP_METHODS,
     transportKinds: TRANSPORT_KINDS,
+    // The subset a channel or an emit can actually deliver over. The rest are connection detail for
+    // a behaviour pack — see TRANSPORT_KINDS in lib/config.mjs for why both lists exist.
+    sendableKinds: SENDABLE_KINDS,
     channelKinds: ['http', 'kafka', 'amqp'],
     mutationOps: [
       { op: 'set', hint: 'write this value at this path' },

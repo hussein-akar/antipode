@@ -22,7 +22,6 @@
  *   config/     the topology, and the last twenty versions of it under `history/`
  *   presets/    worlds you can load whole
  *   behaviors/  named JavaScript handlers a config can point at, for logic no config should hold
- *   services/   the MyService pack's handwritten systems, reached through `behaviors/myservice.mjs`
  *   lib/        the engine, the expression language, the transports, the store
  *   data/       live state, gitignored — created from each service's `seed`, safe to edit or delete
  *
