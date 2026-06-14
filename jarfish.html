@@ -188,12 +188,40 @@
   @keyframes topo-beat { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
   /* The frame widens with the graph, so opening a system costs the picture no scale where there is
      room to give it — and where there is not, the fit below shrinks it rather than cropping it. */
-  section.topo .stage { max-width: 1140px; margin: 0 auto; padding: 4px 10px 10px; transition: max-width .42s ease; }
+  section.topo .stage { position: relative; max-width: 1140px; margin: 0 auto; padding: 4px 10px 10px; transition: max-width .42s ease; }
   section.topo.wide .stage { max-width: 1420px; }
   /* A fixed height, with the graph fitted into it: widening the viewBox to make room for one
      system's calls then costs a few percent of scale instead of the page's height. Cropped to the
      frame, so whatever the camera does leave outside it leaves rather than spilling across the page. */
   section.topo svg { display: block; width: 100%; height: clamp(320px, 44vw, 500px); overflow: hidden; }
+  /* The channel panel: the one place on the map where you type rather than click. It reservations the
+     *actual* form from the card below, so none of the page's control styles are restated here —
+     only the four colours they read, re-pointed at the map's dark surface, and `color-scheme` so
+     the browser's own widgets follow. */
+  section.topo .pop {
+    --bg: #0e141b;
+    --card: #131b24;
+    --ink: #e4edf6;
+    --muted: #93a7bb;
+    --line: rgba(126, 166, 204, 0.3);
+    color-scheme: dark;
+    position: absolute;
+    z-index: 3;
+    width: 560px;
+    max-width: calc(100% - 20px);
+    max-height: calc(100% - 20px);
+    overflow: auto;
+    padding: 11px 13px 13px;
+    border: 1px solid rgba(126, 166, 204, 0.38);
+    border-radius: 10px;
+    background: rgba(14, 20, 27, 0.97);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  }
+  section.topo .pop[hidden] { display: none; }
+  section.topo .pop-top { display: flex; align-items: baseline; gap: 9px; margin-bottom: 10px; }
+  section.topo .pop-top b { font-size: 13px; color: var(--tink); }
+  section.topo .pop-top .sub { font-size: 11.5px; color: var(--tmuted); }
+  section.topo .pop-top button { margin-left: auto; align-self: center; }
 
   /* The graph itself. Geometry is computed in the script; everything that is a *state* is here. */
   .topo .node { cursor: pointer; }
@@ -233,7 +261,7 @@
   /* The calls of the system that is open: their own cards, on their own wires, out to the right of
      the card they belong to. Where they sit is arithmetic and lives in the script; what one *means*
      is here. */
-  .topo .svc.open .card { fill: rgba(92, 184, 255, 0.06); stroke: rgba(92, 184, 255, 0.4); }
+  .topo .svc.open .card, .topo .ch.open .card { fill: rgba(92, 184, 255, 0.06); stroke: rgba(92, 184, 255, 0.4); }
   .topo .kid { cursor: pointer; }
   .topo .kid .card { fill: rgba(140, 180, 220, 0.06); stroke: rgba(126, 166, 204, 0.24); }
   .topo .kid:hover .card { fill: rgba(140, 180, 220, 0.13); stroke: rgba(126, 166, 204, 0.5); }
@@ -299,8 +327,8 @@
     <h2>Live topology</h2>
     <p class="hint" id="topo-hint">
       Click a system to fan out <b>the calls we make on it</b> — the power button breaks one (or the
-      whole system), the clock slows it, in whichever way the two pickers say. Click a channel to
-      push a document through it.
+      whole system), the clock slows it, in whichever way the two pickers say. Click a channel for
+      the form that says what it sends.
     </p>
     <div class="right">
       <!-- What the two switches *mean*. Held here rather than on each node because it is one
@@ -343,7 +371,21 @@
       <button class="tbtn" type="button" id="topo-heal">all live</button>
     </div>
   </div>
-  <div class="stage"><svg id="topo-svg" viewBox="0 0 1040 470" role="img" aria-label="MyService and the systems around it"></svg></div>
+  <div class="stage">
+    <svg id="topo-svg" viewBox="0 0 1040 470" role="img" aria-label="MyService and the systems around it"></svg>
+    <!-- What a channel sends, before it sends it. Not a copy of the form below — the form itself,
+         moved up here while the channel is open and put back when it closes. The options a
+         simulated document has are stated once in this file; a second copy of them would be a
+         second thing to keep true. -->
+    <div class="pop" id="topo-pop" hidden>
+      <div class="pop-top">
+        <b id="pop-title"></b>
+        <span class="sub" id="pop-sub"></span>
+        <button class="tbtn" type="button" id="pop-close">close</button>
+      </div>
+      <div id="pop-body"></div>
+    </div>
+  </div>
 </section>
 
 <main>
@@ -549,11 +591,12 @@
             <textarea name="overrides" rows="2" placeholder='{"customer":{"lastName":"Muller"}}'></textarea>
           </label>
         </div>
-        <!-- The generated document in full, because "what can I override" is otherwise a question
-             only simulate.mjs can answer. Merged field by field, so send just the part you mean. -->
-        <details>
-          <summary>everything a document has — override any part of it</summary>
-          <pre>{
+      </form>
+      <!-- The generated document in full, because "what can I override" is otherwise a question
+           only simulate.mjs can answer. Merged field by field, so send just the part you mean. -->
+      <details>
+        <summary>everything a document has — override any part of it</summary>
+        <pre>{
   "orderType": "RETAIL",
   "customer": { "firstName": "Erika", "lastName": "Muller", "dateOfBirth": "1983-09-15", "city": "Hamburg", "zipCode": "20095" },
   "consignee":               { "name": "Nordlicht Handel", "address": "Ritterstrasse 12, 10969 Berlin", "iban": "DE02120300000000202051" },
@@ -568,29 +611,28 @@
   "interest": { "startDate": "2026-06-30", "rate": "5.2", "periodicity": "YEARLY", "type": "FLAT", "endDate": null },
   "extraCosts": [{ "label": "Carrier fee", "amount": "72.50" }]
 }</pre>
-          <p class="hint">
-            Valid JSON as it stands, so it can be pasted whole — but it is merged field by field, so
-            send only the part you mean: <code>{"amount":"250000.00"}</code> keeps the rest generated.
-            An explicit <code>null</code> clears a field, which is how to ask for one specific defect
-            instead of the random pair <code>scenario=incomplete</code> picks.
-          </p>
-          <p class="hint">
-            <code>orderType</code> · DE takes RETAIL, WHOLESALE, LOCAL_AUTHORITY,
-            POLICE, EXPEDITED, BACKORDER. <strong>Partner feed is always WHOLESALE</strong> —
-            it is the FR tax pipeline, its message carries no type field at all, and the listener
-            registers one; override it there and the run pins it back and says so, rather than
-            reporting a type the app never saw.<br>
-            <code>shipTo</code> · CONSIGNEE or FORWARDER — decides whose IBAN gets paid.<br>
-            <code>interest.periodicity</code> · YEARLY, MONTHLY, DAILY · <code>interest.type</code> ·
-            FLAT or COMPOUND · <code>interest</code> and <code>consigneeAgent</code> may be
-            <code>null</code> outright.<br>
-            <code>customer</code> · last name + date of birth is one way to match, last name + city +
-            zip the other (a tracked decision) — drop both and nothing can resolve the buyer. The market narrows it
-            further: only customers whose <code>legalEntity</code> is this document's market are
-            candidates at all, so overriding the customer means naming one of <em>theirs</em>.
-          </p>
-        </details>
-      </form>
+        <p class="hint">
+          Valid JSON as it stands, so it can be pasted whole — but it is merged field by field, so
+          send only the part you mean: <code>{"amount":"250000.00"}</code> keeps the rest generated.
+          An explicit <code>null</code> clears a field, which is how to ask for one specific defect
+          instead of the random pair <code>scenario=incomplete</code> picks.
+        </p>
+        <p class="hint">
+          <code>orderType</code> · DE takes RETAIL, WHOLESALE, LOCAL_AUTHORITY,
+          POLICE, EXPEDITED, BACKORDER. <strong>Partner feed is always WHOLESALE</strong> —
+          it is the FR tax pipeline, its message carries no type field at all, and the listener
+          registers one; override it there and the run pins it back and says so, rather than
+          reporting a type the app never saw.<br>
+          <code>shipTo</code> · CONSIGNEE or FORWARDER — decides whose IBAN gets paid.<br>
+          <code>interest.periodicity</code> · YEARLY, MONTHLY, DAILY · <code>interest.type</code> ·
+          FLAT or COMPOUND · <code>interest</code> and <code>consigneeAgent</code> may be
+          <code>null</code> outright.<br>
+          <code>customer</code> · last name + date of birth is one way to match, last name + city +
+          zip the other (a tracked decision) — drop both and nothing can resolve the buyer. The market narrows it
+          further: only customers whose <code>legalEntity</code> is this document's market are
+          candidates at all, so overriding the customer means naming one of <em>theirs</em>.
+        </p>
+      </details>
     </section>
 
     <section>
@@ -785,7 +827,10 @@
   const clean = (object) =>
     Object.fromEntries(Object.entries(object).filter(([, value]) => value !== '' && value !== undefined && value !== null));
 
+  let sends = 0;
+
   async function send(method, path, body) {
+    sends += 1;
     reqEl.textContent = method + ' ' + path;
     statusEl.textContent = '';
     statusEl.className = '';
@@ -1278,14 +1323,14 @@
     SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), SV.x, svY(i) + SV.h / 2) + '"/>').join('') +
     '</g>' +
 
-    // The channels: a card, a count, and the one button that means "send one".
+    // The channels: a card, a count, and the one button that opens what it sends.
     CHANNELS.map((c, i) =>
       '<g class="node ch" data-ch="' + c.key + '" transform="translate(' + CH.x + ',' + chY(i) + ')">' +
       '<rect class="card" width="' + CH.w + '" height="' + CH.h + '" rx="11"/>' +
       '<text class="nm" x="16" y="22">' + c.name + '</text>' +
       '<text class="sb" x="16" y="38">' + c.sub + '</text>' +
       '<text class="tel" x="' + (CH.w - 44) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
-      button('play', CH.w - 24, CH.h / 2, PLAY, 'push one through ' + c.name) +
+      button('play', CH.w - 24, CH.h / 2, PLAY, 'what ' + c.name + ' sends') +
       '</g>').join('') +
 
     // MyService: not a mock, so it has no controls — only what the log says is passing through it,
@@ -1418,6 +1463,7 @@
       const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
       camera = from.map((value, i) => value + (to[i] - value) * eased);
       svg.setAttribute('viewBox', camera.map(round).join(' '));
+      positionPop();
       if (t < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -1781,18 +1827,108 @@
       : 'No call to ' + endpoint.method + ' ' + endpoint.path + ' in the log yet.\n\n' + endpoint.note + '\nCalled by ' + endpoint.caller + '.');
   }
 
-  async function fireChannel(key) {
-    const node = svg.querySelector('[data-ch="' + key + '"]');
-    node.classList.add('busy');
-    const request = key === 'deposit'
-      ? { path: '/__admin/simulate/deposit', body: {} }
-      : { path: '/__admin/simulate/orders', body: { channel: key } };
-    await send('POST', request.path, request.body);
-    node.classList.remove('busy');
-    // No pulse from here: the push is in the log now, and the next tick draws it like everything
-    // else — so the same document sent from the form below, or from curl, flies down the same wire.
-    await topoTick();
+  // ---- what a channel sends ---------------------------------------------------------------------
+
+  const pop = document.getElementById('topo-pop');
+  const popBody = document.getElementById('pop-body');
+  const channelNode = (key) => svg.querySelector('[data-ch="' + key + '"]');
+  let popKey = null;
+  let popHome = null; // the paragraph standing in for the form while it is up here
+
+  /**
+   * Open a channel's form on the map — the *same* form as the one in the cards below, moved here
+   * and moved back on close. A copy would have been easier and would have been the mistake: the
+   * dozen options a simulated document has are stated once in this file, and two statements of them
+   * is two things to keep true. The card below keeps its prose and its reference, and says where
+   * its form went.
+   */
+  function openChannel(key) {
+    if (popKey === key) return closeChannel();
+    closeChannel();
+    const form = document.getElementById(key === 'deposit' ? 'f-op' : 'f-doc');
+    const stub = document.createElement('p');
+    stub.className = 'hint';
+    popHome = { form, stub };
+    form.replaceWith(stub);
+    popBody.appendChild(form);
+    // The channel is the card you opened, not a field you then have to set.
+    if (form.elements.channel) {
+      form.elements.channel.value = key;
+      form.elements.channel.dispatchEvent(new Event('change'));
+    }
+    pop.hidden = false;
+    anchorPop(key);
+    return undefined;
   }
+
+  const titlePop = (name, sub) => {
+    document.getElementById('pop-title').textContent = name;
+    document.getElementById('pop-sub').textContent = sub;
+  };
+
+  /** Put the panel beside one channel's card and light it. */
+  function anchorPop(key) {
+    const channel = CHANNELS.find((entry) => entry.key === key);
+    if (popKey) channelNode(popKey).classList.remove('open');
+    popKey = key;
+    channelNode(key).classList.add('open');
+    titlePop(channel.name, channel.sub);
+    popHome.stub.textContent = 'This form is up on the map, on ' + channel.name + ' — closing it there brings it back.';
+    positionPop();
+  }
+
+  // Changing the channel inside the panel walks the panel over to that channel's card, because the
+  // card it stands beside is the transport it will send down. `random` has no card of its own, so
+  // it stays where it is and says so instead.
+  pop.addEventListener('change', (event) => {
+    if (!popKey || event.target.name !== 'channel') return;
+    const chosen = CHANNELS.find((entry) => entry.key === event.target.value);
+    if (chosen) anchorPop(chosen.key);
+    else titlePop('Random channel', 'one of the four, per document');
+  });
+
+  function closeChannel() {
+    if (!popKey) return;
+    popHome.stub.replaceWith(popHome.form);
+    channelNode(popKey).classList.remove('open');
+    popHome = null;
+    popKey = null;
+    pop.hidden = true;
+  }
+
+  /** Beside the card it belongs to, and inside the frame — which moves, because opening a system
+   *  widens it. Cheap enough to redo on every frame of that. */
+  function positionPop() {
+    if (!popKey) return;
+    const stage = pop.parentElement.getBoundingClientRect();
+    const card = channelNode(popKey).getBoundingClientRect();
+    const left = Math.min(card.right - stage.left + 16, stage.width - pop.offsetWidth - 10);
+    const top = Math.min(card.top - stage.top - 6, stage.height - pop.offsetHeight - 10);
+    pop.style.left = Math.max(10, left) + 'px';
+    pop.style.top = Math.max(10, top) + 'px';
+  }
+
+  /** The card, as its form goes: the beam is the next tick's job, drawn from the log like every
+   *  other call, so a document sent from here and one sent from curl arrive the same way. */
+  function flashChannel(key) {
+    const node = channelNode(key);
+    node.classList.add('busy');
+    setTimeout(() => node.classList.remove('busy'), 700);
+  }
+
+  document.getElementById('pop-close').addEventListener('click', closeChannel);
+  window.addEventListener('resize', positionPop);
+  // The form's own handler runs between these two and may decide not to send at all (overrides that
+  // are not JSON). So: the count on the way in, the count on the way out, and only a send that
+  // happened closes the panel — a refusal leaves it open, over its own explanation.
+  let popSends = 0;
+  pop.addEventListener('submit', () => { popSends = sends; }, true);
+  pop.addEventListener('submit', () => {
+    if (sends === popSends) return;
+    const key = popKey;
+    closeChannel();
+    flashChannel(key);
+  });
 
   /** Which state a button asks for — the two switches are named for the thing, the states for what
    *  it does to the calls. A click on neither is a click on the card itself. */
@@ -1817,7 +1953,7 @@
       return setService(key, stateOf(key).state === next ? 'live' : next);
     }
     const channel = event.target.closest('[data-ch]');
-    if (channel) return fireChannel(channel.dataset.ch);
+    if (channel) return openChannel(channel.dataset.ch);
     return undefined;
   });
 
@@ -1833,7 +1969,9 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && openKey) openSystem(null);
+    if (event.key !== 'Escape') return;
+    if (popKey) return closeChannel();
+    if (openKey) openSystem(null);
   });
 
   document.getElementById('topo-heal').addEventListener('click', async () => {

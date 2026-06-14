@@ -55,7 +55,12 @@ call, or the whole system if you press the one on its card; the clock makes it s
 `slow` in the bar decide *how* (a `504` behaves nothing like the `422` the app accepts as an answer,
 and 3s versus 8s straddles its own read timeout). Clicking again brings it back — worth doing while
 traffic is flowing, because the call you just broke visibly dies short of the node. `Esc` closes the
-system again. Clicking a channel pushes one document through it. Below that, the id fields offer the
+system again. **Clicking a channel opens what it sends** — the form for that channel, beside its
+card: the three axes, the count, the overrides, the agent's own steps for a manual upload, or the
+deposit's type and amount for the Balances feed. It is not a copy of the form in the cards below, it is
+that form, moved up onto the map and put back when the panel closes, so the dozen options a
+simulated document has are stated once rather than twice; change the channel inside it and the panel
+walks over to that channel's card. Below that, the id fields offer the
 customers and accounts that exist, URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the
 form you are in. It is `jarfish.html`, served from disk on each request, so editing it needs no
 restart.
