@@ -67,10 +67,10 @@ import { credit } from './services/balances.mjs';
 import { customerFor } from './services/accounts.mjs';
 import { releaseAgainstAccount } from './services/reservations.mjs';
 
-const appUrl = process.env.MOCK_APP_URL || 'http://host.docker.internal:8080';
-const queue-ordersTopic = process.env.MOCK_QUEUE_INTAKE_TOPIC || 'myservice.intake.germany.queue-orders-orders';
-const frenchQueue = process.env.MOCK_FRENCH_QUEUE || 'myservice.intake.france.tax-orders';
-const accountOperationsTopic = process.env.MOCK_ACCOUNT_OPERATIONS_TOPIC || 'myservice.hold.account-operations';
+const appUrl = process.env.ORB_APP_URL || 'http://host.docker.internal:8080';
+const queue-ordersTopic = process.env.ORB_QUEUE_INTAKE_TOPIC || 'myservice.intake.germany.queue-orders-orders';
+const frenchQueue = process.env.ORB_FRENCH_QUEUE || 'myservice.intake.france.tax-orders';
+const accountOperationsTopic = process.env.ORB_ACCOUNT_OPERATIONS_TOPIC || 'myservice.hold.account-operations';
 
 /** Where a human reads this server's answers from — inside Docker the app is a different host. */
 const appUrlForHumans = appUrl.replace('host.docker.internal', 'localhost');
@@ -927,7 +927,7 @@ async function deliverManual(entries, options) {
       entry.ok = false;
       entry.error =
         `${e.message} — the app must be running with --spring.profiles.active=local, and its object ` +
-        'storage reachable from here (MOCK_S3_CONNECT; the presigned URL names the app\'s own endpoint).';
+        'storage reachable from here (ORB_S3_CONNECT; the presigned URL names the app\'s own endpoint).';
     }
   }
 }

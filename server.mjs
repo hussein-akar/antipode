@@ -42,8 +42,8 @@ import { dataDir, knownStores, storeFor } from './lib/store.mjs';
 const services = [directory, balances, accounts, fees, labels, holds];
 /** Jarfish: this server's own console. Named, because "the console" is what every project has one of. */
 const jarfishFile = join(dirname(fileURLToPath(import.meta.url)), 'jarfish.html');
-const port = Number(process.env.MOCK_PORT || 8090);
-const requestLogLimit = Number(process.env.MOCK_REQUEST_LOG_LIMIT || 500);
+const port = Number(process.env.ORB_PORT || 8090);
+const requestLogLimit = Number(process.env.ORB_REQUEST_LOG_LIMIT || 500);
 const requestLog = [];
 let sequence = 0;
 
@@ -163,7 +163,7 @@ function withSystem(name, handler) {
 
 function index() {
   const lines = [
-    'MyService external-system mocks',
+    'Orb — every external system MyService calls, and the channels that call it',
     '',
     'Systems:',
     ...services.flatMap((service) =>
@@ -264,7 +264,7 @@ async function handle(req, res) {
     return undefined;
   }
 
-  console.warn(`[mocks] unmatched ${method} ${pathname} — no service claims this path`);
+  console.warn(`[orb] unmatched ${method} ${pathname} — no service claims this path`);
   return writeResult(res, text(404, `No mock route for ${method} ${pathname}\nSee GET /__admin for what is mocked.`));
 }
 
@@ -348,13 +348,13 @@ fees.armPendingNotifications();
 
 createServer((req, res) => {
   handle(req, res).catch((e) => {
-    console.error(`[mocks] ${req.method} ${req.url} blew up: ${e.stack}`);
+    console.error(`[orb] ${req.method} ${req.url} blew up: ${e.stack}`);
     // A 500 is the honest answer, and it is also the one the adapters treat as retryable — a bug in
     // this mock should look like an outage, not like a business rejection.
     if (!res.headersSent) writeResult(res, text(500, `Mock server error: ${e.message}`));
   });
 }).listen(port, () => {
-  console.log(`MyService external-system mocks listening on http://localhost:${port}`);
+  console.log(`Orb listening on http://localhost:${port}`);
   console.log(`  systems: ${services.map((s) => s.name).join(', ')}`);
   console.log(`  state:   ${dataDir}${existsSync(dataDir) ? '' : ' (creating)'}  · stores: ${knownStores().join(', ')}`);
   console.log(`  admin:   GET /__admin  ·  jarfish: http://localhost:${port}/`);

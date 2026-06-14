@@ -1,5 +1,6 @@
 <!--
-  Jarfish — the admin API with buttons on it, served by server.mjs at GET / and GET /__admin/jarfish.
+  Jarfish — Orb's console: the admin API with buttons on it, served by server.mjs at GET / and
+  GET /__admin/jarfish. Orb is the service; Jarfish is the window you watch it through.
 
   Everything here is a form over an endpoint that already existed; nothing is a second way of doing
   something. The reason it earns a file is that the two simulation endpoints have a dozen options
@@ -10,7 +11,7 @@
   Same rules as the rest of this directory: no dependencies, no build, one file. It is read from disk
   on every request, so an edit shows up on the next reload.
 -->
-<title>Jarfish</title>
+<title>Orb</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -304,7 +305,7 @@
 </style>
 
 <header>
-  <h1>Jarfish</h1>
+  <h1>Orb</h1>
   <span class="sub">every external system MyService calls, plus the channels that call it</span>
   <span class="sub">
     <a href="/__admin" target="_blank">route index</a> ·

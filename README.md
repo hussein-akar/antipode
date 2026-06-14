@@ -1,4 +1,6 @@
-# Mock external systems
+# Orb
+
+**The world your service thinks is real.**
 
 A small Node server that plays every external system MyService calls — **Directory**, **Accounts**,
 **Balances**, **Holds**, **Fees**, **Labels** — on one port, and *remembers what
@@ -11,7 +13,8 @@ movement feed — each over its real transport. See
 [Simulating inbound documents](#simulating-inbound-documents) and
 [Simulating account operations](#simulating-account-operations).
 
-All of it has a **console** at <http://localhost:8090/> if you would rather click than curl.
+All of it has a **console** — **Jarfish** — at <http://localhost:8090/>, if you would rather click
+than curl.
 
 ## Why not WireMock
 
@@ -34,7 +37,7 @@ JSON file you can read, edit while the server runs, and reset.
 
 ## Running
 
-`docker compose up` starts it on **http://localhost:8090** (the `mockserver` service), the same port
+`docker compose up` starts it on **http://localhost:8090** (the `orb` service), the same port
 the WireMock instance used — so `application-local.yaml` is unchanged. Run the app with the `local`
 profile to point every real adapter at it:
 
@@ -74,19 +77,19 @@ existed.
 Standalone, without Docker (Node 18+, no `npm install` — there are no dependencies):
 
 ```bash
-cd mocks && node server.mjs                       # or: MOCK_PORT=8091 node server.mjs
+cd orb && node server.mjs                       # or: ORB_PORT=8091 node server.mjs
 ```
 
 | Variable | Default | |
 |---|---|---|
-| `MOCK_PORT` | `8090` | |
-| `MOCK_DATA_DIR` | `./data` | where live state is written |
-| `MOCK_RABBIT_URL` | `http://rabbitmq:15672` | use `http://localhost:15672` outside Docker |
-| `MOCK_RABBIT_USER` / `MOCK_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
-| `MOCK_KAFKA_BROKER` | `kafka:9092` | simulation only; `localhost:9092` outside Docker |
-| `MOCK_APP_URL` | `http://host.docker.internal:8080` | simulation only; where Scan intake posts |
-| `MOCK_S3_CONNECT` | `host.docker.internal:9000` in compose | where to reach the object storage the app's presigned URLs name; unset, the URL's own host |
-| `MOCK_QUEUE_INTAKE_TOPIC` / `MOCK_FRENCH_QUEUE` / `MOCK_ACCOUNT_OPERATIONS_TOPIC` | the `application.yaml` defaults | simulation only |
+| `ORB_PORT` | `8090` | |
+| `ORB_DATA_DIR` | `./data` | where live state is written |
+| `ORB_RABBIT_URL` | `http://rabbitmq:15672` | use `http://localhost:15672` outside Docker |
+| `ORB_RABBIT_USER` / `ORB_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
+| `ORB_KAFKA_BROKER` | `kafka:9092` | simulation only; `localhost:9092` outside Docker |
+| `ORB_APP_URL` | `http://host.docker.internal:8080` | simulation only; where Scan intake posts |
+| `ORB_S3_CONNECT` | `host.docker.internal:9000` in compose | where to reach the object storage the app's presigned URLs name; unset, the URL's own host |
+| `ORB_QUEUE_INTAKE_TOPIC` / `ORB_FRENCH_QUEUE` / `ORB_ACCOUNT_OPERATIONS_TOPIC` | the `application.yaml` defaults | simulation only |
 
 ## Layout
 
@@ -286,7 +289,7 @@ actual listener, deserialization and idempotency guard run — this is not a sho
 
 | channel | market | transport |
 |---|---|---|
-| `scan-intake` | GERMANY | REST multipart to `MOCK_APP_URL` — `data` + a generated `file` |
+| `scan-intake` | GERMANY | REST multipart to `ORB_APP_URL` — `data` + a generated `file` |
 | `queue-intake` | GERMANY | Kafka (`lib/kafka.mjs`), the scan inline as base64 |
 | `partner-feed` | FRANCE | RabbitMQ, one message per document, sharing a `batchId` |
 | `manual` | DE or FR | REST, as an agent — the eight calls below |
@@ -323,7 +326,7 @@ so rather than calling it an error.
 
 The scan really is PUT to object storage, at the presigned URL the app minted against *its own* S3
 endpoint — which inside Docker this container cannot reach, and whose signature covers the host, so
-it cannot simply be rewritten. `lib/s3.mjs` connects to `MOCK_S3_CONNECT` while sending the signed
+it cannot simply be rewritten. `lib/s3.mjs` connects to `ORB_S3_CONNECT` while sending the signed
 `Host`, the way a proxy would.
 
 **The customer on a generated document comes from the live Directory roster**, so the claim resolves to
