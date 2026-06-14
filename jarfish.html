@@ -186,10 +186,14 @@
   section.topo #topo-beat { width: 7px; height: 7px; border-radius: 50%; background: var(--live); animation: topo-beat 2s ease-in-out infinite; }
   section.topo.paused #topo-beat { background: var(--tmuted); animation: none; }
   @keyframes topo-beat { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
-  section.topo .stage { max-width: 1140px; margin: 0 auto; padding: 4px 10px 10px; }
-  /* Cropped to its viewBox, which is what makes the camera a camera: panned-away nodes have to
-     leave the frame, and on a laptop they would otherwise spill across the page instead. */
-  section.topo svg { display: block; width: 100%; height: auto; overflow: hidden; }
+  /* The frame widens with the graph, so opening a system costs the picture no scale where there is
+     room to give it — and where there is not, the fit below shrinks it rather than cropping it. */
+  section.topo .stage { max-width: 1140px; margin: 0 auto; padding: 4px 10px 10px; transition: max-width .42s ease; }
+  section.topo.wide .stage { max-width: 1420px; }
+  /* A fixed height, with the graph fitted into it: widening the viewBox to make room for one
+     system's calls then costs a few percent of scale instead of the page's height. Cropped to the
+     frame, so whatever the camera does leave outside it leaves rather than spilling across the page. */
+  section.topo svg { display: block; width: 100%; height: clamp(320px, 44vw, 500px); overflow: hidden; }
 
   /* The graph itself. Geometry is computed in the script; everything that is a *state* is here. */
   .topo .node { cursor: pointer; }
@@ -267,6 +271,7 @@
   section.topo .tsel select option { background: #121820; color: var(--tink); }
   @media (prefers-reduced-motion: reduce) {
     section.topo #topo-beat { animation: none; }
+    section.topo .stage { transition: none; }
   }
 </style>
 
@@ -1227,11 +1232,12 @@
   /** One open system's calls, in a column of their own to the right of it. */
   const KID = { x: 1060, w: 290, h: 58, gap: 14 };
   /**
-   * The camera. Opening a system pans right rather than shrinking anything: the calls need 300px
-   * that do not exist inside the frame, and the channels are not what you are looking at while you
-   * are looking at one system's endpoints.
+   * The camera. Opening a system *widens* the frame to make room for its calls rather than panning
+   * across to them: panning pushed the channels off the left edge, and the channels are the buttons
+   * you press to make the traffic you came to watch — unreachable on any screen too narrow to have
+   * scrolled the page sideways to them. Widening costs a few percent of scale and loses nothing.
    */
-  const VIEW = { closed: [0, 0, 1040, 470], open: [336, 0, 1084, 470] };
+  const VIEW = { closed: [0, 0, 1040, 470], open: [0, 0, 1380, 470] };
 
   const chY = (i) => CH.top + i * (CH.h + CH.gap);
   const svY = (i) => SV.top + i * (SV.h + SV.gap);
@@ -1353,6 +1359,7 @@
    */
   function openSystem(key) {
     openKey = key;
+    document.getElementById('topo').classList.toggle('wide', Boolean(key));
     for (const service of SERVICES) nodeFor(service.key).classList.toggle('open', service.key === key);
     kidsLane.setAttribute('opacity', key ? 1 : 0);
     if (!key) {
