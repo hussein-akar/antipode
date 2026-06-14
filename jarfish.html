@@ -187,7 +187,9 @@
   section.topo.paused #topo-beat { background: var(--tmuted); animation: none; }
   @keyframes topo-beat { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
   section.topo .stage { max-width: 1140px; margin: 0 auto; padding: 4px 10px 10px; }
-  section.topo svg { display: block; width: 100%; height: auto; overflow: visible; }
+  /* Cropped to its viewBox, which is what makes the camera a camera: panned-away nodes have to
+     leave the frame, and on a laptop they would otherwise spill across the page instead. */
+  section.topo svg { display: block; width: 100%; height: auto; overflow: hidden; }
 
   /* The graph itself. Geometry is computed in the script; everything that is a *state* is here. */
   .topo .node { cursor: pointer; }
@@ -223,6 +225,46 @@
   .topo .pulse.warn { fill: var(--slow); }
   .topo .burst { fill: none; stroke: var(--down); stroke-width: 1.6; }
   .topo .lane { font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; fill: rgba(127, 147, 168, 0.75); }
+
+  /* The calls of the system that is open: their own cards, on their own wires, out to the right of
+     the card they belong to. Where they sit is arithmetic and lives in the script; what one *means*
+     is here. */
+  .topo .svc.open .card { fill: rgba(92, 184, 255, 0.06); stroke: rgba(92, 184, 255, 0.4); }
+  .topo .kid { cursor: pointer; }
+  .topo .kid .card { fill: rgba(140, 180, 220, 0.06); stroke: rgba(126, 166, 204, 0.24); }
+  .topo .kid:hover .card { fill: rgba(140, 180, 220, 0.13); stroke: rgba(126, 166, 204, 0.5); }
+  .topo .kid.quiet .led { fill: rgba(127, 147, 168, 0.4); filter: none; }
+  .topo .ep-call { font-family: var(--mono); font-size: 10.5px; fill: #dceafd; }
+  .topo .ep-who { font-size: 9.5px; fill: var(--tmuted); }
+  .topo .ep-stat { font-family: var(--mono); font-size: 9px; fill: var(--tmuted); }
+  .topo .kid.is-slow .led { fill: var(--slow); }
+  .topo .kid.is-slow .card { stroke: rgba(255, 194, 92, 0.5); }
+  .topo .kid.is-slow .btn.slow .ic { stroke: var(--slow); }
+  .topo .kid.is-down .led { fill: var(--down); }
+  .topo .kid.is-down .card { fill: rgba(255, 93, 110, 0.07); stroke: rgba(255, 93, 110, 0.55); }
+  .topo .kid.is-down .ep-call { fill: #ffb3bb; }
+  .topo .kid.is-down .btn.power .ic { stroke: var(--down); }
+  /* The call landing, on the card it was for — the beam's last stretch, once a system is open. */
+  .topo .kid.hit .card { stroke: var(--beam); fill: rgba(92, 184, 255, 0.16); }
+  .topo .kid.hit.warn .card { stroke: var(--slow); fill: rgba(255, 194, 92, 0.14); }
+  .topo .kid-wire { stroke: rgba(92, 184, 255, 0.3); }
+
+  /* In and out, on the core. Two questions, so two numbers — a single rate could not say which of
+     them just doubled. */
+  .topo .big { font-family: var(--mono); font-size: 15px; font-weight: 600; fill: var(--tink); }
+  .topo .big.in { fill: var(--beam); }
+
+  section.topo .tsel { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--tmuted); }
+  section.topo .tsel select {
+    font: inherit;
+    font-size: 11.5px;
+    color: var(--tink);
+    background: rgba(140, 180, 220, 0.09);
+    border: 1px solid var(--tline);
+    border-radius: 6px;
+    padding: 3px 5px;
+  }
+  section.topo .tsel select option { background: #121820; color: var(--tink); }
   @media (prefers-reduced-motion: reduce) {
     section.topo #topo-beat { animation: none; }
   }
@@ -242,21 +284,57 @@
 <!-- The map. Every node on it is one of the endpoints in the cards below — a click on a system is
      `POST /__admin/faults`, a click on a channel is `POST /__admin/simulate/…` — so this adds no
      capability, it only puts the two questions you actually ask ("what did the app just call?" and
-     "what happens when that system is gone?") on the same picture. It is built by the script at the
-     bottom from the two lists there, because the geometry is arithmetic, not markup. -->
+     "what happens when that system is gone?") on the same picture. Opening a system asks both of
+     them one call at a time: its endpoints fan out on their own wires, each saying who in the app
+     calls it, and each with a power button that breaks that one rather than the six around it. It
+     is built by the script at the bottom from the three lists there, because the geometry is
+     arithmetic, not markup. -->
 <section class="topo" id="topo">
   <div class="bar">
     <h2>Live topology</h2>
-    <p class="hint">
-      Click a system to take it <b>down</b>, the clock to make it <b>slow</b> — click a channel to push a document through it.
+    <p class="hint" id="topo-hint">
+      Click a system to fan out <b>the calls we make on it</b> — the power button breaks one (or the
+      whole system), the clock slows it, in whichever way the two pickers say. Click a channel to
+      push a document through it.
     </p>
     <div class="right">
+      <!-- What the two switches *mean*. Held here rather than on each node because it is one
+           decision for the whole map ("today I am demonstrating a gateway timeout"), and because a
+           status is not a detail: 400/409/422 is the system refusing, which the app accepts as an
+           answer, while 5xx and 401/403/404/429 are failures it retries. -->
+      <label class="tsel" title="the status an injected fault answers with — 400/409/422 read as a refusal the app accepts, 5xx/401/403/404/429 as a failure it retries">
+        down
+        <select id="topo-status">
+          <option value="503" selected>503 unavailable</option>
+          <option value="500">500 server error</option>
+          <option value="502">502 bad gateway</option>
+          <option value="504">504 gateway timeout</option>
+          <option value="429">429 rate limited</option>
+          <option value="401">401 unauthorized</option>
+          <option value="404">404 not found</option>
+          <option value="422">422 rejected</option>
+          <option value="409">409 conflict</option>
+          <option value="400">400 bad request</option>
+        </select>
+      </label>
+      <label class="tsel" title="how long a slow call is held before the handler runs — the app's own read timeout is 5s">
+        slow
+        <select id="topo-delay">
+          <option value="1000">1s</option>
+          <option value="3000">3s</option>
+          <option value="5000">5s</option>
+          <option value="8000" selected>8s</option>
+          <option value="15000">15s</option>
+          <option value="30000">30s</option>
+        </select>
+      </label>
       <span class="key live"><i></i><span>live</span></span>
       <span class="key slow"><i></i><span>slow</span></span>
       <span class="key down"><i></i><span>down</span></span>
       <span id="topo-note"></span>
       <span id="topo-beat" title="polling /__admin/requests"></span>
       <button class="tbtn" type="button" id="topo-pause" aria-pressed="false">pause</button>
+      <button class="tbtn" type="button" id="topo-reset" title="empty the request log — the counts are its length, so this is where they come from">reset counts</button>
       <button class="tbtn" type="button" id="topo-heal">all live</button>
     </div>
   </div>
@@ -1026,6 +1104,10 @@
   // Nothing below is a second way of doing anything: every click is one of the endpoints the cards
   // underneath post to, and the state it draws is read back from the server each tick, so a rule
   // added by curl or by the fault card lights the same node.
+  //
+  // A system opens, because "Directory answered" is the coarse version of a question the log can
+  // answer exactly: *which* call, from which hexagon, how long it took, and under which
+  // idempotency key. The endpoints are the routes in `services/<system>.mjs`, one card each.
   // ------------------------------------------------------------------------------------------
 
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1050,16 +1132,113 @@
     { key: 'fees', name: 'Surcharges', sub: 'fees → AMQP' },
   ];
 
+  /**
+   * What we call on each of them — the eight endpoints, and who in the app makes the call.
+   *
+   * This is the map's second question. A system's card says *whether* it answered; opening it says
+   * **which call** was made, from which hexagon, and what the retry rules around it are. The list is
+   * the same one `GET /__admin` prints, because it is the same routes: every entry here has a
+   * handler in `services/<system>.mjs`, and if a call ever arrives that none of them order, the
+   * server logs `unmatched` and nothing on this map moves.
+   *
+   * `match` is the regex a fault rule for exactly this endpoint carries (so a row's power button and
+   * a hand-typed rule in the card below are the same rule), and `sample` is a concrete path to test
+   * *other people's* regexes against — which is how a rule written by curl lights the call it breaks.
+   */
+  const ENDPOINTS = {
+    directory: [
+      {
+        method: 'POST', path: '/api/customers/search',
+        match: '^/api/customers/search$', sample: '/api/customers/search',
+        caller: 'intake · CustomerDirectoryClient',
+        note: 'read · the name on the order, answered as one customer, none, or several',
+      },
+    ],
+    accounts: [
+      {
+        method: 'GET', path: '/api/customers/{id}/accounts',
+        match: '^/api/customers/[0-9a-fA-F-]{36}/accounts$',
+        sample: '/api/customers/00000000-0000-0000-0000-000000000000/accounts',
+        caller: 'orders · AccountClient',
+        note: 'read · hold reads it too, through one shared wire client (a tracked decision8)',
+      },
+    ],
+    balances: [
+      {
+        method: 'POST', path: '/api/accounts/balances',
+        match: '^/api/accounts/balances$', sample: '/api/accounts/balances',
+        caller: 'hold · StockLevelClient',
+        note: 'read · one round trip per reservation decision, not one per account',
+      },
+      {
+        method: 'POST', path: '/api/payments',
+        match: '^/api/payments$', sample: '/api/payments',
+        caller: 'payouts · MovementClient',
+        note: 'write · the payout’s own Idempotency-Key; 400/409/422 is a refusal, not a retry',
+      },
+    ],
+    reservations: [
+      {
+        method: 'POST', path: '/api/reservations',
+        match: '^/api/reservations$', sample: '/api/reservations',
+        caller: 'hold · ReservationClient',
+        note: 'write · the staged attempt’s key (a tracked decision0); 422 means it would not fit',
+      },
+      {
+        method: 'POST', path: '/api/reservations/{ref}/release',
+        match: '^/api/reservations/[^/]+/release$', sample: '/api/reservations/HOLD-1/release',
+        caller: 'hold · ReservationClient',
+        note: 'write · a fresh key per call, and deliberately not deduplicated',
+      },
+    ],
+    labels: [
+      {
+        method: 'GET', path: '/api/customers/{id}/labels',
+        match: '^/api/customers/[0-9a-fA-F-]{36}/labels$',
+        sample: '/api/customers/00000000-0000-0000-0000-000000000000/labels',
+        caller: 'orders · RestrictionClient',
+        note: 'read · fails closed: no answer is not the same as screens clean',
+      },
+    ],
+    fees: [
+      {
+        method: 'POST', path: '/api/fees',
+        match: '^/api/fees$', sample: '/api/fees',
+        caller: 'fees · SurchargeClient',
+        note: '202 now, CHARGED later over RabbitMQ — the answer is not in the response',
+      },
+    ],
+  };
+
+  // Compiled once, and given the identity the rest of the code indexes them by.
+  for (const [service, endpoints] of Object.entries(ENDPOINTS)) {
+    endpoints.forEach((endpoint, index) => {
+      endpoint.service = service;
+      endpoint.index = index;
+      endpoint.id = service + '|' + endpoint.match;
+      endpoint.re = new RegExp(endpoint.match);
+    });
+  }
+
   const CH = { x: 24, w: 190, h: 52, top: 68, gap: 20 };
   const SV = { x: 766, w: 250, h: 56, top: 30, gap: 16 };
   const CORE = { x: 420, y: 163, w: 200, h: 150 };
-  const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: 118 };
+  const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: 112 };
+  /** One open system's calls, in a column of their own to the right of it. */
+  const KID = { x: 1060, w: 290, h: 58, gap: 14 };
+  /**
+   * The camera. Opening a system pans right rather than shrinking anything: the calls need 300px
+   * that do not exist inside the frame, and the channels are not what you are looking at while you
+   * are looking at one system's endpoints.
+   */
+  const VIEW = { closed: [0, 0, 1040, 470], open: [336, 0, 1084, 470] };
 
   const chY = (i) => CH.top + i * (CH.h + CH.gap);
   const svY = (i) => SV.top + i * (SV.h + SV.gap);
   const inAnchor = (i) => CORE.y + 28 + i * ((CORE.h - 56) / (CHANNELS.length - 1));
   const outAnchor = (i) => CORE.y + 25 + i * ((CORE.h - 50) / (SERVICES.length - 1));
   const curve = (x1, y1, x2, y2) => 'M' + x1 + ' ' + y1 + 'C' + (x1 + 78) + ' ' + y1 + ',' + (x2 - 78) + ' ' + y2 + ',' + x2 + ' ' + y2;
+  const round = (value) => Math.round(value * 10) / 10;
 
   const POWER = '<path class="ic" d="M0 -6.4V-2"/><path class="ic" d="M-4.2 -3.6A5.6 5.6 0 1 0 4.2 -3.6"/>';
   const CLOCK = '<circle class="ic" r="5.4"/><path class="ic" d="M0 -3V0.3H2.7"/>';
@@ -1070,6 +1249,10 @@
 
   const svg = document.getElementById('topo-svg');
   const topoNote = document.getElementById('topo-note');
+  const hintEl = document.getElementById('topo-hint');
+  const hintDefault = hintEl.innerHTML;
+  const statusSelect = document.getElementById('topo-status');
+  const delaySelect = document.getElementById('topo-delay');
 
   svg.innerHTML =
     '<defs>' +
@@ -1078,9 +1261,10 @@
     '<pattern id="topo-grid" width="26" height="26" patternUnits="userSpaceOnUse">' +
     '<path d="M26 0H0V26" fill="none" stroke="rgba(126,166,204,.055)"/></pattern>' +
     '</defs>' +
-    '<rect width="1040" height="470" fill="url(#topo-grid)"/>' +
+    '<rect x="-400" y="-40" width="2000" height="560" fill="url(#topo-grid)"/>' +
     '<text class="lane" x="24" y="16">channels that call us</text>' +
     '<text class="lane" x="1016" y="16" text-anchor="end">systems we call</text>' +
+    '<text class="lane" id="topo-lane-kids" x="1060" y="16" opacity="0">the calls we make on it</text>' +
 
     // Wires first, so the cards sit on top of where they land.
     '<g id="topo-wires">' +
@@ -1088,25 +1272,30 @@
     SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), SV.x, svY(i) + SV.h / 2) + '"/>').join('') +
     '</g>' +
 
-    // The channels: a card, and the one button that means "send one".
+    // The channels: a card, a count, and the one button that means "send one".
     CHANNELS.map((c, i) =>
       '<g class="node ch" data-ch="' + c.key + '" transform="translate(' + CH.x + ',' + chY(i) + ')">' +
       '<rect class="card" width="' + CH.w + '" height="' + CH.h + '" rx="11"/>' +
       '<text class="nm" x="16" y="22">' + c.name + '</text>' +
       '<text class="sb" x="16" y="38">' + c.sub + '</text>' +
+      '<text class="tel" x="' + (CH.w - 44) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
       button('play', CH.w - 24, CH.h / 2, PLAY, 'push one through ' + c.name) +
       '</g>').join('') +
 
-    // MyService: not a mock, so it has no controls — only what the log says is passing through it.
+    // MyService: not a mock, so it has no controls — only what the log says is passing through it,
+    // counted in both directions, because in and out are different questions.
     '<g class="core" id="topo-core" transform="translate(' + CORE.x + ',' + CORE.y + ')">' +
     '<rect class="card" width="' + CORE.w + '" height="' + CORE.h + '" rx="16"/>' +
-    '<text class="ttl" x="100" y="44" text-anchor="middle">MYSERVICE</text>' +
-    '<text class="sb" x="100" y="62" text-anchor="middle">modular monolith · :8080</text>' +
+    '<text class="ttl" x="100" y="40" text-anchor="middle">MYSERVICE</text>' +
+    '<text class="sb" x="100" y="57" text-anchor="middle">modular monolith · :8080</text>' +
     '<g id="topo-spark" transform="translate(' + ((CORE.w - (SPARK.bars * (SPARK.w + SPARK.gap) - SPARK.gap)) / 2) + ',0)">' +
     Array.from({ length: SPARK.bars }, (unused, i) =>
       '<rect class="bar-tick" x="' + i * (SPARK.w + SPARK.gap) + '" y="' + (SPARK.base - 1) + '" width="' + SPARK.w + '" height="1" rx="1"/>').join('') +
     '</g>' +
-    '<text class="tel" id="topo-rate" x="100" y="134" text-anchor="middle">waiting for the app</text>' +
+    '<text class="big in" id="topo-in" x="58" y="134" text-anchor="middle">0</text>' +
+    '<text class="lane" x="58" y="146" text-anchor="middle">in</text>' +
+    '<text class="big" id="topo-out" x="142" y="134" text-anchor="middle">0</text>' +
+    '<text class="lane" x="142" y="146" text-anchor="middle">out</text>' +
     '</g>' +
 
     // The systems: a card, a lamp, and the two ways to break one.
@@ -1117,27 +1306,125 @@
       '<text class="nm" x="30" y="24">' + s.name + '</text>' +
       '<text class="tel" x="' + (SV.w - 68) + '" y="24" text-anchor="end" id="count-' + s.key + '"></text>' +
       '<text class="tel" x="30" y="40" id="tel-' + s.key + '">' + s.sub + '</text>' +
-      '<title>' + s.key + ' — ' + s.sub + '. Click to take it down; the clock makes it slow.</title>' +
-      button('power', SV.w - 52, SV.h / 2, POWER, s.name + ': down (503) / live') +
-      button('slow', SV.w - 24, SV.h / 2, CLOCK, s.name + ': slow (8s) / live') +
+      '<title>' + s.key + ' — ' + ENDPOINTS[s.key].length + ' endpoint' + (ENDPOINTS[s.key].length === 1 ? '' : 's') +
+      '. Click to see them; the power button takes the whole system down, the clock makes it slow.</title>' +
+      button('power', SV.w - 52, SV.h / 2, POWER, s.name + ': down / live') +
+      button('slow', SV.w - 24, SV.h / 2, CLOCK, s.name + ': slow / live') +
       '</g>').join('') +
 
+    '<g id="topo-kids"></g>' +
     '<g id="topo-pulses"></g>';
 
   const pulseLayer = document.getElementById('topo-pulses');
+  const kidLayer = document.getElementById('topo-kids');
+  const kidsLane = document.getElementById('topo-lane-kids');
   const core = document.getElementById('topo-core');
-  const rateEl = document.getElementById('topo-rate');
+  const inCount = document.getElementById('topo-in');
+  const outCount = document.getElementById('topo-out');
   const sparkBars = [...document.getElementById('topo-spark').children];
   const nodeFor = (key) => svg.querySelector('[data-svc="' + key + '"]');
   const edgeFor = (key) => document.getElementById('edge-out-' + key);
+  const kidFor = (index) => kidLayer.querySelector('[data-ep="' + index + '"]');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---- opening a system ----------------------------------------------------------------------
+
+  let openKey = null;
+
+  /** One call: what it is, who makes it, and how it has gone so far. */
+  const kidMarkup = (endpoint, y) =>
+    '<g class="kid" data-ep="' + endpoint.index + '" transform="translate(' + KID.x + ',' + round(y) + ')">' +
+    '<rect class="card" width="' + KID.w + '" height="' + KID.h + '" rx="11"/>' +
+    '<circle class="led" cx="16" cy="29" r="4.5"/>' +
+    '<text class="ep-call" x="30" y="22">' + endpoint.method + ' ' + endpoint.path.replace(/^\/api/, '') + '</text>' +
+    '<text class="ep-who" x="30" y="36">' + endpoint.caller + '</text>' +
+    '<text class="ep-stat" x="30" y="50">not called yet</text>' +
+    '<title>' + endpoint.method + ' ' + endpoint.path + ' — ' + endpoint.caller + '. ' + endpoint.note + '</title>' +
+    button('power', KID.w - 52, 29, POWER, endpoint.path + ': down / live') +
+    button('slow', KID.w - 24, 29, CLOCK, endpoint.path + ': slow / live') +
+    '</g>';
+
+  /**
+   * Open one system's calls, or close the one that is open.
+   *
+   * They fan out from the card they belong to, each on its own wire, so a call is a place on the
+   * map rather than a line of text — and the beam that reaches the system carries on into whichever
+   * one it was for.
+   */
+  function openSystem(key) {
+    openKey = key;
+    for (const service of SERVICES) nodeFor(service.key).classList.toggle('open', service.key === key);
+    kidsLane.setAttribute('opacity', key ? 1 : 0);
+    if (!key) {
+      kidLayer.innerHTML = '';
+      moveCamera(VIEW.closed);
+      return;
+    }
+    const endpoints = ENDPOINTS[key];
+    const index = SERVICES.findIndex((service) => service.key === key);
+    const span = endpoints.length * KID.h + (endpoints.length - 1) * KID.gap;
+    // Centred on the card they came from, then kept inside the frame for the top and bottom two.
+    const top = Math.min(Math.max(10, svY(index) + SV.h / 2 - span / 2), VIEW.closed[3] - 10 - span);
+    const y = (i) => top + i * (KID.h + KID.gap);
+    kidLayer.innerHTML =
+      endpoints.map((endpoint, i) =>
+        '<path class="edge kid-wire" id="kid-wire-' + i + '" d="' +
+        curve(SV.x + SV.w, svY(index) + SV.h / 2, KID.x, y(i) + KID.h / 2) + '"/>').join('') +
+      endpoints.map((endpoint, i) => kidMarkup(endpoint, y(i))).join('');
+    drawIn();
+    paintTelemetry();
+    paintEndpoints();
+    moveCamera(VIEW.open);
+  }
+
+  /** The wires draw themselves out to the cards, one after another. */
+  function drawIn() {
+    if (reducedMotion) return;
+    kidLayer.querySelectorAll('.kid-wire').forEach((wire, i) => {
+      const length = wire.getTotalLength();
+      wire.style.strokeDasharray = length;
+      wire.style.strokeDashoffset = length;
+      wire.style.transition = 'stroke-dashoffset .42s ease ' + i * 70 + 'ms';
+      wire.getBoundingClientRect(); // the reflow that makes the next line a transition, not a jump
+      wire.style.strokeDashoffset = 0;
+    });
+    kidLayer.querySelectorAll('.kid').forEach((kid, i) => {
+      kid.style.opacity = 0;
+      kid.style.transition = 'opacity .3s ease ' + (120 + i * 70) + 'ms';
+      kid.getBoundingClientRect();
+      kid.style.opacity = 1;
+    });
+  }
+
+  let camera = VIEW.closed.slice();
+  let cameraMove = 0;
+
+  /** Pan by tweening the viewBox: an SVG has no other camera, and four numbers is the whole of it. */
+  function moveCamera(to) {
+    const from = camera.slice();
+    const started = performance.now();
+    const duration = reducedMotion ? 0 : 420;
+    const id = (cameraMove += 1);
+    const step = (now) => {
+      if (id !== cameraMove) return;
+      const t = duration ? Math.min(1, (now - started) / duration) : 1;
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      camera = from.map((value, i) => value + (to[i] - value) * eased);
+      svg.setAttribute('viewBox', camera.map(round).join(' '));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
 
   // ---- what the app is doing -----------------------------------------------------------------
 
   let rules = [];
   let polling = true;
-  const seen = new Set();
-  const calls = new Map(SERVICES.map((s) => [s.key, 0]));
+  let watermark = 0; // the last log entry adopted, by sequence number
+  const calls = new Map();
+  const totals = { in: 0, out: 0 };
+  const lastCall = new Map();
+  const endpointStats = new Map(); // endpoint id -> { count, last }
   const beats = []; // when each call landed, for the sparkline
   let primed = false;
 
@@ -1169,41 +1456,95 @@
    * contradict the one thing the fault card is most careful to say.
    */
   const outcomeOf = (entry) => (entry.status >= 500 ? 'bad' : entry.status >= 400 ? 'warn' : 'ok');
+  const inkFor = (outcome) => (outcome === 'ok' ? '' : 'var(--' + (outcome === 'bad' ? 'down' : 'slow') + ')');
 
   /** How long the dot takes: the call's own latency, floored so an instant one is still watchable. */
   const flightMs = (took) => Math.min(3200, Math.max(650, 650 + (took || 0) * 0.28));
 
+  /** Which of that system's endpoints this call was — the same test the server used to route it. */
+  const endpointFor = (entry) =>
+    (ENDPOINTS[entry.service] ?? []).find((endpoint) => endpoint.method === entry.method && endpoint.re.test(entry.path));
+
   function applyLog(entries) {
-    const fresh = [];
-    for (const entry of entries) {
-      const key = [entry.at, entry.service, entry.method, entry.path, entry.status, entry.tookMs].join('|');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      fresh.push(entry);
+    // A log that has gone backwards is a server that restarted (or a `DELETE /__admin/requests`
+    // from somewhere else): its numbering starts again, and holding the old high-water mark would
+    // ignore every call from here on.
+    const newest = entries.length ? entries[entries.length - 1].seq : watermark;
+    if (newest < watermark) {
+      watermark = 0;
+      primed = false;
     }
-    // The log is capped server-side, so anything not in the batch cannot come back: dropping the
-    // rest of the set is safe, and keeps it from growing for the length of the session.
-    if (seen.size > 600) {
-      seen.clear();
-      for (const entry of entries) seen.add([entry.at, entry.service, entry.method, entry.path, entry.status, entry.tookMs].join('|'));
-    }
+    const fresh = entries.filter((entry) => entry.seq > watermark);
     if (!fresh.length) return;
+    watermark = fresh[fresh.length - 1].seq;
     for (const entry of fresh) beats.push(Date.parse(entry.at) || Date.now());
     fresh.forEach((entry, i) => {
-      calls.set(entry.service, (calls.get(entry.service) ?? 0) + 1);
       const outcome = outcomeOf(entry);
-      const tel = document.getElementById('tel-' + entry.service);
-      const count = document.getElementById('count-' + entry.service);
-      if (tel) {
-        fitCall(tel, entry);
-        tel.style.fill = outcome === 'ok' ? '' : 'var(--' + (outcome === 'bad' ? 'down' : 'slow') + ')';
+      const inbound = entry.direction === 'in';
+      totals[inbound ? 'in' : 'out'] += 1;
+      calls.set(entry.service, (calls.get(entry.service) ?? 0) + 1);
+      if (!inbound) lastCall.set(entry.service, entry);
+      const endpoint = inbound ? null : endpointFor(entry);
+      if (endpoint) {
+        const stat = endpointStats.get(endpoint.id) ?? { count: 0, last: null };
+        stat.count += 1;
+        stat.last = entry;
+        endpointStats.set(endpoint.id, stat);
       }
-      if (count) count.textContent = '×' + calls.get(entry.service);
       // The first tick after a reload inherits a log that is history: adopt it, do not replay it.
-      if (primed) setTimeout(() => topoPulse('edge-out-' + entry.service, outcome, entry.tookMs), Math.min(i, 9) * 70);
+      if (!primed) return;
+      const flight = flightMs(entry.tookMs);
+      setTimeout(() => {
+        topoPulse(inbound ? 'edge-in-' + entry.service : 'edge-out-' + entry.service, outcome, entry.tookMs);
+        // Where the beam goes when a system is open: on down the wire of the call it was for. Not
+        // for a 5xx — that dot bursts halfway, and a card lighting up behind it would say the call
+        // arrived after the picture just said it never did.
+        if (endpoint && openKey === entry.service && outcome !== 'bad') {
+          setTimeout(() => {
+            topoPulse('kid-wire-' + endpoint.index, outcome, 120);
+            setTimeout(() => flashKid(endpoint, outcome), flightMs(120) * 0.9);
+          }, flight * 0.95);
+        }
+        if (inbound) setTimeout(() => flash(core), flight * 0.9);
+      }, Math.min(i, 9) * 70);
     });
-    if (primed) flash(core);
+    paintTelemetry();
     primed = true;
+  }
+
+  /** Every number the log put on the picture — redrawn whole, since a system opens without a call. */
+  function paintTelemetry() {
+    inCount.textContent = totals.in;
+    outCount.textContent = totals.out;
+    for (const channel of CHANNELS) {
+      const count = calls.get(channel.key) ?? 0;
+      document.getElementById('count-' + channel.key).textContent = count ? '×' + count : '';
+    }
+    for (const service of SERVICES) {
+      const count = calls.get(service.key) ?? 0;
+      document.getElementById('count-' + service.key).textContent = count ? '×' + count : '';
+      const tel = document.getElementById('tel-' + service.key);
+      const last = lastCall.get(service.key);
+      if (last) {
+        fitCall(tel, last);
+        tel.style.fill = inkFor(outcomeOf(last));
+      } else {
+        tel.textContent = service.sub;
+        tel.style.fill = '';
+      }
+    }
+    if (!openKey) return;
+    for (const endpoint of ENDPOINTS[openKey]) {
+      const kid = kidFor(endpoint.index);
+      if (!kid) continue;
+      const stat = endpointStats.get(endpoint.id);
+      const line = kid.querySelector('.ep-stat');
+      line.textContent = stat
+        ? '×' + stat.count + ' · last ' + stat.last.status + ' in ' + stat.last.tookMs + 'ms'
+        : 'not called yet';
+      line.style.fill = stat ? inkFor(outcomeOf(stat.last)) : '';
+      kid.classList.toggle('quiet', !stat);
+    }
   }
 
   function applyRules(next) {
@@ -1220,6 +1561,7 @@
       }
       if (state === 'down' || state === 'slow') broken += 1;
     }
+    paintEndpoints();
     const narrow = rules.filter((rule) => rule.path || rule.method).length;
     topoNote.textContent = [
       broken ? broken + ' broken' : '',
@@ -1232,8 +1574,8 @@
    *
    * Only a rule that covers the *whole* service can order `down` or `slow` — one narrowed to a path
    * or a method breaks some of its calls and not others, and a lamp that called that "down" would
-   * be lying about the ones still landing. Those show as `rule` instead, which is also what a
-   * fault added from the card below looks like.
+   * be lying about the ones still landing. Those show as `rule` instead: open the system and the
+   * call it actually breaks is lit.
    */
   function stateOf(key) {
     const mine = rules.filter((rule) => !rule.service || rule.service === key);
@@ -1242,6 +1584,48 @@
     if (broad.some((rule) => rule.delayMs)) return { state: 'slow', broad };
     if (mine.length) return { state: 'rule', broad };
     return { state: 'live', broad };
+  }
+
+  const matchesPath = (pattern, path) => {
+    try {
+      return new RegExp(pattern).test(path);
+    } catch {
+      return false; // an unfinished regex in the fault card is not a order on anything
+    }
+  };
+
+  /**
+   * The rules that order one call — by the server's own predicate, applied to a concrete path of
+   * that shape. So `^/api/reservations` typed into the card below lights both of Reservations's, which is
+   * exactly what it will do to the traffic.
+   */
+  const rulesOrdering = (endpoint) =>
+    rules.filter((rule) =>
+      (!rule.service || rule.service === endpoint.service) &&
+      (!rule.method || rule.method.toUpperCase() === endpoint.method) &&
+      (!rule.path || matchesPath(rule.path, endpoint.sample)) &&
+      (rule.times === undefined || rule.times > 0));
+
+  /** The first rule that orders it, and only that one — `faultFor` stops at the first match too, so
+   *  a card showing the second of two overlapping rules would show a fault it will not get. */
+  function endpointState(endpoint) {
+    const rule = rulesOrdering(endpoint)[0];
+    if (!rule) return 'live';
+    return rule.status ? 'down' : rule.delayMs ? 'slow' : 'live';
+  }
+
+  function paintEndpoints() {
+    if (!openKey) return;
+    for (const endpoint of ENDPOINTS[openKey]) {
+      const kid = kidFor(endpoint.index);
+      const wire = document.getElementById('kid-wire-' + endpoint.index);
+      if (!kid) continue;
+      const state = endpointState(endpoint);
+      for (const el of [kid, wire]) {
+        el.classList.toggle('is-down', state === 'down');
+        el.classList.toggle('is-slow', state === 'slow');
+      }
+    }
   }
 
   // ---- the beam ------------------------------------------------------------------------------
@@ -1307,6 +1691,14 @@
     setTimeout(() => element.classList.remove('hit'), 320);
   };
 
+  function flashKid(endpoint, outcome) {
+    if (openKey !== endpoint.service || reducedMotion) return;
+    const kid = kidFor(endpoint.index);
+    if (!kid) return;
+    kid.classList.add('hit', outcome);
+    setTimeout(() => kid.classList.remove('hit', outcome), 460);
+  }
+
   /** The last 42 seconds, one bar per 1.5s — the app's own pulse, not this page's. */
   function drawSpark() {
     const now = Date.now();
@@ -1324,58 +1716,137 @@
       sparkBars[i].setAttribute('y', SPARK.base - height);
       sparkBars[i].setAttribute('opacity', count ? 1 : 0.35);
     });
-    const minute = beats.filter((at) => at > now - 60000).length;
-    rateEl.textContent = minute ? minute + ' calls in the last minute' : 'quiet';
   }
 
   // ---- the clicks ----------------------------------------------------------------------------
 
+  /** What the two switches mean, which is a choice: the bar carries the status and the delay, so
+   *  the same click can be a gateway timeout or a refusal the app is meant to accept as an answer. */
+  const brokenWith = () => ({ status: Number(statusSelect.value), body: 'Injected ' + statusSelect.value + ' from Jarfish' });
+  const slowWith = () => ({ delayMs: Number(delaySelect.value) });
+
   /**
-   * Put one service into a state, by leaving exactly the rules that state means.
+   * Delete rules one at a time, the last one through `send` when it is the one worth reading.
    *
-   * The removals go out quietly and the last meaningful call through `send`, so the response panel
-   * shows the rule you just made (or the delete that healed it) rather than the housekeeping.
+   * The housekeeping goes out quietly so the response panel shows the rule you just made — or the
+   * delete that healed it — rather than the four calls around it.
    */
-  async function setService(key, next) {
-    const { broad } = stateOf(key);
-    for (let i = 0; i < broad.length; i += 1) {
-      const last = i === broad.length - 1 && next === 'live';
-      if (last) await send('DELETE', '/__admin/faults/' + broad[i].id);
-      else await fetch('/__admin/faults/' + broad[i].id, { method: 'DELETE' });
+  async function drop(doomed, loud) {
+    for (let i = 0; i < doomed.length; i += 1) {
+      const last = i === doomed.length - 1 && loud;
+      if (last) await send('DELETE', '/__admin/faults/' + doomed[i].id);
+      else await fetch('/__admin/faults/' + doomed[i].id, { method: 'DELETE' });
     }
-    if (next === 'down') await send('POST', '/__admin/faults', { service: key, status: 503, body: key + ' is down' });
-    if (next === 'slow') await send('POST', '/__admin/faults', { service: key, delayMs: 8000 });
+  }
+
+  /** Put one whole system into a state, by leaving exactly the rules that state means. */
+  async function setService(key, next) {
+    await drop(stateOf(key).broad, next === 'live');
+    if (next === 'down') await send('POST', '/__admin/faults', { service: key, ...brokenWith() });
+    if (next === 'slow') await send('POST', '/__admin/faults', { service: key, ...slowWith() });
     await topoTick();
+  }
+
+  /**
+   * The same, for one call rather than one system.
+   *
+   * Healing drops every *narrowed* rule that orders this call — including one wide enough to order
+   * its neighbours, since leaving it would leave this one broken. A whole-system rule is never
+   * touched from here: that switch is on the system's own card, where you can see it.
+   */
+  async function setEndpoint(endpoint, next) {
+    await drop(rulesOrdering(endpoint).filter((rule) => rule.path || rule.method), next === 'live');
+    const rule = { service: endpoint.service, method: endpoint.method, path: endpoint.match };
+    if (next === 'down') await send('POST', '/__admin/faults', { ...rule, ...brokenWith() });
+    if (next === 'slow') await send('POST', '/__admin/faults', { ...rule, ...slowWith() });
+    await topoTick();
+  }
+
+  /** The last call to this endpoint, in full — the idempotency key included, which is the whole
+   *  story on a retry and is nowhere else on the picture. */
+  function showEndpoint(endpoint) {
+    const stat = endpointStats.get(endpoint.id);
+    reqEl.textContent = endpoint.method + ' ' + endpoint.path + '  ·  ' + endpoint.caller;
+    statusEl.textContent = stat ? stat.last.status + ' · ' + stat.last.tookMs + 'ms' : '';
+    statusEl.className = stat ? (outcomeOf(stat.last) === 'ok' ? 'ok' : 'bad') : '';
+    show(stat
+      ? JSON.stringify(stat.last, null, 2)
+      : 'No call to ' + endpoint.method + ' ' + endpoint.path + ' in the log yet.\n\n' + endpoint.note + '\nCalled by ' + endpoint.caller + '.');
   }
 
   async function fireChannel(key) {
     const node = svg.querySelector('[data-ch="' + key + '"]');
     node.classList.add('busy');
-    if (!reducedMotion) topoPulse('edge-in-' + key, 'ok', 400);
     const request = key === 'deposit'
       ? { path: '/__admin/simulate/deposit', body: {} }
       : { path: '/__admin/simulate/orders', body: { channel: key } };
     await send('POST', request.path, request.body);
     node.classList.remove('busy');
-    flash(core);
+    // No pulse from here: the push is in the log now, and the next tick draws it like everything
+    // else — so the same document sent from the form below, or from curl, flies down the same wire.
     await topoTick();
   }
 
+  /** Which state a button asks for — the two switches are named for the thing, the states for what
+   *  it does to the calls. A click on neither is a click on the card itself. */
+  const wants = (event) => {
+    const kind = event.target.closest('[data-act]')?.dataset.act;
+    return kind === 'slow' ? 'slow' : kind === 'power' ? 'down' : null;
+  };
+
   svg.addEventListener('click', (event) => {
+    const kid = event.target.closest('[data-ep]');
+    if (kid && openKey) {
+      const endpoint = ENDPOINTS[openKey][Number(kid.dataset.ep)];
+      const next = wants(event);
+      if (!next) return showEndpoint(endpoint);
+      return setEndpoint(endpoint, endpointState(endpoint) === next ? 'live' : next);
+    }
     const service = event.target.closest('[data-svc]');
     if (service) {
       const key = service.dataset.svc;
-      const { state } = stateOf(key);
-      const wants = event.target.closest('[data-act="slow"]') ? 'slow' : 'down';
-      return setService(key, state === wants ? 'live' : wants);
+      const next = wants(event);
+      if (!next) return openSystem(openKey === key ? null : key);
+      return setService(key, stateOf(key).state === next ? 'live' : next);
     }
     const channel = event.target.closest('[data-ch]');
     if (channel) return fireChannel(channel.dataset.ch);
     return undefined;
   });
 
+  // Hovering a call says what it is *for*, in the line that would otherwise repeat the legend.
+  svg.addEventListener('mouseover', (event) => {
+    const kid = event.target.closest('[data-ep]');
+    if (!kid || !openKey) return;
+    const endpoint = ENDPOINTS[openKey][Number(kid.dataset.ep)];
+    hintEl.textContent = endpoint.method + ' ' + endpoint.path + ' — ' + endpoint.note;
+  });
+  svg.addEventListener('mouseout', (event) => {
+    if (event.target.closest('[data-ep]')) hintEl.innerHTML = hintDefault;
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && openKey) openSystem(null);
+  });
+
   document.getElementById('topo-heal').addEventListener('click', async () => {
     await send('DELETE', '/__admin/faults');
+    await topoTick();
+  });
+
+  // Counting from now: the server's log is the count, so emptying it is the reset — and then the
+  // numbers on the picture and the numbers in `GET /__admin/requests` still agree.
+  document.getElementById('topo-reset').addEventListener('click', async () => {
+    await send('DELETE', '/__admin/requests');
+    totals.in = 0;
+    totals.out = 0;
+    calls.clear();
+    lastCall.clear();
+    endpointStats.clear();
+    beats.length = 0;
+    primed = false;
+    paintTelemetry();
+    drawSpark();
     await topoTick();
   });
 

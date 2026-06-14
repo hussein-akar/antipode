@@ -45,6 +45,7 @@ const jarfishFile = join(dirname(fileURLToPath(import.meta.url)), 'jarfish.html'
 const port = Number(process.env.MOCK_PORT || 8090);
 const requestLogLimit = Number(process.env.MOCK_REQUEST_LOG_LIMIT || 500);
 const requestLog = [];
+let sequence = 0;
 
 const faults = () => storeFor('faults');
 
@@ -242,7 +243,9 @@ async function handle(req, res) {
     const matched = resolve(adminRoutes, method, pathname);
     if (!matched) return writeResult(res, text(404, `No admin route for ${method} ${pathname}\n\n${index()}`));
     const result = await matched.route.handler({ ...ctx, params: matched.params });
-    return writeResult(res, result);
+    const responseBody = writeResult(res, result);
+    recordInbound({ pathname, method, result, responseBody, started });
+    return undefined;
   }
 
   for (const service of services) {
@@ -267,9 +270,9 @@ async function handle(req, res) {
 
 function record({ service, method, pathname, idempotencyKey, body, result, responseBody, fault, started }) {
   const took = Date.now() - started;
-  requestLog.push({
-    at: new Date(started).toISOString(),
+  push({
     service,
+    direction: 'out',
     method,
     path: pathname,
     status: result.status,
@@ -278,11 +281,54 @@ function record({ service, method, pathname, idempotencyKey, body, result, respo
     response: responseBody ? tryParse(responseBody) : null,
     fault: fault?.id ?? null,
     tookMs: took,
+    started,
   });
-  if (requestLog.length > requestLogLimit) requestLog.splice(0, requestLog.length - requestLogLimit);
   const key = idempotencyKey ? ` key=${idempotencyKey}` : '';
   const injected = fault ? ` (fault ${fault.id})` : '';
   console.log(`[${service}] ${method} ${pathname} -> ${result.status}${key}${injected} ${took}ms`);
+}
+
+/**
+ * The other direction, in the same log.
+ *
+ * `GET /__admin/requests` used to answer only "what did the app call us for", which is half a
+ * picture: a document pushed through Scan intake is the same kind of fact — one delivery, over one
+ * transport, with a time and an outcome — pointing the other way, and nothing recorded it. So a
+ * simulate call lands here too, marked `direction: "in"`, and **one entry per delivery, not per
+ * request**: `count=3` is three documents through three channels, and a reader that drew one would
+ * be under-counting the traffic it is watching. Bodies are left off — a simulation echoes the whole
+ * document back, and 500 of those is not a log, it is a heap.
+ */
+function recordInbound({ pathname, method, result, responseBody, started }) {
+  const channels = deliveredChannels(pathname, result, responseBody ? tryParse(responseBody) : null);
+  const took = Date.now() - started;
+  channels.forEach((channel) =>
+    push({ service: channel, direction: 'in', method, path: pathname, status: result.status, tookMs: took, started }),
+  );
+}
+
+const SIMULATED_DOCUMENTS = /^\/__admin\/simulate\/(claims?|scan-intake|queue-intake|partner-feed|manual)$/;
+const SIMULATED_FEED = /^\/__admin\/simulate\/(deposits?|hold-release)$/;
+
+/** Which channels this admin call actually pushed something through — none, for the rest of them. */
+function deliveredChannels(pathname, result, parsed) {
+  if (SIMULATED_FEED.test(pathname)) {
+    // Each record is its own Kafka delivery, with its own offset and so its own idempotency key.
+    return result.status < 400 ? new Array(Number(parsed?.count) || 1).fill('deposit') : [];
+  }
+  if (!SIMULATED_DOCUMENTS.test(pathname)) return [];
+  // `ok` is null for a dry run: nothing was delivered, so nothing arrived.
+  return (Array.isArray(parsed?.results) ? parsed.results : []).filter((entry) => entry.ok === true).map((entry) => entry.channel);
+}
+
+/**
+ * One entry, with the sequence number a reader dedupes on. Two deliveries of the same simulate call
+ * are identical in every other field — same instant, same path, same outcome — so a fingerprint
+ * would silently collapse them into one.
+ */
+function push({ started, ...entry }) {
+  requestLog.push({ seq: (sequence += 1), at: new Date(started).toISOString(), ...entry });
+  if (requestLog.length > requestLogLimit) requestLog.splice(0, requestLog.length - requestLogLimit);
 }
 
 const tryParse = (value) => {

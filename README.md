@@ -45,11 +45,17 @@ profile to point every real adapter at it:
 Then open <http://localhost:8090/> for **Jarfish**, this server's console — every endpoint below as a form, with the
 options in dropdowns and the response beside them. It opens on a **live map**: MyService in the
 middle, the channels that call it on the left, the six systems it calls on the right, each with a
-lamp. Every call the app makes travels its wire as it happens, at the speed it actually took, so a
-slow system is something you watch rather than read. **Clicking a system takes it down** (a `503`
-rule), the clock beside it makes it slow (`delayMs`), and clicking again brings it back — which is
-worth doing while traffic is flowing, because the call you just broke visibly dies short of the
-node. Clicking a channel pushes one document through it. Below that, the id fields offer the
+lamp. Every call travels its wire as it happens, at the speed it actually took, so a slow system is
+something you watch rather than read — and it travels **in both directions**, because a document
+pushed through Scan intake is traffic too: the core counts `in` and `out` separately, and `reset counts`
+empties the log they are read from. **Clicking a system fans out the calls we make on it**, each on
+its own wire to the right: what it is, who in the app makes it, how many times and what the last one
+answered — click one for that call in full, idempotency key included. The power button breaks a
+call, or the whole system if you press the one on its card; the clock makes it slow; `down` and
+`slow` in the bar decide *how* (a `504` behaves nothing like the `422` the app accepts as an answer,
+and 3s versus 8s straddles its own read timeout). Clicking again brings it back — worth doing while
+traffic is flowing, because the call you just broke visibly dies short of the node. `Esc` closes the
+system again. Clicking a channel pushes one document through it. Below that, the id fields offer the
 customers and accounts that exist, URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the
 form you are in. It is `jarfish.html`, served from disk on each request, so editing it needs no
 restart.
@@ -571,8 +577,8 @@ it — recreate the stack for a clean slate.
 |---|---|
 | `GET /__admin/state` · `GET|PUT /__admin/state/{system}` | read / replace state |
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to `seed/` |
-| `GET /__admin/requests?service=&limit=` | what the app actually sent (in memory, last 500) |
-| `DELETE /__admin/requests` | clear the log |
+| `GET /__admin/requests?service=&limit=` | every call over the wire in either direction (in memory, last 500) |
+| `DELETE /__admin/requests` | clear the log — which is where Jarfish's counts come from, so it is also the reset |
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
 | `GET /__admin/simulate` · `POST /__admin/simulate/{claims\|scan-intake\|queue-intake\|partner-feed}` | [publish a document into the app](#simulating-inbound-documents) |
 | `POST /__admin/simulate/{deposit\|hold-release}` | [credit an account and announce it on Balances's feed](#simulating-account-operations) |
@@ -584,6 +590,14 @@ it — recreate the stack for a clean slate.
 | `POST /__admin/fees/fees/{feeId}/charge` | publish `CHARGED` now |
 | `POST /__admin/fees/fees/{feeId}/refund` | publish `REFUNDED` (`{"amount":"10.00"}`) |
 | `POST /__admin/fees/noise` | a notification of a *different* fee type — the listener must ignore it |
+
+**The request log runs both ways.** An entry carries `direction`: `"out"` is a call the app made to
+one of these systems (with its `request`, `response` and `idempotencyKey`), `"in"` is a document or
+account operation pushed into the app through a channel, one entry **per delivery** — `count=3` is
+three — and named by that channel (`scan-intake`, `queue-intake`, `partner-feed`, `manual`, `deposit`).
+Inbound entries carry no bodies: a simulation echoes the whole document back, and 500 of those is a
+heap, not a log. Every entry has a `seq`, which is what a reader should dedupe on; two deliveries of
+one simulate call agree in every other field.
 
 ### Fault injection
 
@@ -609,10 +623,14 @@ curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
 The app times out at 5s and retries under the same key; the mock is still holding exactly one
 payment. Check with `GET /__admin/state/balances` — `attempts` counts the resends.
 
-**Jarfish's map is the blunt end of this.** A click on a system posts `{"service":…,"status":503}`,
+**Jarfish's map is both ends of this.** A system's power button posts `{"service":…,"status":503}`,
 the clock beside it posts `{"service":…,"delayMs":8000}`, and clicking again deletes *that* rule by
 id — so a rule you narrowed to a path or a method is left alone, and the lamp draws it as a rule
-rather than an outage: it breaks some of that system's calls and not others.
+rather than an outage: it breaks some of that system's calls and not others. Open the system and the
+same two buttons sit on each endpoint, posting the narrow rule instead — `method` plus the `path`
+regex for that one route, which is the rule the curl above writes by hand. It reads the other
+direction too: a rule you did write by hand lights the rows it claims, tested against a concrete
+path of that shape and taking the first match, exactly as the server picks one.
 
 ## Not covered
 
