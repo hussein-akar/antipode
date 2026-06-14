@@ -43,10 +43,16 @@ profile to point every real adapter at it:
 ```
 
 Then open <http://localhost:8090/> for **Jarfish**, this server's console — every endpoint below as a form, with the
-options in dropdowns and the response beside them. The id fields offer the customers and accounts
-the app has actually asked about (read from the request log, so the list stays small and current),
-URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the form you are in. It is
-`jarfish.html`, served from disk on each request, so editing it needs no restart.
+options in dropdowns and the response beside them. It opens on a **live map**: MyService in the
+middle, the channels that call it on the left, the six systems it calls on the right, each with a
+lamp. Every call the app makes travels its wire as it happens, at the speed it actually took, so a
+slow system is something you watch rather than read. **Clicking a system takes it down** (a `503`
+rule), the clock beside it makes it slow (`delayMs`), and clicking again brings it back — which is
+worth doing while traffic is flowing, because the call you just broke visibly dies short of the
+node. Clicking a channel pushes one document through it. Below that, the id fields offer the
+customers and accounts that exist, URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the
+form you are in. It is `jarfish.html`, served from disk on each request, so editing it needs no
+restart.
 
 **The world starts empty and persists.** There is no seeded cast: `POST /__admin/reset` leaves a
 world with nobody in it, and you build the one you want ([Building a world](#building-a-world)).
@@ -567,7 +573,7 @@ it — recreate the stack for a clean slate.
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to `seed/` |
 | `GET /__admin/requests?service=&limit=` | what the app actually sent (in memory, last 500) |
 | `DELETE /__admin/requests` | clear the log |
-| `GET|POST|DELETE /__admin/faults` | fault injection, below |
+| `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
 | `GET /__admin/simulate` · `POST /__admin/simulate/{claims\|scan-intake\|queue-intake\|partner-feed}` | [publish a document into the app](#simulating-inbound-documents) |
 | `POST /__admin/simulate/{deposit\|hold-release}` | [credit an account and announce it on Balances's feed](#simulating-account-operations) |
 | `GET /` · `GET /__admin/jarfish` | Jarfish, the console — every endpoint here as a form |
@@ -602,6 +608,11 @@ curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
 
 The app times out at 5s and retries under the same key; the mock is still holding exactly one
 payment. Check with `GET /__admin/state/balances` — `attempts` counts the resends.
+
+**Jarfish's map is the blunt end of this.** A click on a system posts `{"service":…,"status":503}`,
+the clock beside it posts `{"service":…,"delayMs":8000}`, and clicking again deletes *that* rule by
+id — so a rule you narrowed to a path or a method is left alone, and the lamp draws it as a rule
+rather than an outage: it breaks some of that system's calls and not others.
 
 ## Not covered
 

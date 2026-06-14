@@ -155,6 +155,7 @@
     overflow: hidden;
     color: var(--tink);
     border-color: var(--tline);
+    user-select: none;
     background:
       radial-gradient(88% 120% at 50% -12%, #17222e 0%, rgba(10, 14, 19, 0) 68%),
       linear-gradient(#0b1016, #090d12);
@@ -194,7 +195,7 @@
   .topo .node:hover .card { fill: rgba(140, 180, 220, 0.11); stroke: rgba(126, 166, 204, 0.5); }
   .topo .nm { font-size: 13px; font-weight: 600; fill: var(--tink); }
   .topo .sb { font-size: 10px; fill: var(--tmuted); }
-  .topo .tel { font-family: var(--mono); font-size: 9.5px; fill: var(--tmuted); }
+  .topo .tel { font-family: var(--mono); font-size: 9px; fill: var(--tmuted); }
   .topo .led { fill: var(--live); filter: url(#topo-glow); }
   .topo .edge { fill: none; stroke: rgba(126, 166, 204, 0.22); stroke-width: 1.2; }
   .topo .is-slow .led { fill: var(--slow); }
@@ -219,6 +220,7 @@
   .topo .bar-tick { fill: rgba(92, 184, 255, 0.55); }
   .topo .pulse { fill: var(--beam); filter: url(#topo-glow); }
   .topo .pulse.bad { fill: var(--down); }
+  .topo .pulse.warn { fill: var(--slow); }
   .topo .burst { fill: none; stroke: var(--down); stroke-width: 1.6; }
   .topo .lane { font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; fill: rgba(127, 147, 168, 0.75); }
   @media (prefers-reduced-motion: reduce) {
@@ -596,7 +598,9 @@
       <p class="hint">
         Narrow with any of service / method / path (a regex). <code>delayMs</code> alone is latency,
         not failure — the handler still runs, which is how a response timeout is driven against a
-        call that does eventually land.
+        call that does eventually land. A rule narrowed to a path or a method is one the map draws
+        as a rule rather than an outage: it breaks some of that system's calls and not others.
+        <strong>Taking a whole system down or slow is a click on the map above.</strong>
       </p>
       <form id="f-fault">
         <div class="row">
@@ -1047,7 +1051,7 @@
   ];
 
   const CH = { x: 24, w: 190, h: 52, top: 68, gap: 20 };
-  const SV = { x: 790, w: 226, h: 56, top: 30, gap: 16 };
+  const SV = { x: 766, w: 250, h: 56, top: 30, gap: 16 };
   const CORE = { x: 420, y: 163, w: 200, h: 150 };
   const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: 118 };
 
@@ -1111,7 +1115,9 @@
       '<rect class="card" width="' + SV.w + '" height="' + SV.h + '" rx="11"/>' +
       '<circle class="led" cx="16" cy="28" r="4.5"/>' +
       '<text class="nm" x="30" y="24">' + s.name + '</text>' +
+      '<text class="tel" x="' + (SV.w - 68) + '" y="24" text-anchor="end" id="count-' + s.key + '"></text>' +
       '<text class="tel" x="30" y="40" id="tel-' + s.key + '">' + s.sub + '</text>' +
+      '<title>' + s.key + ' — ' + s.sub + '. Click to take it down; the clock makes it slow.</title>' +
       button('power', SV.w - 52, SV.h / 2, POWER, s.name + ': down (503) / live') +
       button('slow', SV.w - 24, SV.h / 2, CLOCK, s.name + ': slow (8s) / live') +
       '</g>').join('') +
@@ -1135,8 +1141,37 @@
   const beats = []; // when each call landed, for the sparkline
   let primed = false;
 
-  /** Long ids say nothing at 9.5px, and they are what makes a path too wide for the card. */
-  const shortPath = (path) => path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '…');
+  /** Long ids say nothing at this size, and they are what makes a path too wide for the card. */
+  const shortPath = (path) => path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '…').replace(/^\/api/, '');
+
+  /**
+   * A call, in the space between the name and the buttons.
+   *
+   * Trimmed from the *left*, because the tail is what distinguishes `/reservations` from `/reservations/…/release`
+   * — and measured rather than counted, since the status and the method are not a fixed width.
+   */
+  function fitCall(element, entry) {
+    const head = entry.method + ' ';
+    const tail = ' → ' + entry.status;
+    let path = shortPath(entry.path);
+    element.textContent = head + path + tail;
+    while (path.length > 3 && element.getComputedTextLength() > SV.w - 98) {
+      path = '…' + path.slice(path.startsWith('…') ? 2 : 1);
+      element.textContent = head + path + tail;
+    }
+  }
+
+  /**
+   * A 5xx never arrived; a 4xx arrived and said no, which is not the same thing.
+   *
+   * Read from the status alone and never from `fault` — an injected outage *is* its status, and a
+   * rule with only `delayMs` is latency: that call does land, and calling it a failure here would
+   * contradict the one thing the fault card is most careful to say.
+   */
+  const outcomeOf = (entry) => (entry.status >= 500 ? 'bad' : entry.status >= 400 ? 'warn' : 'ok');
+
+  /** How long the dot takes: the call's own latency, floored so an instant one is still watchable. */
+  const flightMs = (took) => Math.min(3200, Math.max(650, 650 + (took || 0) * 0.28));
 
   function applyLog(entries) {
     const fresh = [];
@@ -1156,14 +1191,16 @@
     for (const entry of fresh) beats.push(Date.parse(entry.at) || Date.now());
     fresh.forEach((entry, i) => {
       calls.set(entry.service, (calls.get(entry.service) ?? 0) + 1);
-      const failed = Boolean(entry.fault) || entry.status >= 500;
+      const outcome = outcomeOf(entry);
       const tel = document.getElementById('tel-' + entry.service);
+      const count = document.getElementById('count-' + entry.service);
       if (tel) {
-        tel.textContent = '\u00d7' + calls.get(entry.service) + '  ' + entry.method + ' ' + shortPath(entry.path) + ' \u2192 ' + entry.status;
-        tel.style.fill = failed ? 'var(--down)' : '';
+        fitCall(tel, entry);
+        tel.style.fill = outcome === 'ok' ? '' : 'var(--' + (outcome === 'bad' ? 'down' : 'slow') + ')';
       }
+      if (count) count.textContent = '×' + calls.get(entry.service);
       // The first tick after a reload inherits a log that is history: adopt it, do not replay it.
-      if (primed) setTimeout(() => topoPulse('edge-out-' + entry.service, failed), Math.min(i, 9) * 70);
+      if (primed) setTimeout(() => topoPulse('edge-out-' + entry.service, outcome, entry.tookMs), Math.min(i, 9) * 70);
     });
     if (primed) flash(core);
     primed = true;
@@ -1215,15 +1252,17 @@
     return element;
   }
 
-  function topoPulse(edgeId, failed) {
+  function topoPulse(edgeId, outcome, took) {
     const path = document.getElementById(edgeId);
     if (!path || reducedMotion || !polling) return;
-    const stop = failed ? 0.58 : 1;
+    // A call that never arrived stops where it died; one that was refused still made it there.
+    const stop = outcome === 'bad' ? 0.58 : 1;
+    const flight = flightMs(took);
     const dot = document.createElementNS(SVGNS, 'circle');
     dot.setAttribute('r', '3.4');
-    dot.setAttribute('class', 'pulse' + (failed ? ' bad' : ''));
+    dot.setAttribute('class', 'pulse' + (outcome === 'ok' ? '' : ' ' + outcome));
     const motion = begin(document.createElementNS(SVGNS, 'animateMotion'));
-    motion.setAttribute('dur', '0.85s');
+    motion.setAttribute('dur', flight + 'ms');
     motion.setAttribute('fill', 'reservation');
     motion.setAttribute('calcMode', 'linear');
     motion.setAttribute('keyPoints', '0;' + stop);
@@ -1236,9 +1275,9 @@
     pulseLayer.appendChild(dot);
     motion.beginElement();
     setTimeout(() => {
-      if (failed) burst(path, stop);
+      if (outcome === 'bad') burst(path, stop);
       dot.remove();
-    }, 850);
+    }, flight);
   }
 
   /** Where the call stopped, drawn as the ring it deserves. */
@@ -1268,7 +1307,7 @@
     setTimeout(() => element.classList.remove('hit'), 320);
   };
 
-  /** Calls per second over the last 42s, as 28 bars — the app's own pulse, not this page's. */
+  /** The last 42 seconds, one bar per 1.5s — the app's own pulse, not this page's. */
   function drawSpark() {
     const now = Date.now();
     const span = 1500;
@@ -1312,7 +1351,7 @@
   async function fireChannel(key) {
     const node = svg.querySelector('[data-ch="' + key + '"]');
     node.classList.add('busy');
-    if (!reducedMotion) topoPulse('edge-in-' + key, false);
+    if (!reducedMotion) topoPulse('edge-in-' + key, 'ok', 400);
     const request = key === 'deposit'
       ? { path: '/__admin/simulate/deposit', body: {} }
       : { path: '/__admin/simulate/orders', body: { channel: key } };
