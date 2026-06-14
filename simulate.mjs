@@ -56,11 +56,11 @@ import { randomUUID } from 'node:crypto';
 import { publishToQueue } from './lib/amqp.mjs';
 import { forHumans } from './lib/channels.mjs';
 import { config } from './lib/config.mjs';
+import { cities, firstNames, ibanWith, personWith, rngFor } from './lib/fake.mjs';
 import { json, reference, text } from './lib/http.mjs';
 import { arriving } from './lib/log.mjs';
 import { produce } from './lib/kafka.mjs';
 import { decimal, encodeJson, toCents, toDecimal } from './lib/money.mjs';
-import { DE_CITIES, FIRST_NAMES, FR_CITIES, LAST_NAMES, randomPerson } from './lib/people.mjs';
 import { renderPdf } from './lib/pdf.mjs';
 import { putSigned } from './lib/s3.mjs';
 import { storeFor } from './lib/store.mjs';
@@ -185,22 +185,10 @@ const COST_LABELS = ['Carrier fee', 'Delivery cost', 'Legal fee', 'Enforcement c
 // ---------------------------------------------------------------------------------------------
 // Randomness — seeded, so a run can be replayed
 // ---------------------------------------------------------------------------------------------
-
-function rngFor(seed) {
-  let hash = 1779033703 ^ String(seed).length;
-  for (const char of String(seed)) {
-    hash = Math.imul(hash ^ char.charCodeAt(0), 3432918353);
-    hash = (hash << 13) | (hash >>> 19);
-  }
-  let state = hash >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+//
+// `rngFor`, the people and the IBANs come from `lib/fake.mjs` now: the same corpus a config reaches
+// through `{{ fullName('DE') }}`. A generated document and a hand-configured one should not be able
+// to disagree about what a German name looks like.
 
 const pick = (rng, items) => items[Math.floor(rng() * items.length)];
 const int = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
@@ -209,23 +197,6 @@ const digits = (rng, length) => Array.from({ length }, () => int(rng, 0, 9)).joi
 const alnum = (rng, length) => Array.from({ length }, () => pick(rng, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split(''))).join('');
 const isoDate = (date) => date.toISOString().slice(0, 10);
 const daysAgo = (days) => new Date(Date.now() - days * 86400000);
-
-/** A structurally valid IBAN with real check digits — `Iban.parse` runs mod-97 and would reject any
- *  invented number, which would look like a *data* defect rather than the happy path. */
-function iban(rng, country) {
-  const bban = country === 'FR' ? `${digits(rng, 10)}${alnum(rng, 11)}${digits(rng, 2)}` : digits(rng, 18);
-  const check = 98 - mod97(`${bban}${country}00`);
-  return `${country}${String(check).padStart(2, '0')}${bban}`;
-}
-
-function mod97(value) {
-  let remainder = 0;
-  for (const char of value) {
-    const digit = char >= '0' && char <= '9' ? char.charCodeAt(0) - 48 : char.charCodeAt(0) - 55;
-    remainder = (remainder * (digit < 10 ? 10 : 100) + digit) % 97;
-  }
-  return remainder;
-}
 
 // ---------------------------------------------------------------------------------------------
 // Generating one document
@@ -263,7 +234,7 @@ function ensureNamesake(customer) {
 
   const twin = {
     customerId: randomUUID(),
-    firstName: FIRST_NAMES.find((name) => name !== customer.firstName),
+    firstName: firstNames('DE').find((name) => name !== customer.firstName),
     lastName: customer.lastName,
     dateOfBirth: customer.dateOfBirth,
     city: customer.city,
@@ -299,7 +270,7 @@ function ensureLabelled(rng, market, labels, notes) {
  * is never what a generated document is trying to demonstrate.
  */
 function invent(rng, french, extra, notes) {
-  const created = createCustomer({ ...randomPerson({ french, rng }), ...extra });
+  const created = createCustomer({ ...personWith(rng, french ? 'FR' : 'DE'), ...extra });
   notes.push(...created.notes);
   return created.person;
 }
@@ -322,10 +293,10 @@ function generate(rng, channel, variant, market = MARKET_OF[channel], customerOv
   let source = null;
 
   if (matching === 'no-match') {
-    const [city, zipCode] = pick(rng, french ? FR_CITIES : DE_CITIES);
+    const [city, zipCode] = pick(rng, cities(french ? 'FR' : 'DE'));
     // `Nomatch` is Directory's neverMatchLastNames entry: a NoMatch under either mode, including
     // auto-register, so this reservations however the roster is configured.
-    customer = { firstName: pick(rng, FIRST_NAMES), lastName: 'Nomatch', dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };
+    customer = { firstName: pick(rng, firstNames(french ? 'FR' : 'DE')), lastName: 'Nomatch', dateOfBirth: isoDate(daysAgo(int(rng, 7000, 20000))), city, zipCode };
     if (labels.length) {
       notes.push(
         'labels have nobody to attach to here: a no-match buyer is not in the roster, and the ' +
@@ -375,9 +346,9 @@ function generate(rng, channel, variant, market = MARKET_OF[channel], customerOv
   const document = {
     orderType: french ? 'WHOLESALE' : pick(rng, DE_TYPES),
     customer,
-    consignee: { name: consigneeName, address: consigneeAddress, iban: iban(rng, ibanCountry) },
+    consignee: { name: consigneeName, address: consigneeAddress, iban: ibanWith(rng, ibanCountry) },
     consigneeAgent: chance(rng, 0.5) || shipTo === 'FORWARDER'
-      ? { name: representativeName, address: representativeAddress, iban: iban(rng, ibanCountry) }
+      ? { name: representativeName, address: representativeAddress, iban: ibanWith(rng, ibanCountry) }
       : null,
     shipTo,
     amount: toDecimal(int(rng, 25000, 1500000)),

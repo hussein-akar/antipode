@@ -317,9 +317,40 @@ filter(state.customers, same(it.lastName, body.lastName) && (!body.city || same(
 
 Money is never touched as a float: `cents("1250.00")` is `125000`, `amount(125000)` is `"1250.00"`,
 and `decimal(…)` marks an amount so it reaches the app as a JSON **number** with its scale intact —
-`1250.00`, not `1250` and not `"1250.00"`. There are about seventy functions;
+`1250.00`, not `1250` and not `"1250.00"`. There are about ninety functions;
 `GET /__admin/config/schema` lists them all, and the designer's expression bar runs one against the
 live world so you can find out what it means before a request does.
+
+### Somebody who does not exist
+
+A mock world needs people to put in it, so the vocabulary invents them. `person`, `firstName`,
+`lastName`, `fullName`, `email`, `phone`, `company`, `address`, `street`, `city`, `postcode`,
+`country`, `iban`, `bic`, `birthDate`, `words` and `sentence`, in `en`, `de` and `fr` — a locale is
+whatever you write for it, so `'DE'`, `'de-DE'` and `'GERMANY'` are the same country and an unknown
+one falls back to English rather than throwing.
+
+`person(locale)` gives a **coherent** one — the postcode belongs to the city, the email is built from
+the name, the country matches the locale — because a Berliner with a Marseille postcode is exactly
+the detail that sends somebody debugging their own service. `iban` carries real mod-97 check digits,
+so whatever parses it on the far side accepts it.
+
+Every one of them takes an optional **last** argument, a seed:
+
+```
+{{ firstName('DE') }}                     somebody, any body
+{{ firstName('DE', params.customerId) }}  the same somebody, always
+```
+
+The second form is the one that matters for a mocked lookup. An endpoint that invents a customer per
+request is a customer whose name changes while you are reading it; keyed off the id in the path, the
+same id returns the same person across calls, restarts and resets — the promise `derived()` makes
+for identifiers, extended to everything hanging off them.
+
+There is no faker here and no `node_modules`: the corpus is `lib/fake.mjs`, a few hundred names and
+places. Antipode is bind-mounted into a stock `node:22` image with no install step, no lockfile and
+nothing to rebuild after an edit, and one npm dependency ends all three — the same bargain
+`lib/kafka.mjs` keeps by speaking the wire protocol by hand. What a mock world needs is a name that
+does not make you think, not four thousand of them.
 
 A **body template** also understands three directives, for the shapes interpolation alone cannot
 reach:
@@ -479,6 +510,7 @@ lib/config.mjs        loading, normalising, validating and saving that document
 lib/engine.mjs        what answers a configured endpoint: rules, templates, mutations, idempotency
 lib/expr.mjs          the expression language
 lib/functions.mjs     what an expression can call
+lib/fake.mjs          invented people, places and bank details, seeded or not
 lib/channels.mjs      deliveries *into* the core, and the raw call
 lib/collections.mjs   the records inside a service's state, and the routes over them
 lib/transports.mjs    one way to send down a configured Kafka, AMQP or HTTP transport
@@ -735,8 +767,9 @@ escalates the decision (`ACCOUNT_BLOCKED`), `CLOSED` drops out of the draining o
 at all is a hard reject, and `category` is the §7 draining order itself. `labels` reaches compliance
 — the same two the app reads, `RESTRICTED_FLAG` and `INACTIVE`.
 
-Anything you leave out is invented, from the same pool of names and addresses a generated document
-draws on (`lib/people.mjs`), so `POST /__admin/customers` with no body at all is a whole customer:
+Anything you leave out is invented, from the same corpus a generated document draws on and a config
+reaches through `{{ person('DE') }}` (`lib/fake.mjs`), so `POST /__admin/customers` with no body at
+all is a whole customer:
 named, matchable on both rules (a tracked decision), with the standard accounts. Say only what you need to be able
 to recognise later — usually a last name, because that is what a document's `overrides` will name.
 A field set explicitly to `null` stays null, which is how to build the unmatchable cases on purpose.

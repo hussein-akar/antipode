@@ -20,9 +20,9 @@
 
 import { randomUUID } from 'node:crypto';
 
+import { personWith } from './lib/fake.mjs';
 import { json, text } from './lib/http.mjs';
 import { toCents, toDecimal } from './lib/money.mjs';
-import { randomPerson } from './lib/people.mjs';
 import { storeFor } from './lib/store.mjs';
 import { ensureAccount } from './services/balances.mjs';
 import { setLabels } from './services/labels.mjs';
@@ -183,7 +183,7 @@ export function createCustomer(request) {
   // common case when you want a customer to point a document at, and a poor reason to have to think
   // up a surname. Presence is what counts, not truthiness: an explicit `null` is a *choice* (a
   // document with no first name is how you make a namesake pair ambiguous) and is left alone.
-  const invented = randomPerson({ french: legalEntity === 'FRANCE' });
+  const invented = personWith(Math.random, legalEntity);
   const field = (name) => (name in request ? request[name] : invented[name]);
   const person = {
     customerId,
