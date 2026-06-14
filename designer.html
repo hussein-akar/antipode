@@ -76,9 +76,9 @@
   header .group { display: flex; align-items: center; gap: 6px; }
   header .rule { width: 1px; height: 18px; background: var(--line); margin: 0 5px; flex: none; }
 
-  /* Presets, import, export and history are four ways of picking up a whole document — rare, and
-     none of them a thing you press by accident. One button that opens them keeps the bar for what
-     you actually do here, which is save. */
+  /* Presets, import, export and history are four ways of picking up a whole world at once — rare,
+     and none of them a thing you press by accident. One button that opens them keeps the bar for
+     what you actually do here, which is save. */
   header .menu { position: relative; display: flex; }
   header .menu i { font-style: normal; font-size: 10px; opacity: .8; }
   header .sheet {
@@ -432,8 +432,8 @@
   <button class="chip" id="chip-problems" type="button" title="what is wrong with this config, if anything">checking…</button>
   <span class="spacer"></span>
   <span class="menu">
-    <button class="quiet" id="btn-doc" aria-haspopup="true" aria-expanded="false">document <i>&#9662;</i></button>
-    <div class="sheet" id="doc-menu" hidden>
+    <button class="quiet" id="btn-template" aria-haspopup="true" aria-expanded="false">template <i>&#9662;</i></button>
+    <div class="sheet" id="template-menu" hidden>
       <button type="button" id="btn-presets">presets<small>start from a world someone already built</small></button>
       <button type="button" id="btn-import">import<small>paste a config into this page</small></button>
       <button type="button" id="btn-export">export<small>take this one out as JSON</small></button>
@@ -2409,15 +2409,15 @@
   // Wiring
   // ---------------------------------------------------------------------------------------------
 
-  // ---- the document menu ----
-  const docMenu = $('doc-menu');
+  // ---- the template menu ----
+  const templateMenu = $('template-menu');
   const setMenu = (open) => {
-    docMenu.hidden = !open;
-    $('btn-doc').setAttribute('aria-expanded', open ? 'true' : 'false');
+    templateMenu.hidden = !open;
+    $('btn-template').setAttribute('aria-expanded', open ? 'true' : 'false');
   };
-  $('btn-doc').addEventListener('click', (event) => {
+  $('btn-template').addEventListener('click', (event) => {
     event.stopPropagation();
-    setMenu(docMenu.hidden);
+    setMenu(templateMenu.hidden);
   });
   document.addEventListener('click', () => setMenu(false));
   /** Each item opens a dialog, so the menu that opened it gets out of the way first. */
@@ -2452,7 +2452,7 @@
       return;
     }
     if (event.key !== 'Escape') return;
-    if (!docMenu.hidden) setMenu(false);
+    if (!templateMenu.hidden) setMenu(false);
     else if (!$('drawer').hidden) closeDrawer();
     else if (dialog.open) closeDialog();
     else if (state.selection) { state.selection = null; renderAll(true); }
