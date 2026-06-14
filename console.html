@@ -158,7 +158,18 @@
   }
   section.topo .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 14px; padding: 11px 14px; border-bottom: 1px solid var(--tline); }
   section.topo h2 { margin: 0; font-size: 12px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--tink); }
-  section.topo .bar .hint { margin: 0; font-size: 12px; color: var(--tmuted); }
+  /* One line, always. The section is a fixed height and the map takes what the bar leaves, so a
+     hint that wrapped to two lines would shrink the map under the pointer. */
+  section.topo .bar .hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--tmuted);
+    flex: 1 1 100%;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   section.topo .bar .hint code, section.topo .bar .hint b { color: #b9cbdd; font-weight: 600; }
   section.topo .right { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 11.5px; color: var(--tmuted); }
   section.topo .key { display: inline-flex; align-items: center; gap: 5px; }
@@ -186,10 +197,16 @@
      room to give it — and where there is not, the fit below shrinks it rather than cropping it. */
   section.topo .stage { position: relative; max-width: 1140px; margin: 0 auto; padding: 4px 10px 10px; transition: max-width .42s ease; }
   section.topo.wide .stage { max-width: 1420px; }
-  /* A fixed height, with the graph fitted into it: widening the viewBox to make room for one
-     system's calls then costs a few percent of scale instead of the page's height. Cropped to the
-     frame, so whatever the camera does leave outside it leaves rather than spilling across the page. */
-  section.topo svg { display: block; width: 100%; height: clamp(320px, 44vw, 500px); overflow: hidden; }
+  /* The map gets the screen, less the page's own furniture. It is the thing you watch while you press
+     channels, so it is sized to the viewport rather than to a clamp that left a 500px letterbox on a
+     tall monitor — the section is a screen tall minus the header and the margin above it, the bar
+     takes what it needs, and the stage is given the rest. Widening the viewBox to make room for one
+     system's calls then costs a few percent of scale instead of the page's height, and the frame
+     still crops rather than spilling across the page. */
+  section.topo { display: flex; flex-direction: column; height: calc(100vh - 160px); }
+  section.topo .bar { flex: none; }
+  section.topo .stage { flex: 1; min-height: 0; display: flex; }
+  section.topo svg { display: block; flex: 1; width: 100%; min-height: 0; overflow: hidden; }
   /* The channel panel: the one place on the map where you type rather than click. It holds the
      *actual* form from the card below, so none of the page's control styles are restated here —
      only the four colours they read, re-pointed at the map's dark surface, and `color-scheme` so
@@ -895,11 +912,25 @@
   }
 
   const CH = { x: 24, w: 214, h: 52, top: 58, gap: 15, adhoc: 16 };
-  const SV = { x: 766, w: 250, h: 56, top: 30, gap: 16 };
+  const SV = { x: 766, w: 280, h: 64, top: 30, gap: 16 };
+
+  /**
+   * The controls on the right of a card, and where they leave off.
+   *
+   * `textRight` is the whole point of stating this: a card's text has to stop before the buttons
+   * start, and the number it had to stop at used to be written out by hand in three places. One of
+   * them was 32px too generous, so a long path ran its status straight under the power button. It is
+   * derived from the lane now, so a wider card or a fourth button moves it on its own.
+   */
+  const BTN = { r: 12, step: 28, inset: 24, air: 8 };
+  const btnX = (width, index, count) => width - BTN.inset - (count - 1 - index) * BTN.step;
+  const textRight = (width, count) => btnX(width, 0, count) - BTN.r - BTN.air;
   const CORE = { x: CONFIG.core.layout.x, y: CONFIG.core.layout.y, w: CONFIG.core.layout.w, h: CONFIG.core.layout.h };
   const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: CONFIG.core.layout.h - 38 };
   /** One open system's calls, in a column of their own to the right of it. */
-  const KID = { x: Math.max(1104, Math.max(...SERVICES.map((service) => service.layout.x + 250), 0) + 88), w: 290, h: 58, gap: 14 };
+  const KID = { x: Math.max(1104, Math.max(...SERVICES.map((service) => service.layout.x + SV.w), 0) + 88), w: 340, h: 58, gap: 14, pad: 30 };
+  /** Where a call card's two top lines have to stop: its buttons sit at the same height as them. */
+  const KID_WIDTH = textRight(KID.w, 2) - KID.pad;
   /**
    * The camera. Opening a system *widens* the frame to make room for its calls rather than panning
    * across to them: panning pushed the channels off the left edge, and the channels are the buttons
@@ -948,6 +979,25 @@
   const curve = (x1, y1, x2, y2) => 'M' + x1 + ' ' + y1 + 'C' + (x1 + 78) + ' ' + y1 + ',' + (x2 - 78) + ' ' + y2 + ',' + x2 + ' ' + y2;
   const round = (value) => Math.round(value * 10) / 10;
 
+  const clipStart = (text) => '…' + text.slice(text.startsWith('…') ? 2 : 1);
+  const clipEnd = (text) => text.slice(0, text.endsWith('…') ? -2 : -1) + '…';
+
+  /**
+   * A line, trimmed until it fits the space the buttons leave it.
+   *
+   * Measured rather than counted: these faces are proportional, and a path, a caller and a status
+   * are whatever the config says — a count of characters is a guess that is wrong twice. Only the
+   * middle gives way; `frame` puts back whatever has to survive around it, which is why the method
+   * and the status of a call are still there when its path has been cut to three characters.
+   */
+  function fitText(element, middle, width, clip, frame = (text) => text) {
+    element.textContent = frame(middle);
+    while (middle.length > 3 && element.getComputedTextLength() > width) {
+      middle = clip(middle);
+      element.textContent = frame(middle);
+    }
+  }
+
   const POWER = '<path class="ic" d="M0 -6.4V-2"/><path class="ic" d="M-4.2 -3.6A5.6 5.6 0 1 0 4.2 -3.6"/>';
   const CLOCK = '<circle class="ic" r="5.4"/><path class="ic" d="M0 -3V0.3H2.7"/>';
   const PLAY = '<path class="ic" d="M-2.6 -4.6L4.2 0L-2.6 4.6Z"/>';
@@ -961,8 +1011,6 @@
 
   const svg = document.getElementById('topo-svg');
   const topoNote = document.getElementById('topo-note');
-  const hintEl = document.getElementById('topo-hint');
-  const hintDefault = hintEl.innerHTML;
   const statusSelect = document.getElementById('topo-status');
   const delaySelect = document.getElementById('topo-delay');
 
@@ -999,9 +1047,9 @@
       // The custom card's second line is not a description but its *current* call, since that is
       // the one thing about it nothing else on the page can tell you.
       '<text class="sb" x="16" y="38" id="sub-' + c.key + '">' + c.sub + '</text>' +
-      '<text class="tel" x="' + (CH.w - 68) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
-      button('config', CH.w - 52, CH.h / 2, SLIDERS, c.adhoc ? 'the call this makes' : 'what ' + c.name + ' sends') +
-      button('play', CH.w - 24, CH.h / 2, PLAY, c.adhoc ? 'make it' : 'send one through ' + c.name) +
+      '<text class="tel" x="' + textRight(CH.w, 2) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
+      button('config', btnX(CH.w, 0, 2), CH.h / 2, SLIDERS, c.adhoc ? 'the call this makes' : 'what ' + c.name + ' sends') +
+      button('play', btnX(CH.w, 1, 2), CH.h / 2, PLAY, c.adhoc ? 'make it' : 'send one through ' + c.name) +
       '</g>').join('') +
 
     // The core: not a mock, so it has no controls — only what the log says is passing through it,
@@ -1023,19 +1071,19 @@
     // The systems: a card, a lamp, and the two ways to break one.
     SERVICES.map((s, i) =>
       '<g class="node svc" data-svc="' + s.key + '" transform="translate(' + svX(i) + ',' + svY(i) + ')">' +
-      '<rect class="card" width="' + SV.w + '" height="' + SV.h + '" rx="11"/>' +
-      '<circle class="led" cx="16" cy="28" r="4.5"/>' +
-      '<text class="nm" x="30" y="24">' + s.name + '</text>' +
-      '<text class="tel" x="' + (SV.w - 96) + '" y="24" text-anchor="end" id="count-' + s.key + '"></text>' +
-      '<text class="tel" x="30" y="40" id="tel-' + s.key + '">' + s.sub + '</text>' +
+      '<rect class="card" width="' + SV.w + '" height="' + SV.h + '" rx="12"/>' +
+      '<circle class="led" cx="17" cy="' + SV.h / 2 + '" r="4.5"/>' +
+      '<text class="nm" x="31" y="27">' + s.name + '</text>' +
+      '<text class="tel" x="' + textRight(SV.w, 3) + '" y="27" text-anchor="end" id="count-' + s.key + '"></text>' +
+      '<text class="tel" x="31" y="45" id="tel-' + s.key + '">' + s.sub + '</text>' +
       '<title>' + s.key + ' — ' + ENDPOINTS[s.key].length + ' endpoint' + (ENDPOINTS[s.key].length === 1 ? '' : 's') +
       '. Click to see them; the first button opens what it holds, the power button takes the whole ' +
       'system down, the clock makes it slow.</title>' +
       // What it holds, before the two ways to break it: a system is a world first and a failure
       // second, and the card said nothing at all about the world until now.
-      button('state', SV.w - 80, SV.h / 2, STACK, s.name + ': what it holds') +
-      button('power', SV.w - 52, SV.h / 2, POWER, s.name + ': down / live') +
-      button('slow', SV.w - 24, SV.h / 2, CLOCK, s.name + ': slow / live') +
+      button('state', btnX(SV.w, 0, 3), SV.h / 2, STACK, s.name + ': what it holds') +
+      button('power', btnX(SV.w, 1, 3), SV.h / 2, POWER, s.name + ': down / live') +
+      button('slow', btnX(SV.w, 2, 3), SV.h / 2, CLOCK, s.name + ': slow / live') +
       '</g>').join('') +
 
     '<g id="topo-kids"></g>' +
@@ -1057,18 +1105,34 @@
 
   let openKey = null;
 
+  /** The path as the card says it: the app's own prefix is on every one of them and says nothing. */
+  const kidPath = (endpoint) => endpoint.path.replace(/^\/api/, '');
+
   /** One call: what it is, who makes it, and how it has gone so far. */
   const kidMarkup = (endpoint, y) =>
     '<g class="kid" data-ep="' + endpoint.index + '" transform="translate(' + KID.x + ',' + round(y) + ')">' +
     '<rect class="card" width="' + KID.w + '" height="' + KID.h + '" rx="11"/>' +
     '<circle class="led" cx="16" cy="29" r="4.5"/>' +
-    '<text class="ep-call" x="30" y="22">' + endpoint.method + ' ' + endpoint.path.replace(/^\/api/, '') + '</text>' +
-    '<text class="ep-who" x="30" y="36">' + endpoint.caller + '</text>' +
-    '<text class="ep-stat" x="30" y="50">not called yet</text>' +
+    '<text class="ep-call" x="' + KID.pad + '" y="22">' + endpoint.method + ' ' + kidPath(endpoint) + '</text>' +
+    '<text class="ep-who" x="' + KID.pad + '" y="36">' + endpoint.caller + '</text>' +
+    '<text class="ep-stat" x="' + KID.pad + '" y="50">not called yet</text>' +
     '<title>' + endpoint.method + ' ' + endpoint.path + ' — ' + endpoint.caller + '. ' + endpoint.note + '</title>' +
-    button('power', KID.w - 52, 29, POWER, endpoint.path + ': down / live') +
-    button('slow', KID.w - 24, 29, CLOCK, endpoint.path + ': slow / live') +
+    button('power', btnX(KID.w, 0, 2), 29, POWER, endpoint.path + ': down / live') +
+    button('slow', btnX(KID.w, 1, 2), 29, CLOCK, endpoint.path + ': slow / live') +
     '</g>';
+
+  /**
+   * The two lines that share a height with the buttons, trimmed to stop before them.
+   *
+   * The path keeps its tail and the caller keeps its head, for the same reason in both directions:
+   * what tells one `/holds` from another is at the end, and what tells one adapter from another is
+   * at the start. An ellipsis says a name went on; a name running under a power button says nothing.
+   */
+  function fitKid(kid, endpoint) {
+    fitText(kid.querySelector('.ep-call'), kidPath(endpoint), KID_WIDTH, clipStart,
+      (path) => endpoint.method + ' ' + path);
+    fitText(kid.querySelector('.ep-who'), endpoint.caller, KID_WIDTH, clipEnd);
+  }
 
   /**
    * Open one system's calls, or close the one that is open.
@@ -1098,6 +1162,7 @@
         '<path class="edge kid-wire" id="kid-wire-' + i + '" d="' +
         curve(svX(index) + SV.w, svY(index) + SV.h / 2, KID.x, y(i) + KID.h / 2) + '"/>').join('') +
       endpoints.map((endpoint, i) => kidMarkup(endpoint, y(i))).join('');
+    for (const endpoint of endpoints) fitKid(kidFor(endpoint.index), endpoint);
     drawIn();
     paintTelemetry();
     paintEndpoints();
@@ -1164,18 +1229,11 @@
   /**
    * A call, in the space between the name and the buttons.
    *
-   * Trimmed from the *left*, because the tail is what distinguishes `/holds` from `/holds/…/release`
-   * — and measured rather than counted, since the status and the method are not a fixed width.
+   * Trimmed from the *left*, because the tail is what distinguishes `/holds` from `/holds/…/release`.
    */
   function fitCall(element, entry) {
-    const head = entry.method + ' ';
-    const tail = ' → ' + entry.status;
-    let path = shortPath(entry.path);
-    element.textContent = head + path + tail;
-    while (path.length > 3 && element.getComputedTextLength() > SV.w - 98) {
-      path = '…' + path.slice(path.startsWith('…') ? 2 : 1);
-      element.textContent = head + path + tail;
-    }
+    fitText(element, shortPath(entry.path), textRight(SV.w, 3) - 31, clipStart,
+      (path) => entry.method + ' ' + path + ' → ' + entry.status);
   }
 
   /**
@@ -2188,17 +2246,6 @@
       return act === 'play' ? runChannel(channel.dataset.ch) : openChannel(channel.dataset.ch);
     }
     return undefined;
-  });
-
-  // Hovering a call says what it is *for*, in the line that would otherwise repeat the legend.
-  svg.addEventListener('mouseover', (event) => {
-    const kid = event.target.closest('[data-ep]');
-    if (!kid || !openKey) return;
-    const endpoint = ENDPOINTS[openKey][Number(kid.dataset.ep)];
-    hintEl.textContent = endpoint.method + ' ' + endpoint.path + ' — ' + endpoint.note;
-  });
-  svg.addEventListener('mouseout', (event) => {
-    if (event.target.closest('[data-ep]')) hintEl.innerHTML = hintDefault;
   });
 
   document.addEventListener('keydown', (event) => {
