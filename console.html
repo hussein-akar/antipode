@@ -235,10 +235,27 @@
   section.topo .pop-top { display: flex; align-items: baseline; gap: 9px; margin-bottom: 10px; }
   section.topo .pop-top b { font-size: 13px; color: var(--tink); }
   section.topo .pop-top .sub { font-size: 11.5px; color: var(--tmuted); }
-  section.topo .pop-top button { margin-left: auto; align-self: center; }
+  /* Closing is furniture, so it sits in the corner every window's close sits in and is drawn like
+     none of the buttons that *do* something. `save` is the opposite — the one act the panel has of
+     its own — so it goes where a dialog's confirm goes, on its own row at the foot. */
+  section.topo .pop-top .x {
+    margin-left: auto;
+    align-self: center;
+    font: inherit;
+    font-size: 15px;
+    line-height: 1;
+    color: var(--tmuted);
+    background: transparent;
+    border: 0;
+    padding: 2px 3px;
+  }
+  section.topo .pop-top .x:hover { color: var(--tink); filter: none; }
+  section.topo .pop-foot { display: flex; justify-content: flex-end; margin-top: 11px; }
   /* A channel's form has no send button of its own up here: the triangle on the card is what sends,
-     and `save` is what keeps. The state panel's forms are the other way round — there is no card
-     button that means "add this record", so their own button is the only one. */
+     and `save` is what keeps. The state panel is the other way round — nothing it holds is a draft
+     waiting to be kept, every button in it has already written to the server, so it has no foot;
+     and there is no card button that means "add this record", so its forms keep their own. */
+  section.topo .pop.state .pop-foot { display: none; }
   section.topo .pop:not(.state) form button { display: none; }
 
   /* What a system holds. A table per declared collection, and the raw file under them. */
@@ -438,9 +455,12 @@
       <div class="pop-top">
         <b id="pop-title"></b>
         <span class="sub" id="pop-sub"></span>
-        <button class="tbtn" type="button" id="pop-save" title="keep these and close — the run button on the card is what sends">save</button>
+        <button class="x" type="button" id="pop-close" title="close" aria-label="close">×</button>
       </div>
       <div id="pop-body"></div>
+      <div class="pop-foot">
+        <button class="tbtn" type="button" id="pop-save" title="keep these and close — the run button on the card is what sends">save</button>
+      </div>
     </div>
   </div>
 </section>
@@ -1984,7 +2004,6 @@
     popMode = 'state';
     popKey = key;
     pop.classList.add('state');
-    saveButton.hidden = true;
     document.getElementById('pop-title').textContent = service.name;
     document.getElementById('pop-sub').textContent = 'what it holds';
     popBody.replaceChildren(el('p', 'empty', 'reading ' + key + '…'));
@@ -1996,7 +2015,6 @@
 
   function closeState() {
     pop.classList.remove('state');
-    saveButton.hidden = false;
     popMode = null;
     popKey = null;
     pop.hidden = true;
@@ -2199,6 +2217,7 @@
     customForm.addEventListener('change', paintCustom);
   }
   saveButton.addEventListener('click', closeChannel);
+  document.getElementById('pop-close').addEventListener('click', closePop);
   window.addEventListener('resize', positionPop);
   // Submitting the form while it is up here means *keep this*, not *send it* — so the event is
   // stopped in the capture phase, before it reaches the handler that would have sent it, unless the
