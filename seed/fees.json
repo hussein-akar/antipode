@@ -1,5 +1,0 @@
-{
-  "notificationQueue": "myservice.fees.fees.notifications",
-  "autoChargeAfterMs": 10000,
-  "fees": {}
-}

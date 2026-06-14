@@ -1,17 +1,30 @@
-# Live state, re-created from the committed seed/ on first boot and on POST /__admin/reset.
-# Scratch by design: it changes on every run and is safe to delete at any time.
+# Live state, re-created from each service's `seed` in the config on first boot and on
+# POST /__admin/reset. Scratch by design: it changes on every run and is safe to delete at any time.
 #
-# seed/ itself is committed, all of it. The roster, accounts and balances used to be excluded
-# because a generator rewrote them at random on every container start, so they churned; they now
-# hold no customers at all and never change, and a missing one would leave a fresh checkout unable
-# to boot.
+# There is no seed/ directory any more. A service's starting state is a field on the service, so it
+# is versioned with the endpoints it belongs to and there is nothing to keep in step with it.
 data/
 
 # The IDE's project directory, and macOS's.
 .idea/
 .DS_Store
 
-# Every config save keeps the document it replaced here, twenty deep. It is a safety net for a
-# designer session that went wrong, not history worth committing — config/antipode.json is the
-# topology, and that one belongs in the repository so a colleague gets the same world.
+# The live topology, and the twenty documents it replaced.
+#
+# `config/antipode.json` used to be committed, back when Antipode *was* one product's stand-in and
+# the file in the repository was that product's world. It is a mock server for anybody now: shipping
+# it with somebody else's six systems in it would be shipping a config that names handlers this
+# repository no longer contains. Missing, it is created blank on first boot, and a preset — this
+# repo's `presets/`, or a `preset.json` inside a mounted behaviour pack — is one click away.
+#
+# A team using Antipode for *their* product should absolutely commit their config: drop this line, or
+# `git add -f config/antipode.json`, and a colleague gets the same world.
+config/antipode.json
 config/history/
+
+# Behaviour packs belong to the products that own them and are mounted in here, so this repository is
+# their mount point and never their home. `behaviors/README.md` explains what goes here; a directory
+# Docker created to hang a bind mount on is not something to commit — nor is somebody's checkout of
+# their own pack, which has a repository of its own to be reviewed in.
+behaviors/*
+!behaviors/README.md

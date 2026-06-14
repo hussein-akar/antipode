@@ -1,9 +1,0 @@
-{
-  "comment": "No accounts: they arrive with their customer. `defaultBalance` is the fallback for an account Accounts invented without saying what is in it.",
-  "currency": "EUR",
-  "defaultBalance": "1000.00",
-  "provisionUnknownAccounts": true,
-  "accounts": {},
-  "payments": {},
-  "paymentsByIdempotencyKey": {}
-}

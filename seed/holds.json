@@ -1,5 +1,0 @@
-{
-  "rejectWhenInsufficientFunds": true,
-  "holds": {},
-  "holdsByIdempotencyKey": {}
-}

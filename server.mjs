@@ -24,7 +24,7 @@
  *   behaviors/  named JavaScript handlers a config can point at, for logic no config should hold
  *   services/   the MyService pack's handwritten systems, reached through `behaviors/myservice.mjs`
  *   lib/        the engine, the expression language, the transports, the store
- *   data/       live state, gitignored — created from each service's seed, safe to edit or delete
+ *   data/       live state, gitignored — created from each service's `seed`, safe to edit or delete
  *
  * No dependencies, deliberately: it runs on a stock `node:22-alpine` with the source mounted, so
  * there is no install step, no lockfile, and nothing to keep up to date. See README.md for the admin
@@ -55,6 +55,9 @@ const pages = {
 };
 
 const faults = () => storeFor('faults');
+/** An empty rule book. Faults are the one store that is not a service, so nothing in the config
+ *  describes its starting state and this file — the only one that reads or writes it — says so. */
+const NO_FAULTS = { nextId: 1, rules: [] };
 
 /**
  * The router, rebuilt from the config rather than written down.
@@ -433,10 +436,11 @@ function announce() {
   console.log(`  admin:   GET /__admin  ·  console: http://localhost:${bound}/  ·  designer: http://localhost:${bound}/__admin/designer`);
 }
 
-// A configured service's starting state lives in the config, beside its endpoints — see
-// lib/store.mjs. Installed before anything reads a store, because the first read is what creates
-// `data/<service>.json` from it.
-setSeedProvider((name) => config().services.find((service) => service.key === name)?.seed ?? null);
+// Where every store's starting state comes from — see lib/store.mjs. Installed before anything reads
+// a store, because the first read is what creates `data/<name>.json` from it. A service's seed lives
+// in the config beside its endpoints; `faults` is not a service, so it is answered here.
+setSeedProvider((name) =>
+  (name === 'faults' ? NO_FAULTS : config().services.find((service) => service.key === name)?.seed ?? null));
 
 mkdirSync(dataDir, { recursive: true });
 await loadPacks();

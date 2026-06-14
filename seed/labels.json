@@ -1,4 +1,0 @@
-{
-  "comment": "Compliance labels keyed by customer id. Empty on purpose: the seed roster screens clean, so scenario=complete reaches a decided claim. Add {\"<customerId>\": [\"RESTRICTED_FLAG\"]} (escalates to review) or [\"INACTIVE\"] (hard reject) to flag someone — the file is re-read on change — or use the aml-flagged / deceased simulation scenarios.",
-  "labels": {}
-}
