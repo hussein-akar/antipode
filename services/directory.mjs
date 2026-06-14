@@ -10,7 +10,7 @@
  * in a stub mapping.
  *
  * The seed is **empty on purpose** — a reset leaves a world with nobody in it, and you build the cast
- * you want (Jarfish, or `POST /__admin/customers`). The in-process `StubCustomerDirectory.SEED` keeps
+ * you want (the console, or `POST /__admin/customers`). The in-process `StubCustomerDirectory.SEED` keeps
  * its own fixed five for tests; nothing here has to agree with it.
  *
  * **Every entry carries a `legalEntity`**, because the app will not link a customer booked outside the

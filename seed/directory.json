@@ -1,5 +1,5 @@
 {
-  "comment": "Empty on purpose: a reset gives you a world with nobody in it, and you build the cast you want (Jarfish, or POST /__admin/customers). There is no fixed roster to memorise and no random one to be surprised by — every customer here got here because something asked for them, with an id minted at the time.",
+  "comment": "Empty on purpose: a reset gives you a world with nobody in it, and you build the cast you want (the console, or POST /__admin/customers). There is no fixed roster to memorise and no random one to be surprised by — every customer here got here because something asked for them, with an id minted at the time.",
   "mode": "strict",
   "neverMatchLastNames": ["Nomatch"],
   "customers": []

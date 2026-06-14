@@ -1,6 +1,6 @@
 <!--
-  Jarfish — Orb's console: the admin API with buttons on it, served by server.mjs at GET / and
-  GET /__admin/jarfish. Orb is the service; Jarfish is the window you watch it through.
+  The Antipode console: the admin API with buttons on it, served by server.mjs at GET / and
+  GET /__admin/console. It is the window you watch the mock world through.
 
   Everything here is a form over an endpoint that already existed; nothing is a second way of doing
   something. The reason it earns a file is that the two simulation endpoints have a dozen options
@@ -11,7 +11,7 @@
   Same rules as the rest of this directory: no dependencies, no build, one file. It is read from disk
   on every request, so an edit shows up on the next reload.
 -->
-<title>Orb</title>
+<title>Antipode</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -327,7 +327,7 @@
 </style>
 
 <header>
-  <h1>Orb</h1>
+  <h1>Antipode</h1>
   <span class="sub">every external system MyService calls, plus the channels that call it</span>
   <span class="sub">
     <a href="/__admin" target="_blank">route index</a> ·
@@ -1749,7 +1749,7 @@
    * contradict the one thing the fault card is most careful to say.
    */
   const outcomeOf = (entry) =>
-    // No status yet is a delivery the app has not answered — see `pending` in orb/lib/log.mjs.
+    // No status yet is a delivery the app has not answered — see `pending` in lib/log.mjs.
     entry.status === null ? 'pending' : entry.status >= 500 ? 'bad' : entry.status >= 400 ? 'warn' : 'ok';
   const INK = { bad: 'var(--down)', warn: 'var(--slow)', pending: 'var(--muted)' };
   const inkFor = (outcome) => INK[outcome] ?? '';
@@ -2135,7 +2135,7 @@
 
   /** What the two switches mean, which is a choice: the bar carries the status and the delay, so
    *  the same click can be a gateway timeout or a refusal the app is meant to accept as an answer. */
-  const brokenWith = () => ({ status: Number(statusSelect.value), body: 'Injected ' + statusSelect.value + ' from Jarfish' });
+  const brokenWith = () => ({ status: Number(statusSelect.value), body: 'Injected ' + statusSelect.value + ' from Antipode' });
   const slowWith = () => ({ delayMs: Number(delaySelect.value) });
 
   /**

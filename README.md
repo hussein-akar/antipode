@@ -1,6 +1,8 @@
-# Orb
+# Antipode
 
-**The world your service thinks is real.**
+![Antipode — Gain Architectural Control](assets/antipode.jpeg)
+
+**Gain Architectural Control.** The world your service thinks is real.
 
 A small Node server that plays every external system MyService calls — **Directory**, **Accounts**,
 **Balances**, **Holds**, **Fees**, **Labels** — on one port, and *remembers what
@@ -13,7 +15,7 @@ movement feed — each over its real transport. See
 [Simulating inbound documents](#simulating-inbound-documents) and
 [Simulating account operations](#simulating-account-operations).
 
-All of it has a **console** — **Jarfish** — at <http://localhost:8090/>, if you would rather click
+All of it has a **console** at <http://localhost:8090/>, if you would rather click
 than curl.
 
 ## Why not WireMock
@@ -37,7 +39,7 @@ JSON file you can read, edit while the server runs, and reset.
 
 ## Running
 
-`docker compose up` starts it on **http://localhost:8090** (the `orb` service), the same port
+`docker compose up` starts it on **http://localhost:8090** (the `antipode` service), the same port
 the WireMock instance used — so `application-local.yaml` is unchanged. Run the app with the `local`
 profile to point every real adapter at it:
 
@@ -45,7 +47,7 @@ profile to point every real adapter at it:
 ./gradlew bootRun --args='--spring.profiles.active=local'
 ```
 
-Then open <http://localhost:8090/> for **Jarfish**, this server's console — every endpoint below as a form, with the
+Then open <http://localhost:8090/> for **the console** — every endpoint below as a form, with the
 options in dropdowns and the response beside them. It opens on a **live map**: MyService in the
 middle, the channels that call it on the left, the six systems it calls on the right, each with a
 lamp. Every call travels its wire as it happens, at the speed it actually took, so a slow system is
@@ -90,7 +92,7 @@ it. The path field offers every path the app publishes, read from the app's own 
 Whatever the app calls in answer lights the right-hand side on its own, which is the whole picture in
 one press. Below that, the id fields offer the
 customers and accounts that exist, URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the
-form you are in. It is `jarfish.html`, served from disk on each request, so editing it needs no
+form you are in. It is `console.html`, served from disk on each request, so editing it needs no
 restart.
 
 **The world starts empty and persists.** There is no seeded cast: `POST /__admin/reset` leaves a
@@ -102,19 +104,19 @@ existed.
 Standalone, without Docker (Node 18+, no `npm install` — there are no dependencies):
 
 ```bash
-cd orb && node server.mjs                       # or: ORB_PORT=8091 node server.mjs
+cd antipode && node server.mjs                  # or: ANTIPODE_PORT=8091 node server.mjs
 ```
 
 | Variable | Default | |
 |---|---|---|
-| `ORB_PORT` | `8090` | |
-| `ORB_DATA_DIR` | `./data` | where live state is written |
-| `ORB_RABBIT_URL` | `http://rabbitmq:15672` | use `http://localhost:15672` outside Docker |
-| `ORB_RABBIT_USER` / `ORB_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
-| `ORB_KAFKA_BROKER` | `kafka:9092` | simulation only; `localhost:9092` outside Docker |
-| `ORB_APP_URL` | `http://host.docker.internal:8080` | where Scan intake posts, and where `POST /__admin/call` calls |
-| `ORB_S3_CONNECT` | `host.docker.internal:9000` in compose | where to reach the object storage the app's presigned URLs name; unset, the URL's own host |
-| `ORB_QUEUE_INTAKE_TOPIC` / `ORB_FRENCH_QUEUE` / `ORB_ACCOUNT_OPERATIONS_TOPIC` | the `application.yaml` defaults | simulation only |
+| `ANTIPODE_PORT` | `8090` | |
+| `ANTIPODE_DATA_DIR` | `./data` | where live state is written |
+| `ANTIPODE_RABBIT_URL` | `http://rabbitmq:15672` | use `http://localhost:15672` outside Docker |
+| `ANTIPODE_RABBIT_USER` / `ANTIPODE_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
+| `ANTIPODE_KAFKA_BROKER` | `kafka:9092` | simulation only; `localhost:9092` outside Docker |
+| `ANTIPODE_APP_URL` | `http://host.docker.internal:8080` | where Scan intake posts, and where `POST /__admin/call` calls |
+| `ANTIPODE_S3_CONNECT` | `host.docker.internal:9000` in compose | where to reach the object storage the app's presigned URLs name; unset, the URL's own host |
+| `ANTIPODE_QUEUE_INTAKE_TOPIC` / `ANTIPODE_FRENCH_QUEUE` / `ANTIPODE_ACCOUNT_OPERATIONS_TOPIC` | the `application.yaml` defaults | simulation only |
 
 ## Layout
 
@@ -122,7 +124,7 @@ cd orb && node server.mjs                       # or: ORB_PORT=8091 node server.
 server.mjs          routing, fault injection, admin API
 simulate.mjs        the other direction: publishing documents and deposits *into* the app
 customers.mjs       building the world: customers, their accounts, their labels
-jarfish.html        the admin API with buttons on it, served at /
+console.html        the admin API with buttons on it, served at /
 rewind.sql          the time machine's statements, shared by rewind.sh and POST /__admin/rewind
 services/           one module per external system: its endpoints and its rules
 lib/                store, HTTP, the request log, money, AMQP publishing, Kafka producer, PDF rendering
@@ -177,7 +179,7 @@ want instead: [Building a world](#building-a-world).
 
 Nothing is seeded, so every account is one somebody asked for. A customer created with no accounts
 hard-rejects on eligibility; one with a `CLOSED` or `BLOCKED` account has it dropped from the draining
-order by `AccountsBalancesAccountFunds` — both a click away in Jarfish, or an edit in `accounts.json`.
+order by `AccountsBalancesAccountFunds` — both a click away in the console, or an edit in `accounts.json`.
 
 ### Balances — `POST /api/accounts/balances`, `POST /api/payments`
 
@@ -250,7 +252,7 @@ curl -X POST localhost:8090/__admin/customers -H 'Content-Type: application/json
 
 | | |
 |---|---|
-| `GET /__admin/customers` | everyone, joined across the four systems — the read model Jarfish's id pickers use |
+| `GET /__admin/customers` | everyone, joined across the four systems — the read model the console's id pickers use |
 | `GET /__admin/customers/{id}` | one of them |
 | `POST /__admin/customers` | create. **Every field is optional** — an empty body invents a whole, matchable person; `accounts` defaults to the templates, `[]` gives none |
 | `POST /__admin/customers/{id}/accounts` | add one (or an array), with the exact `category`, `status` and `balance` |
@@ -314,7 +316,7 @@ actual listener, deserialization and idempotency guard run — this is not a sho
 
 | channel | market | transport |
 |---|---|---|
-| `scan-intake` | GERMANY | REST multipart to `ORB_APP_URL` — `data` + a generated `file` |
+| `scan-intake` | GERMANY | REST multipart to `ANTIPODE_APP_URL` — `data` + a generated `file` |
 | `queue-intake` | GERMANY | Kafka (`lib/kafka.mjs`), the scan inline as base64 |
 | `partner-feed` | FRANCE | RabbitMQ, one message per document, sharing a `batchId` |
 | `manual` | DE or FR | REST, as an agent — the eight calls below |
@@ -351,7 +353,7 @@ so rather than calling it an error.
 
 The scan really is PUT to object storage, at the presigned URL the app minted against *its own* S3
 endpoint — which inside Docker this container cannot reach, and whose signature covers the host, so
-it cannot simply be rewritten. `lib/s3.mjs` connects to `ORB_S3_CONNECT` while sending the signed
+it cannot simply be rewritten. `lib/s3.mjs` connects to `ANTIPODE_S3_CONNECT` while sending the signed
 `Host`, the way a proxy would.
 
 **The customer on a generated document comes from the live Directory roster**, so the claim resolves to
@@ -550,7 +552,7 @@ curl -X POST localhost:8090/__admin/call \
 | field | |
 |---|---|
 | `method` | default `GET` |
-| `path` | required, and on the app (`ORB_APP_URL`) — starting with `/` |
+| `path` | required, and on the app (`ANTIPODE_APP_URL`) — starting with `/` |
 | `headers` | `{"Idempotency-Key":"..."}`. `Content-Type` defaults to `application/json` when there is a body |
 | `body` | an object, or **a string sent byte for byte** — including one that is not JSON at all, which is how to ask an endpoint what it does with the malformed body a real client will send it one day |
 
@@ -567,7 +569,7 @@ stand around, and everything arriving at MyService should arrive the way somethi
 send it.
 
 `GET /__admin/call` answers with every path the app publishes, read live from its own
-`/v3/api-docs` — which is what Jarfish's path picker offers, so it can never be a second copy of a
+`/v3/api-docs` — which is what the console's path picker offers, so it can never be a second copy of a
 contract that changes with every controller. Everything under `/internal` is deliberately left out of
 that spec, and is still callable by typing it.
 
@@ -589,7 +591,7 @@ Two ways to run it, one set of statements (`rewind.sql`, so they cannot drift ap
 
 ```bash
 ./rewind.sh 35                                    # from the host, through the container's psql
-curl -X POST localhost:8090/__admin/rewind -d '{"days":35}'   # or the button in Jarfish
+curl -X POST localhost:8090/__admin/rewind -d '{"days":35}'   # or the button in the console
 ```
 
 **Scope it to one case, or age everything.** Once the database holds more than one claim, a
@@ -659,13 +661,13 @@ it — recreate the stack for a clean slate.
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to `seed/` |
 | `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, last 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery goes in, not when it comes back, so what the app does answering it can never be logged first; until it answers the row reads `"status": null`, which is a delivery still inside the app |
 | `GET /__admin/stats` | the numbers alone: `in`, `out`, and both per system, from counters the log's window cannot roll past |
-| `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind Jarfish's `reset counts` |
+| `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind the console's `reset counts` |
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
 | `GET /__admin/simulate` · `POST /__admin/simulate/{claims\|scan-intake\|queue-intake\|partner-feed}` | [publish a document into the app](#simulating-inbound-documents) |
 | `POST /__admin/simulate/{deposit\|hold-release}` | [credit an account and announce it on Balances's feed](#simulating-account-operations) |
 | `POST /__admin/call` | [any call at all, on the app](#calling-the-app--post-__admincall), made from here because a browser cannot make it — its status and bytes come back as this call's |
 | `GET /__admin/call` | every path the app publishes, read live from its own `/v3/api-docs` |
-| `GET /` · `GET /__admin/jarfish` | Jarfish, the console — every endpoint here as a form |
+| `GET /` · `GET /__admin/console` | the console — every endpoint here as a form |
 | `POST /__admin/rewind` | `{"days":35}`, optionally `customerId` or `orderId` — [age the world](#aging-the-world--rewindsh) without leaving the browser |
 | `GET|POST /__admin/customers` · `GET /__admin/customers/{id}` | [the world](#building-a-world): read it, add to it |
 | `POST /__admin/customers/{id}/accounts` · `/labels` | give them an account, or a compliance label |
@@ -716,7 +718,7 @@ curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
 The app times out at 5s and retries under the same key; the mock is still holding exactly one
 payment. Check with `GET /__admin/state/balances` — `attempts` counts the resends.
 
-**Jarfish's map is both ends of this.** A system's power button posts `{"service":…,"status":503}`,
+**The console's map is both ends of this.** A system's power button posts `{"service":…,"status":503}`,
 the clock beside it posts `{"service":…,"delayMs":8000}`, and clicking again deletes *that* rule by
 id — so a rule you narrowed to a path or a method is left alone, and the lamp draws it as a rule
 rather than an outage: it breaks some of that system's calls and not others. Open the system and the

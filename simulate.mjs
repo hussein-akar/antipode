@@ -68,10 +68,10 @@ import { credit } from './services/balances.mjs';
 import { customerFor } from './services/accounts.mjs';
 import { releaseAgainstAccount } from './services/reservations.mjs';
 
-const appUrl = process.env.ORB_APP_URL || 'http://host.docker.internal:8080';
-const queue-ordersTopic = process.env.ORB_QUEUE_INTAKE_TOPIC || 'myservice.intake.germany.queue-orders-orders';
-const frenchQueue = process.env.ORB_FRENCH_QUEUE || 'myservice.intake.france.tax-orders';
-const accountOperationsTopic = process.env.ORB_ACCOUNT_OPERATIONS_TOPIC || 'myservice.hold.account-operations';
+const appUrl = process.env.ANTIPODE_APP_URL || 'http://host.docker.internal:8080';
+const queue-ordersTopic = process.env.ANTIPODE_QUEUE_INTAKE_TOPIC || 'myservice.intake.germany.queue-orders-orders';
+const frenchQueue = process.env.ANTIPODE_FRENCH_QUEUE || 'myservice.intake.france.tax-orders';
+const accountOperationsTopic = process.env.ANTIPODE_ACCOUNT_OPERATIONS_TOPIC || 'myservice.hold.account-operations';
 
 /** Where a human reads this server's answers from — inside Docker the app is a different host. */
 const appUrlForHumans = appUrl.replace('host.docker.internal', 'localhost');
@@ -135,7 +135,7 @@ const PARALLEL = 8;
 const MAX_PARALLEL = 64;
 
 // Manual is the one channel that is not a market's own pipeline — an agent uploads in whichever
-// market they work in — so it takes `market` as an option and only defaults to DE. Jarfish keeps
+// market they work in — so it takes `market` as an option and only defaults to DE. The console keeps
 // the other three here as well, to lock its market dropdown wherever the channel already answers it.
 const MARKET_OF = { scan-orders: 'GERMANY', queue-orders: 'GERMANY', partner-feed: 'FRANCE', manual: 'GERMANY' };
 const DEFAULT_AGENT = 'sim.agent';
@@ -278,7 +278,7 @@ function ensureLabelled(rng, market, labels, notes) {
 
 /**
  * A random person, created for real — Directory, Accounts, Stock and Restrictions — through the same call
- * Jarfish uses. Accounts included, because a customer with none hard-rejects on eligibility, which
+ * the console uses. Accounts included, because a customer with none hard-rejects on eligibility, which
  * is never what a generated document is trying to demonstrate.
  */
 function invent(rng, french, extra, notes) {
@@ -622,7 +622,7 @@ const tryParse = (value) => {
  * The id is what every follow-up needs — a deposit for this customer, their pool, their reservations — and
  * the document itself carries only a name. Resolved here, after `overrides` are merged, rather than
  * when the buyer was drawn: overriding the customer is the ordinary way to point a document at
- * someone you built in Jarfish, and reporting the id of whoever happened to be drawn instead would
+ * someone you built in the console, and reporting the id of whoever happened to be drawn instead would
  * be worse than reporting nothing.
  *
  * Several matches means the id is genuinely ambiguous, which is the point of that scenario — so the
@@ -992,7 +992,7 @@ async function deliverManual(entries, options, parallel) {
       entry.ok = false;
       entry.error =
         `${e.message} — the app must be running with --spring.profiles.active=local, and its object ` +
-        'storage reachable from here (ORB_S3_CONNECT; the presigned URL names the app\'s own endpoint).';
+        'storage reachable from here (ANTIPODE_S3_CONNECT; the presigned URL names the app\'s own endpoint).';
     }
   });
 }
@@ -1023,7 +1023,7 @@ async function ensureProtectedBalance(notes) {
     const created = await fetch(`${appUrl}/api/admin/hold/reorder-levels`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: encodeJson({ amount: 635.71, effectiveFrom: today, agent: 'jarfish' }),
+      body: encodeJson({ amount: 635.71, effectiveFrom: today, agent: 'antipode' }),
     });
     if (created.ok) {
       sbiEnsuredFor = today;

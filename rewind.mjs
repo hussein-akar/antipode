@@ -56,7 +56,7 @@ async function rewind({ body, query: params }) {
     try {
       found = await query(`SELECT customer_id FROM claims WHERE id = '${id}'`);
     } catch (e) {
-      return json(502, { error: e.message, hint: 'is the app database up, and reachable from here (ORB_PG_HOST)?' });
+      return json(502, { error: e.message, hint: 'is the app database up, and reachable from here (ANTIPODE_PG_HOST)?' });
     }
     customerId = found[0]?.rows[0]?.customer_id ?? null;
     if (!customerId) {
@@ -76,7 +76,7 @@ async function rewind({ body, query: params }) {
   } catch (e) {
     return json(502, {
       error: e.message,
-      hint: 'is the app database up, and reachable from here (ORB_PG_HOST)? this is the one call that talks to it directly',
+      hint: 'is the app database up, and reachable from here (ANTIPODE_PG_HOST)? this is the one call that talks to it directly',
     });
   }
 

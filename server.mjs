@@ -41,9 +41,9 @@ import { clear, entries, push, stats } from './lib/log.mjs';
 import { dataDir, knownStores, storeFor } from './lib/store.mjs';
 
 const services = [directory, balances, accounts, fees, labels, holds];
-/** Jarfish: this server's own console. Named, because "the console" is what every project has one of. */
-const jarfishFile = join(dirname(fileURLToPath(import.meta.url)), 'jarfish.html');
-const port = Number(process.env.ORB_PORT || 8090);
+/** This server's own console: the admin API with buttons on it. */
+const consoleFile = join(dirname(fileURLToPath(import.meta.url)), 'console.html');
+const port = Number(process.env.ANTIPODE_PORT || 8090);
 
 const faults = () => storeFor('faults');
 
@@ -53,10 +53,10 @@ const faults = () => storeFor('faults');
 
 const adminRoutes = [
   { method: 'GET', pattern: /^\/__admin\/?$/, handler: () => text(200, index()) },
-  // The admin API with buttons on it (jarfish.html). Read from disk per request, like everything
+  // The admin API with buttons on it (console.html). Read from disk per request, like everything
   // else here, so editing the page needs no restart. Also served from `/`, which is what a browser
   // pointed at this port asks for.
-  { method: 'GET', pattern: /^\/__admin\/jarfish$/, handler: () => html(200, readFileSync(jarfishFile, 'utf8')) },
+  { method: 'GET', pattern: /^\/__admin\/console$/, handler: () => html(200, readFileSync(consoleFile, 'utf8')) },
   { method: 'GET', pattern: /^\/__admin\/health$/, handler: () => json(200, { status: 'UP', services: services.map((s) => s.name) }) },
 
   {
@@ -169,7 +169,7 @@ function withSystem(name, handler) {
 
 function index() {
   const lines = [
-    'Orb — every external system MyService calls, and the channels that call it',
+    'Antipode — every external system MyService calls, and the channels that call it',
     '',
     'Systems:',
     ...services.flatMap((service) =>
@@ -243,7 +243,7 @@ async function handle(req, res) {
   const query = Object.fromEntries(url.searchParams);
   const ctx = { req, body, headers: req.headers, idempotencyKey, query, params: [] };
 
-  if (pathname === '/') return writeResult(res, html(200, readFileSync(jarfishFile, 'utf8')));
+  if (pathname === '/') return writeResult(res, html(200, readFileSync(consoleFile, 'utf8')));
 
   if (pathname.startsWith('/__admin')) {
     const matched = resolve(adminRoutes, method, pathname);
@@ -270,7 +270,7 @@ async function handle(req, res) {
     return undefined;
   }
 
-  console.warn(`[orb] unmatched ${method} ${pathname} — no service claims this path`);
+  console.warn(`[antipode] unmatched ${method} ${pathname} — no service claims this path`);
   return writeResult(res, text(404, `No mock route for ${method} ${pathname}\nSee GET /__admin for what is mocked.`));
 }
 
@@ -311,14 +311,14 @@ fees.armPendingNotifications();
 
 createServer((req, res) => {
   handle(req, res).catch((e) => {
-    console.error(`[orb] ${req.method} ${req.url} blew up: ${e.stack}`);
+    console.error(`[antipode] ${req.method} ${req.url} blew up: ${e.stack}`);
     // A 500 is the honest answer, and it is also the one the adapters treat as retryable — a bug in
     // this mock should look like an outage, not like a business rejection.
     if (!res.headersSent) writeResult(res, text(500, `Mock server error: ${e.message}`));
   });
 }).listen(port, () => {
-  console.log(`Orb listening on http://localhost:${port}`);
+  console.log(`Antipode listening on http://localhost:${port}`);
   console.log(`  systems: ${services.map((s) => s.name).join(', ')}`);
   console.log(`  state:   ${dataDir}${existsSync(dataDir) ? '' : ' (creating)'}  · stores: ${knownStores().join(', ')}`);
-  console.log(`  admin:   GET /__admin  ·  jarfish: http://localhost:${port}/`);
+  console.log(`  admin:   GET /__admin  ·  console: http://localhost:${port}/`);
 });

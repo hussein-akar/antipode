@@ -15,7 +15,7 @@
  *
  * `GET /__admin/customers` is the read model behind all of it — one join across the four systems, so
  * "who exists, what do they hold, what does compliance say" is a single request instead of four state
- * dumps and a spreadsheet. Jarfish's id pickers read it.
+ * dumps and a spreadsheet. The console's id pickers read it.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -105,7 +105,7 @@ function list({ query }) {
  * falling back to Balances's default for a category no template covers.
  *
  * Its own endpoint because it is configuration, not contents: no money exists until an account does.
- * Jarfish reads it once to show the amount in the balance field, so "leave it blank" is a number on
+ * The console reads it once to show the amount in the balance field, so "leave it blank" is a number on
  * screen rather than a shrug about templates.
  */
 function accountDefaults() {
@@ -227,7 +227,7 @@ export function createCustomer(request) {
   }
 
   console.log(
-    `[jarfish] created customer ${customerId} ` +
+    `[customers] created customer ${customerId} ` +
       `(${[person.firstName, person.lastName].filter(Boolean).join(' ')}) with ${specs.length} account(s)`,
   );
   // `person` as well as the joined view: a caller that needs the fields back (simulate, writing them

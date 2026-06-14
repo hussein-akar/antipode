@@ -1,5 +1,5 @@
 -- Ages the local world by @DAYS@ days. Shared by `rewind.sh` (host, through `docker exec psql`) and
--- `POST /__admin/rewind` (Jarfish, through lib/postgres.mjs) so the two can never drift: both read
+-- `POST /__admin/rewind` (the console, through lib/postgres.mjs) so the two can never drift: both read
 -- this file and replace the tokens with values they have already validated — @DAYS@ with an integer,
 -- @SCOPE@ with either TRUE or `customer_id = '<uuid>'`.
 --

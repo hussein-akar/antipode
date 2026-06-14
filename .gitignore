@@ -1,0 +1,12 @@
+# Live state, re-created from the committed seed/ on first boot and on POST /__admin/reset.
+# Scratch by design: it changes on every run and is safe to delete at any time.
+#
+# seed/ itself is committed, all of it. The roster, accounts and balances used to be excluded
+# because a generator rewrote them at random on every container start, so they churned; they now
+# hold no customers at all and never change, and a missing one would leave a fresh checkout unable
+# to boot.
+data/
+
+# The IDE's project directory, and macOS's.
+.idea/
+.DS_Store
