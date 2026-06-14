@@ -1,0 +1,2135 @@
+<!--
+  The Antipode designer: the topology, with hands on it.
+
+  `config/antipode.json` is the whole world this server plays — the core service, the systems around
+  it, their endpoints, their seed state, the channels that call in, and where each of those sits on
+  the map. It is a JSON file, hand-editable, and that is genuinely enough for someone who already
+  knows the shape. It is a poor first hour: a person standing up a mock for their own service should
+  not have to learn a schema before they can see a card on a map.
+
+  So this is that file, drawn. Drag a system out of the palette onto the right-hand lane and it is a
+  service; give it a path and an answer and it is answering. Everything here writes the same document
+  the API writes, so a config built by dragging and a config built by curl are the same artefact, and
+  neither of them is a second copy of the truth.
+
+  Same rules as the rest of this directory: no dependencies, no build, one file, read from disk on
+  every request. An edit shows up on the next reload.
+-->
+<title>Antipode designer</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --card: #fff;
+    --sunk: #eef0f3;
+    --ink: #16191d;
+    --muted: #666f7a;
+    --line: #dfe3e8;
+    --accent: #2f6fdb;
+    --ok: #1f8a4c;
+    --bad: #c03030;
+    --warn: #b7791f;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171b;
+      --card: #1c2027;
+      --sunk: #171a20;
+      --ink: #e7eaee;
+      --muted: #98a2ae;
+      --line: #2c323b;
+      --accent: #6ea8ff;
+      --ok: #57c785;
+      --bad: #ff8080;
+      --warn: #e0b355;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 13.5px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ---- header ------------------------------------------------------------------------------ */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--card);
+    flex: none;
+  }
+  header h1 { font-size: 14px; margin: 0 8px 0 0; letter-spacing: .2px; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  header .spacer { flex: 1; }
+  .chip {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--muted);
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 2px 10px;
+    white-space: nowrap;
+  }
+  .chip.dirty { color: var(--warn); border-color: var(--warn); }
+  .chip.bad { color: var(--bad); border-color: var(--bad); }
+  .chip.ok { color: var(--ok); border-color: var(--ok); }
+
+  button {
+    font: inherit;
+    font-weight: 600;
+    font-size: 12.5px;
+    color: #fff;
+    background: var(--accent);
+    border: 0;
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+  }
+  button:hover { filter: brightness(1.08); }
+  button:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); font-weight: 500; }
+  button.quiet { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
+  button.danger { background: transparent; color: var(--bad); border: 1px solid var(--line); font-weight: 500; }
+  button.tiny { padding: 2px 8px; font-size: 11.5px; font-weight: 500; }
+  a { color: var(--accent); }
+
+  /* ---- three columns ------------------------------------------------------------------------ */
+  main { flex: 1; display: grid; grid-template-columns: 232px minmax(0, 1fr) 400px; min-height: 0; }
+  main > * { min-width: 0; min-height: 0; overflow: auto; }
+  .rail { border-right: 1px solid var(--line); background: var(--card); padding: 12px; }
+  .inspector { border-left: 1px solid var(--line); background: var(--card); padding: 12px 14px; }
+
+  h2.section {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .8px;
+    color: var(--muted);
+    margin: 16px 0 7px;
+    font-weight: 600;
+  }
+  h2.section:first-child { margin-top: 0; }
+
+  /* ---- palette ------------------------------------------------------------------------------ */
+  .drop {
+    border: 1px dashed var(--line);
+    border-radius: 8px;
+    padding: 9px 11px;
+    margin-bottom: 7px;
+    cursor: grab;
+    background: var(--sunk);
+  }
+  .drop:hover { border-color: var(--accent); }
+  .drop b { display: block; font-size: 12.5px; }
+  .drop span { color: var(--muted); font-size: 11.5px; }
+
+  .tree { display: grid; gap: 2px; }
+  .tree button {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 7px;
+    font-weight: 500;
+    font-size: 12.5px;
+  }
+  .tree button:hover { background: var(--sunk); }
+  .tree button[aria-current="true"] { border-color: var(--accent); background: var(--sunk); }
+  .tree button small { color: var(--muted); font-weight: 400; font-family: var(--mono); font-size: 11px; margin-left: auto; }
+  .tree button.off { opacity: .5; }
+
+  /* ---- canvas ------------------------------------------------------------------------------- */
+  .stage { position: relative; background: var(--bg); overflow: auto; }
+  .stage .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 12px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .world { position: relative; transform-origin: 0 0; }
+  .world svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .wires path { fill: none; stroke: var(--line); stroke-width: 1.6; }
+  .wires path.dim { stroke-dasharray: 5 5; }
+  .wires text { fill: var(--muted); font: 11px var(--mono); }
+
+  .node {
+    position: absolute;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 11px;
+    cursor: grab;
+    user-select: none;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+  }
+  .node:hover { border-color: var(--accent); }
+  .node.selected { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .node.dragging { cursor: grabbing; z-index: 20; }
+  .node.off { opacity: .45; }
+  .node.adhoc { border-style: dashed; }
+  .node b { font-size: 13px; font-weight: 600; }
+  .node span { font-size: 11px; color: var(--muted); }
+  .node .tag {
+    position: absolute;
+    top: 6px;
+    right: 9px;
+    font: 10px var(--mono);
+    color: var(--muted);
+  }
+  .node.core { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, var(--card)), var(--card)); border-color: var(--accent); }
+  .node.core b { font-size: 15px; }
+  .node.ghost { opacity: .55; border-style: dashed; pointer-events: none; }
+  .lane-label { position: absolute; font: 11px var(--mono); color: var(--muted); }
+  .lane-drop { position: absolute; border: 1px dashed transparent; border-radius: 12px; }
+  .lane-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+
+  /* ---- forms -------------------------------------------------------------------------------- */
+  label.field { display: grid; gap: 3px; font-size: 11.5px; color: var(--muted); margin-bottom: 9px; }
+  label.field > span.hint { font-size: 11px; color: var(--muted); opacity: .85; }
+  input, select, textarea {
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--ink);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 8px;
+    width: 100%;
+    min-width: 0;
+  }
+  textarea { font-family: var(--mono); font-size: 12px; resize: vertical; }
+  input.mono, select.mono { font-family: var(--mono); font-size: 12px; }
+  input[type="checkbox"] { width: auto; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .grid3 { display: grid; grid-template-columns: 80px 1fr 1fr; gap: 0 8px; }
+  .inline { display: flex; gap: 8px; align-items: center; margin-bottom: 9px; flex-wrap: wrap; }
+  .inline label.field { margin: 0; }
+
+  .box { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; background: var(--sunk); }
+  .box header { all: unset; display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
+  .box header b { font-size: 12px; flex: 1; }
+  .empty { color: var(--muted); font-size: 12px; padding: 6px 0 10px; }
+  .rowlist { display: grid; gap: 6px; }
+  .rowlist .item {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 5px 8px;
+    background: var(--bg);
+    font-size: 12px;
+  }
+  .rowlist .item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .method {
+    font: 10.5px var(--mono);
+    font-weight: 700;
+    letter-spacing: .4px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .method.GET { color: var(--ok); }
+  .method.POST { color: var(--accent); }
+  .method.PUT, .method.PATCH { color: var(--warn); }
+  .method.DELETE { color: var(--bad); }
+  code { font-family: var(--mono); font-size: 11.5px; }
+  .muted { color: var(--muted); }
+  .bad { color: var(--bad); }
+  .warn { color: var(--warn); }
+  .ok { color: var(--ok); }
+
+  /* ---- drawer ------------------------------------------------------------------------------- */
+  .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 40; }
+  .scrim[hidden] { display: none; }
+  .drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(720px, 96vw);
+    background: var(--card);
+    border-left: 1px solid var(--line);
+    z-index: 41;
+    display: flex;
+    flex-direction: column;
+  }
+  .drawer[hidden] { display: none; }
+  .drawer > .head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .drawer > .head b { font-size: 13.5px; flex: 1; }
+  .drawer > .body { flex: 1; overflow: auto; padding: 14px; }
+  .drawer > .foot { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
+
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: -14px -14px 14px; padding: 0 14px; }
+  .tabs button {
+    background: transparent;
+    color: var(--muted);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    padding: 8px 10px;
+    font-weight: 500;
+  }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+
+  pre.out {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 9px 10px;
+    max-height: 320px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+  }
+  .problems { display: grid; gap: 5px; margin-bottom: 10px; }
+  .problems div { font-size: 12px; border-left: 2px solid var(--bad); padding-left: 8px; }
+  .problems div.warning { border-left-color: var(--warn); }
+  .problems code { color: var(--muted); }
+  dialog {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--ink);
+    padding: 0;
+    max-width: min(620px, 94vw);
+    width: 100%;
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, .4); }
+  dialog .head { padding: 12px 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
+  dialog .body { padding: 14px 16px; max-height: 60vh; overflow: auto; }
+  dialog .foot { padding: 11px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    background: var(--ink);
+    color: var(--bg);
+    padding: 8px 16px;
+    border-radius: 20px;
+    font-size: 12.5px;
+    z-index: 60;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, .25);
+  }
+  .toast[hidden] { display: none; }
+</style>
+
+<header>
+  <h1>Antipode <span>designer</span></h1>
+  <span class="chip" id="chip-core">—</span>
+  <span class="chip" id="chip-port">—</span>
+  <span class="chip" id="chip-state">loading…</span>
+  <span class="spacer"></span>
+  <button class="quiet" id="btn-presets">presets</button>
+  <button class="quiet" id="btn-import">import</button>
+  <button class="quiet" id="btn-export">export</button>
+  <button class="ghost" id="btn-check">check</button>
+  <button class="ghost" id="btn-revert">revert</button>
+  <button id="btn-save">save</button>
+  <a href="/" title="the console — the map, live">console →</a>
+</header>
+
+<main>
+  <aside class="rail">
+    <h2 class="section">drag onto the map</h2>
+    <div class="drop" draggable="true" data-new="service">
+      <b>External service</b><span>something your service calls</span>
+    </div>
+    <div class="drop" draggable="true" data-new="channel">
+      <b>Inbound channel</b><span>something that calls your service</span>
+    </div>
+
+    <h2 class="section">the world</h2>
+    <div class="tree" id="tree"></div>
+
+    <h2 class="section">transports</h2>
+    <div class="tree" id="tree-transports"></div>
+    <button class="quiet tiny" id="btn-add-transport" style="margin-top:6px">+ transport</button>
+
+    <h2 class="section">settings</h2>
+    <div class="tree">
+      <button data-select="core"><span>Core service</span></button>
+      <button data-select="server"><span>Server &amp; document</span></button>
+    </div>
+  </aside>
+
+  <section class="stage">
+    <div class="toolbar">
+      <span id="canvas-note">drag a card to move it · click to edit · double-click a service to add an endpoint</span>
+      <span class="spacer" style="flex:1"></span>
+      <button class="quiet tiny" id="btn-tidy" title="put every card back in its lane, evenly spaced">tidy</button>
+      <button class="quiet tiny" id="btn-zoom-out">−</button>
+      <span id="zoom-label" style="font-family:var(--mono);font-size:11px">100%</span>
+      <button class="quiet tiny" id="btn-zoom-in">+</button>
+    </div>
+    <div id="world-wrap" style="padding:16px">
+      <div class="world" id="world">
+        <svg class="wires" id="wires" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+  </section>
+
+  <aside class="inspector" id="inspector"></aside>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="drawer" id="drawer" hidden>
+  <div class="head">
+    <b id="drawer-title">Endpoint</b>
+    <span class="chip" id="drawer-chip" hidden></span>
+    <button class="quiet tiny" id="drawer-close">close</button>
+  </div>
+  <div class="body" id="drawer-body"></div>
+  <div class="foot" id="drawer-foot"></div>
+</div>
+
+<dialog id="dialog">
+  <div class="head" id="dialog-title">…</div>
+  <div class="body" id="dialog-body"></div>
+  <div class="foot" id="dialog-foot"></div>
+</dialog>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------------------------------------------------------------------------------------------
+  // The document being edited
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * One working copy, and the last thing the server said.
+   *
+   * Every edit on this page changes `config` and nothing else; `save` is what puts it on the server.
+   * That is a deliberate choice against the alternative — writing each keystroke through the granular
+   * API — because a topology is edited in *sentences*, not words: renaming a service and fixing the
+   * three endpoints that mention it is one change, and a config that were valid only at the end of it
+   * would have spent the middle of it being served.
+   *
+   * `saved` is kept beside it so "unsaved changes" is a fact rather than a flag, and so a save can
+   * notice that somebody else moved first.
+   */
+  const state = {
+    config: null,
+    saved: null,
+    schema: null,
+    selection: null,
+    zoom: 1,
+    dragging: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const dirty = () => state.saved && JSON.stringify(state.config) !== JSON.stringify(state.saved);
+
+  /** Elements, tersely: `h('div', { class: 'x', onclick: fn }, 'text', child)`. */
+  function h(tag, attrs, ...children) {
+    const element = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs ?? {})) {
+      if (value === null || value === undefined || value === false) continue;
+      if (name.startsWith('on') && typeof value === 'function') element.addEventListener(name.slice(2), value);
+      else if (name === 'class') element.className = value;
+      else if (name === 'html') element.innerHTML = value;
+      else if (name === 'value') element.value = value;
+      else if (name === 'checked') element.checked = !!value;
+      else if (name === 'style' && typeof value === 'object') Object.assign(element.style, value);
+      else element.setAttribute(name, value === true ? '' : value);
+    }
+    for (const child of children.flat(4)) {
+      if (child === null || child === undefined || child === false) continue;
+      element.append(child.nodeType ? child : document.createTextNode(String(child)));
+    }
+    return element;
+  }
+
+  const clear = (element) => {
+    while (element.firstChild) element.removeChild(element.firstChild);
+    return element;
+  };
+
+  let toastTimer = null;
+  function toast(message, tone) {
+    const element = $('toast');
+    element.textContent = message;
+    element.style.background = tone === 'bad' ? 'var(--bad)' : tone === 'ok' ? 'var(--ok)' : 'var(--ink)';
+    element.style.color = tone ? '#fff' : 'var(--bg)';
+    element.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { element.hidden = true; }, 2600);
+  }
+
+  async function api(method, path, body) {
+    const response = await fetch(path, {
+      method,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const raw = await response.text();
+    let parsed = raw;
+    try { parsed = JSON.parse(raw); } catch { /* a plain-text refusal is still an answer */ }
+    if (!response.ok) {
+      const error = new Error(typeof parsed === 'object' ? parsed.error ?? raw : raw);
+      error.detail = parsed;
+      error.status = response.status;
+      throw error;
+    }
+    return parsed;
+  }
+
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const slug = (value, fallback) =>
+    String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || fallback;
+
+  /** A key nothing else in `list` has — the same rule the server applies on save, run here so the
+   *  card you just dropped is named the thing you will see after saving. */
+  function freeKey(list, wanted) {
+    const taken = new Set(list.map((entry) => entry.key));
+    if (!taken.has(wanted)) return wanted;
+    let n = 2;
+    while (taken.has(`${wanted}-${n}`)) n += 1;
+    return `${wanted}-${n}`;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Loading and saving
+  // ---------------------------------------------------------------------------------------------
+
+  async function load(announce) {
+    const [config, schema] = await Promise.all([api('GET', '/__admin/config'), state.schema ? Promise.resolve(state.schema) : api('GET', '/__admin/config/schema')]);
+    state.config = clone(config);
+    state.saved = clone(config);
+    state.schema = schema;
+    if (state.selection && !resolveSelection()) state.selection = null;
+    renderAll(true);
+    if (announce) toast(announce, 'ok');
+  }
+
+  async function save() {
+    // Someone else may have saved while this page was open — another tab, a curl, a hand-edit of the
+    // file. Overwriting that silently is the one unrecoverable thing this page could do.
+    let live = null;
+    try { live = await api('GET', '/__admin/config'); } catch { /* offline; the PUT below will say so */ }
+    if (live && state.saved?.meta?.updatedAt && live.meta?.updatedAt !== state.saved.meta.updatedAt) {
+      const go = await confirmDialog(
+        'That config changed underneath you',
+        `The server's copy was last written ${live.meta.updatedAt ?? 'just now'}, which is not the version this page loaded. Saving replaces it with what is on screen.`,
+        'save anyway',
+      );
+      if (!go) return;
+    }
+
+    try {
+      const result = await api('PUT', '/__admin/config', state.config);
+      state.config = clone(result.config);
+      state.saved = clone(result.config);
+      renderAll(true);
+      const warnings = result.warnings?.length ? ` · ${result.warnings.length} warning${result.warnings.length === 1 ? '' : 's'}` : '';
+      toast(`saved${warnings}`, 'ok');
+      if (result.config.server.port !== servedPort()) offerRestart(result.config.server.port);
+    } catch (e) {
+      const errors = e.detail?.errors ?? [];
+      if (errors.length) showProblems(errors, e.detail?.warnings ?? []);
+      toast(errors.length ? `not saved — ${errors.length} problem${errors.length === 1 ? '' : 's'}` : `not saved: ${e.message}`, 'bad');
+    }
+  }
+
+  const servedPort = () => Number(location.port || (location.protocol === 'https:' ? 443 : 80));
+
+  /** A port cannot change under a listener already bound to one — see `POST /__admin/restart`. */
+  async function offerRestart(port) {
+    const go = await confirmDialog(
+      'Move to the new port?',
+      `This page is on ${servedPort()} and the config now says ${port}. Everything else is already live; only the port needs the server to rebind. Nothing in data/ is touched.`,
+      `rebind to ${port}`,
+    );
+    if (!go) return;
+    try {
+      const result = await api('POST', '/__admin/restart');
+      if (result.restarting) {
+        // It answers before it rebinds — the answer travels on a connection the rebind closes — so
+        // the wait here is for the new listener to exist, not for the request to come back.
+        toast(`moving to ${result.port} — reopening`, 'ok');
+        setTimeout(() => { location.href = `${location.protocol}//${location.hostname}:${result.port}/__admin/designer`; }, 1200);
+      } else {
+        toast(result.error ?? result.note ?? 'nothing to do');
+      }
+    } catch (e) {
+      toast(`could not rebind: ${e.message}`, 'bad');
+    }
+  }
+
+  /** Redraw. `deep` also rebuilds the inspector, which is skipped on a keystroke so the field you are
+   *  typing into does not get replaced under the cursor. */
+  function renderAll(deep) {
+    renderChips();
+    renderTree();
+    renderCanvas();
+    if (deep) renderInspector();
+  }
+
+  function commit(deep) {
+    renderAll(deep);
+  }
+
+  function renderChips() {
+    const config = state.config;
+    $('chip-core').textContent = config.core.name;
+    $('chip-port').textContent = `:${config.server.port}`;
+    $('chip-port').className = `chip${config.server.port !== servedPort() ? ' dirty' : ''}`;
+    const chip = $('chip-state');
+    if (dirty()) {
+      chip.textContent = 'unsaved changes';
+      chip.className = 'chip dirty';
+    } else {
+      chip.textContent = config.meta.updatedAt ? `saved ${new Date(config.meta.updatedAt).toLocaleTimeString()}` : 'saved';
+      chip.className = 'chip ok';
+    }
+    $('btn-save').disabled = !dirty();
+  }
+
+  window.addEventListener('beforeunload', (event) => {
+    if (!dirty()) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // The map
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Card sizes, shared with the console on purpose.
+   *
+   * Both pages draw the same `layout` numbers out of the same config, so a card dragged here lands
+   * exactly where the live map puts it. If these two ever disagreed, arranging the topology would
+   * become guesswork — you would be tidying one picture to make a different one look right.
+   */
+  const SIZE = { service: { w: 250, h: 56 }, channel: { w: 214, h: 52 } };
+  const LANE = { channel: { x: 24, top: 58, gap: 15 }, service: { x: 766, top: 30, gap: 16 } };
+  const PADDING = 90;
+
+  const curve = (x1, y1, x2, y2) => {
+    const bend = Math.max(40, Math.abs(x2 - x1) * 0.42);
+    return `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`;
+  };
+
+  function renderCanvas() {
+    const world = $('world');
+    const config = state.config;
+    [...world.querySelectorAll('.node, .lane-label, .lane-drop')].forEach((node) => node.remove());
+
+    const core = config.core;
+    const width = Math.max(1440, ...config.services.map((service) => service.layout.x + SIZE.service.w), core.layout.x + core.layout.w) + PADDING;
+    const height = Math.max(
+      520,
+      ...config.services.map((service) => service.layout.y + SIZE.service.h),
+      ...config.channels.map((channel) => channel.layout.y + SIZE.channel.h),
+      core.layout.y + core.layout.h,
+    ) + PADDING;
+
+    world.style.width = `${width}px`;
+    world.style.height = `${height}px`;
+    world.style.transform = `scale(${state.zoom})`;
+    $('world-wrap').style.height = `${height * state.zoom + 32}px`;
+    $('world-wrap').style.width = `${width * state.zoom + 32}px`;
+
+    // Two drop zones so a dragged card lands in the lane it was aimed at, rather than wherever the
+    // pointer happened to be: which side of the core something is on *is* what it is.
+    world.append(
+      h('div', { class: 'lane-drop', id: 'drop-channel', 'data-lane': 'channel', style: { left: '0px', top: '30px', width: `${core.layout.x - 24}px`, height: `${height - 60}px` } }),
+      h('div', { class: 'lane-drop', id: 'drop-service', 'data-lane': 'service', style: { left: `${core.layout.x + core.layout.w + 24}px`, top: '30px', width: `${width - core.layout.x - core.layout.w - 48}px`, height: `${height - 60}px` } }),
+      h('div', { class: 'lane-label', style: { left: '26px', top: '12px' } }, 'what calls it'),
+      h('div', { class: 'lane-label', style: { left: `${core.layout.x + core.layout.w + 26}px`, top: '12px' } }, 'what it calls'),
+    );
+
+    const wires = $('wires');
+    wires.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    wires.style.width = `${width}px`;
+    wires.style.height = `${height}px`;
+    clear(wires);
+
+    const anchorIn = (index, total) => core.layout.y + 28 + (total < 2 ? (core.layout.h - 56) / 2 : index * ((core.layout.h - 56) / (total - 1)));
+    const anchorOut = (index, total) => core.layout.y + 25 + (total < 2 ? (core.layout.h - 50) / 2 : index * ((core.layout.h - 50) / (total - 1)));
+
+    const wire = (d, dim) => {
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', d);
+      if (dim) path.setAttribute('class', 'dim');
+      wires.append(path);
+    };
+
+    config.channels.forEach((channel, index) => {
+      wire(
+        curve(channel.layout.x + SIZE.channel.w, channel.layout.y + SIZE.channel.h / 2, core.layout.x, anchorIn(index, config.channels.length)),
+        !channel.enabled || channel.adhoc,
+      );
+    });
+    config.services.forEach((service, index) => {
+      wire(
+        curve(core.layout.x + core.layout.w, anchorOut(index, config.services.length), service.layout.x, service.layout.y + SIZE.service.h / 2),
+        !service.enabled,
+      );
+    });
+
+    world.append(coreNode(core));
+    config.channels.forEach((channel) => world.append(channelNode(channel)));
+    config.services.forEach((service) => world.append(serviceNode(service)));
+    $('zoom-label').textContent = `${Math.round(state.zoom * 100)}%`;
+  }
+
+  const selected = (kind, key) => state.selection?.kind === kind && state.selection?.key === key;
+
+  function coreNode(core) {
+    return h(
+      'div',
+      {
+        class: `node core${selected('core') ? ' selected' : ''}`,
+        style: { left: `${core.layout.x}px`, top: `${core.layout.y}px`, width: `${core.layout.w}px`, height: `${core.layout.h}px`, alignItems: 'center', textAlign: 'center' },
+        'data-kind': 'core',
+        onpointerdown: startDrag,
+        onclick: () => select('core'),
+      },
+      h('b', {}, core.name),
+      h('span', {}, core.sub || 'the service under test'),
+      h('span', { class: 'muted', style: { fontFamily: 'var(--mono)', fontSize: '10px', marginTop: '4px' } }, core.baseUrl),
+    );
+  }
+
+  function serviceNode(service) {
+    const endpoints = service.endpoints.length;
+    return h(
+      'div',
+      {
+        class: `node${selected('service', service.key) ? ' selected' : ''}${service.enabled ? '' : ' off'}`,
+        style: { left: `${service.layout.x}px`, top: `${service.layout.y}px`, width: `${SIZE.service.w}px`, height: `${SIZE.service.h}px` },
+        'data-kind': 'service',
+        'data-key': service.key,
+        onpointerdown: startDrag,
+        onclick: () => select('service', service.key),
+        ondblclick: () => addEndpoint(service),
+      },
+      h('span', { class: 'tag' }, endpoints ? `${endpoints} call${endpoints === 1 ? '' : 's'}` : 'no calls'),
+      h('b', {}, service.name),
+      h('span', {}, service.sub || service.key),
+    );
+  }
+
+  function channelNode(channel) {
+    return h(
+      'div',
+      {
+        class: `node${selected('channel', channel.key) ? ' selected' : ''}${channel.enabled ? '' : ' off'}${channel.adhoc ? ' adhoc' : ''}`,
+        style: { left: `${channel.layout.x}px`, top: `${channel.layout.y}px`, width: `${SIZE.channel.w}px`, height: `${SIZE.channel.h}px` },
+        'data-kind': 'channel',
+        'data-key': channel.key,
+        onpointerdown: startDrag,
+        onclick: () => select('channel', channel.key),
+      },
+      h('span', { class: 'tag' }, channel.kind),
+      h('b', {}, channel.name),
+      h('span', {}, channel.sub || channel.key),
+    );
+  }
+
+  /**
+   * Dragging, in logical coordinates.
+   *
+   * The world is CSS-scaled, so a pointer that moved 100 screen pixels at 70% zoom moved about 143 of
+   * the numbers that go in the file. Dividing by the zoom is the whole of it — but forgetting to is
+   * the sort of bug that only shows up once somebody zooms out, and then makes every card drift.
+   */
+  function startDrag(event) {
+    if (event.button !== 0) return;
+    const node = event.currentTarget;
+    const kind = node.dataset.kind;
+    const key = node.dataset.key;
+    const layout = kind === 'core' ? state.config.core.layout : find(kind, key)?.layout;
+    if (!layout) return;
+
+    node.setPointerCapture(event.pointerId);
+    node.classList.add('dragging');
+    const from = { x: event.clientX, y: event.clientY, left: layout.x, top: layout.y, moved: false };
+
+    const move = (moveEvent) => {
+      const dx = (moveEvent.clientX - from.x) / state.zoom;
+      const dy = (moveEvent.clientY - from.y) / state.zoom;
+      if (!from.moved && Math.hypot(dx, dy) < 3) return;
+      from.moved = true;
+      // Snapped to a small grid, because a lane of cards two pixels out of line reads as sloppy and
+      // nobody wants to nudge them straight by hand.
+      layout.x = Math.max(0, Math.round((from.left + dx) / 4) * 4);
+      layout.y = Math.max(0, Math.round((from.top + dy) / 4) * 4);
+      renderCanvas();
+    };
+
+    const up = () => {
+      node.removeEventListener('pointermove', move);
+      node.removeEventListener('pointerup', up);
+      node.classList.remove('dragging');
+      if (from.moved) commit(false);
+    };
+    node.addEventListener('pointermove', move);
+    node.addEventListener('pointerup', up);
+  }
+
+  const find = (kind, key) => (kind === 'service' ? state.config.services : state.config.channels).find((entry) => entry.key === key);
+
+  function tidy() {
+    state.config.channels.forEach((channel, index) => {
+      channel.layout.x = LANE.channel.x;
+      channel.layout.y = LANE.channel.top + index * (SIZE.channel.h + LANE.channel.gap) + (channel.adhoc ? 16 : 0);
+    });
+    state.config.services.forEach((service, index) => {
+      service.layout.x = LANE.service.x;
+      service.layout.y = LANE.service.top + index * (SIZE.service.h + LANE.service.gap);
+    });
+    const tallest = Math.max(
+      state.config.channels.length * (SIZE.channel.h + LANE.channel.gap),
+      state.config.services.length * (SIZE.service.h + LANE.service.gap),
+    );
+    state.config.core.layout.y = Math.max(40, Math.round((tallest - state.config.core.layout.h) / 2) + 30);
+    commit(false);
+    toast('tidied');
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Dropping something new
+  // ---------------------------------------------------------------------------------------------
+
+  document.querySelectorAll('.drop[data-new]').forEach((source) => {
+    source.addEventListener('dragstart', (event) => {
+      event.dataTransfer.setData('text/antipode', source.dataset.new);
+      event.dataTransfer.effectAllowed = 'copy';
+    });
+  });
+
+  $('world').addEventListener('dragover', (event) => {
+    if (!event.dataTransfer.types.includes('text/antipode')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    const lane = event.target.closest('.lane-drop');
+    document.querySelectorAll('.lane-drop').forEach((zone) => zone.classList.toggle('over', zone === lane));
+  });
+  $('world').addEventListener('dragleave', () => document.querySelectorAll('.lane-drop').forEach((zone) => zone.classList.remove('over')));
+
+  $('world').addEventListener('drop', (event) => {
+    const wanted = event.dataTransfer.getData('text/antipode');
+    if (!wanted) return;
+    event.preventDefault();
+    document.querySelectorAll('.lane-drop').forEach((zone) => zone.classList.remove('over'));
+
+    const box = $('world').getBoundingClientRect();
+    const x = Math.max(0, Math.round(((event.clientX - box.left) / state.zoom - SIZE[wanted].w / 2) / 4) * 4);
+    const y = Math.max(0, Math.round(((event.clientY - box.top) / state.zoom - SIZE[wanted].h / 2) / 4) * 4);
+
+    // Which lane it landed in decides what it *is*, whatever was dragged: dropping an "external
+    // service" on the left is a person saying "something that calls me", and honouring the label
+    // over the gesture would put the card on the wrong side of the core.
+    const lane = event.target.closest('.lane-drop')?.dataset.lane ?? (x > state.config.core.layout.x ? 'service' : 'channel');
+    if (lane === 'service') addService({ x, y });
+    else addChannel({ x, y });
+  });
+
+  function addService(at) {
+    const key = freeKey(state.config.services, 'service');
+    const service = {
+      key,
+      name: 'New service',
+      sub: '',
+      enabled: true,
+      behavior: null,
+      layout: { x: at.x, y: at.y },
+      seed: {},
+      endpoints: [],
+    };
+    state.config.services.push(service);
+    select('service', key);
+    toast('service added — give it a name and an endpoint');
+  }
+
+  function addChannel(at) {
+    const key = freeKey(state.config.channels, 'channel');
+    const channel = {
+      key,
+      name: 'New channel',
+      sub: '',
+      enabled: true,
+      kind: 'http',
+      adhoc: false,
+      generator: null,
+      layout: { x: at.x, y: at.y },
+      request: { method: 'POST', url: `${state.config.core.baseUrl}/api/`, contentType: 'application/json', headers: {}, body: {}, parts: [] },
+      destination: { transport: null, target: '', key: null },
+      fields: [],
+      defaults: {},
+      maxCount: 5000,
+    };
+    state.config.channels.push(channel);
+    select('channel', key);
+    toast('channel added — say where it sends');
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Form pieces
+  // ---------------------------------------------------------------------------------------------
+
+  function field(label, value, onChange, options = {}) {
+    const input = h('input', {
+      value: value ?? '',
+      type: options.type ?? 'text',
+      placeholder: options.placeholder ?? '',
+      class: options.mono ? 'mono' : '',
+      oninput: (event) => onChange(options.type === 'number' ? Number(event.target.value) : event.target.value),
+    });
+    return h('label', { class: 'field' }, label, input, options.hint ? h('span', { class: 'hint' }, options.hint) : null);
+  }
+
+  function picker(label, value, choices, onChange, options = {}) {
+    const select = h(
+      'select',
+      { class: options.mono ? 'mono' : '', onchange: (event) => onChange(event.target.value === ' ' ? null : event.target.value) },
+      ...choices.map((choice) => {
+        const entry = typeof choice === 'object' ? choice : { value: choice, label: String(choice) };
+        const raw = entry.value === null ? ' ' : String(entry.value);
+        return h('option', { value: raw, selected: String(value ?? ' ') === raw }, entry.label);
+      }),
+    );
+    return h('label', { class: 'field' }, label, select, options.hint ? h('span', { class: 'hint' }, options.hint) : null);
+  }
+
+  function toggle(label, value, onChange, hint) {
+    return h(
+      'label',
+      { class: 'field', style: { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '7px' } },
+      h('input', { type: 'checkbox', checked: value, onchange: (event) => onChange(event.target.checked) }),
+      h('span', {}, label),
+      hint ? h('span', { class: 'hint' }, hint) : null,
+    );
+  }
+
+  function area(label, value, onChange, options = {}) {
+    return h(
+      'label',
+      { class: 'field' },
+      label,
+      h('textarea', { rows: options.rows ?? 3, placeholder: options.placeholder ?? '', oninput: (event) => onChange(event.target.value), value: value ?? '' }),
+      options.hint ? h('span', { class: 'hint' }, options.hint) : null,
+    );
+  }
+
+  /**
+   * A JSON subtree, edited as text.
+   *
+   * It reports *while you type* and writes back only when the text parses, which is the difference
+   * between an editor you can think in and one that fights you: half-typed JSON is the normal state
+   * of a field being edited, and a control that reverted or threw on every intermediate keystroke
+   * would be unusable for exactly the values that need editing most.
+   */
+  function jsonArea(label, value, onChange, options = {}) {
+    const note = h('span', { class: 'hint' }, options.hint ?? '');
+    const textarea = h('textarea', {
+      rows: options.rows ?? 8,
+      placeholder: options.placeholder ?? '',
+      value: value === null || value === undefined ? '' : JSON.stringify(value, null, 2),
+      oninput: (event) => {
+        const text = event.target.value.trim();
+        if (!text) {
+          note.textContent = options.hint ?? '';
+          note.className = 'hint';
+          onChange(options.emptyAs === undefined ? null : options.emptyAs);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(text);
+          note.textContent = options.hint ?? '';
+          note.className = 'hint';
+          onChange(parsed);
+        } catch (e) {
+          note.textContent = e.message;
+          note.className = 'hint bad';
+        }
+      },
+    });
+    return h('label', { class: 'field' }, label, textarea, note);
+  }
+
+  /** A single expression, with a button that runs it against the live world. */
+  function expression(label, value, onChange, options = {}) {
+    const out = h('span', { class: 'hint' }, options.hint ?? '');
+    const input = h('input', {
+      class: 'mono',
+      value: value ?? '',
+      placeholder: options.placeholder ?? 'body.something == "value"',
+      oninput: (event) => onChange(event.target.value),
+    });
+    const run = h(
+      'button',
+      {
+        class: 'quiet tiny',
+        type: 'button',
+        onclick: async () => {
+          if (!input.value.trim()) return;
+          try {
+            const result = await api('POST', '/__admin/config/expression', {
+              expression: input.value,
+              service: options.service ?? null,
+              body: options.sampleBody ?? {},
+            });
+            out.textContent = result.ok ? 'gives ' + JSON.stringify(result.value) : 'error: ' + result.error;
+            out.className = result.ok ? 'hint ok' : 'hint bad';
+          } catch (e) {
+            out.textContent = e.message;
+            out.className = 'hint bad';
+          }
+        },
+      },
+      'run',
+    );
+    return h('label', { class: 'field' }, label, h('div', { style: { display: 'flex', gap: '6px' } }, input, run), out);
+  }
+
+  const listBox = (title, children, onAdd, addLabel) =>
+    h(
+      'div',
+      { class: 'box' },
+      h('header', {}, h('b', {}, title), onAdd ? h('button', { class: 'quiet tiny', type: 'button', onclick: onAdd }, addLabel ?? '+ add') : null),
+      ...children,
+    );
+
+  // ---------------------------------------------------------------------------------------------
+  // The outline, and what is selected
+  // ---------------------------------------------------------------------------------------------
+
+  function select(kind, key) {
+    state.selection = { kind, key };
+    renderAll(true);
+  }
+
+  const resolveSelection = () => {
+    const { kind, key } = state.selection ?? {};
+    if (kind === 'core' || kind === 'server') return true;
+    if (kind === 'transport') return state.config.transports.some((transport) => transport.key === key);
+    if (kind === 'service' || kind === 'channel') return !!find(kind, key);
+    return false;
+  };
+
+  function renderTree() {
+    const tree = clear($('tree'));
+    const row = (kind, entry, detail) =>
+      h(
+        'button',
+        {
+          'aria-current': selected(kind, entry.key) ? 'true' : null,
+          class: entry.enabled === false ? 'off' : '',
+          onclick: () => select(kind, entry.key),
+        },
+        h('span', {}, entry.name),
+        h('small', {}, detail),
+      );
+
+    tree.append(h('div', { class: 'muted', style: { fontSize: '11px', margin: '0 0 4px' } }, 'channels'));
+    if (!state.config.channels.length) tree.append(h('div', { class: 'empty' }, 'none yet'));
+    state.config.channels.forEach((channel) => tree.append(row('channel', channel, channel.adhoc ? 'ad hoc' : channel.kind)));
+
+    tree.append(h('div', { class: 'muted', style: { fontSize: '11px', margin: '10px 0 4px' } }, 'services'));
+    if (!state.config.services.length) tree.append(h('div', { class: 'empty' }, 'none yet'));
+    state.config.services.forEach((service) => tree.append(row('service', service, String(service.endpoints.length))));
+
+    const transports = clear($('tree-transports'));
+    if (!state.config.transports.length) transports.append(h('div', { class: 'empty' }, 'none configured'));
+    state.config.transports.forEach((transport) =>
+      transports.append(
+        h(
+          'button',
+          { 'aria-current': selected('transport', transport.key) ? 'true' : null, onclick: () => select('transport', transport.key) },
+          h('span', {}, transport.key),
+          h('small', {}, transport.kind),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The inspector
+  // ---------------------------------------------------------------------------------------------
+
+  function renderInspector() {
+    const panel = clear($('inspector'));
+    const { kind, key } = state.selection ?? {};
+    if (!kind) return panel.append(nothingSelected());
+    if (kind === 'core') return panel.append(...coreInspector());
+    if (kind === 'server') return panel.append(...serverInspector());
+    if (kind === 'transport') return panel.append(...transportInspector(state.config.transports.find((entry) => entry.key === key)));
+    const entry = find(kind, key);
+    if (!entry) return panel.append(nothingSelected());
+    return panel.append(...(kind === 'service' ? serviceInspector(entry) : channelInspector(entry)));
+  }
+
+  const nothingSelected = () =>
+    h(
+      'div',
+      { class: 'muted', style: { fontSize: '12.5px', lineHeight: '1.7' } },
+      h('h2', { class: 'section' }, 'nothing selected'),
+      h('p', {}, 'Click a card on the map, or drag one out of the palette on the left.'),
+      h('p', {}, 'The lane a card is in is what it is: on the right, something your service calls; on the left, something that calls it.'),
+      h('p', {}, 'Nothing is written until you press save.'),
+    );
+
+  function coreInspector() {
+    const core = state.config.core;
+    return [
+      h('h2', { class: 'section' }, 'the service under test'),
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px', marginTop: '0' } },
+        'The thing in the middle of the map. Everything on the left sends to it; everything on the right answers it.',
+      ),
+      field('name', core.name, (value) => { core.name = value; commit(false); }),
+      field('one-line description', core.sub, (value) => { core.sub = value; commit(false); }),
+      field('base URL', core.baseUrl, (value) => { core.baseUrl = value; commit(false); }, {
+        mono: true,
+        hint: 'where deliveries are sent. Inside Docker the app is a different host: host.docker.internal:8080.',
+      }),
+      field('OpenAPI path', core.openApi, (value) => { core.openApi = value; commit(false); }, {
+        mono: true,
+        hint: 'read live, so the custom call can offer every path it publishes. Blank to leave it off.',
+      }),
+      h(
+        'div',
+        { class: 'grid2' },
+        field('x', core.layout.x, (value) => { core.layout.x = value; commit(false); }, { type: 'number' }),
+        field('y', core.layout.y, (value) => { core.layout.y = value; commit(false); }, { type: 'number' }),
+        field('width', core.layout.w, (value) => { core.layout.w = value; commit(false); }, { type: 'number' }),
+        field('height', core.layout.h, (value) => { core.layout.h = value; commit(false); }, { type: 'number' }),
+      ),
+    ];
+  }
+
+  function serverInspector() {
+    const config = state.config;
+    return [
+      h('h2', { class: 'section' }, 'this server'),
+      field('port', config.server.port, (value) => { config.server.port = value; commit(false); }, {
+        type: 'number',
+        hint: 'currently served on ' + servedPort() + '. Changing it needs one rebind, offered after you save.',
+      }),
+      field('request log size', config.server.requestLogLimit, (value) => { config.server.requestLogLimit = value; commit(false); }, {
+        type: 'number',
+        hint: 'how many calls the log holds. The counters outlive it, so a burst is still counted exactly.',
+      }),
+      h('h2', { class: 'section' }, 'this document'),
+      field('name', config.meta.name, (value) => { config.meta.name = value; commit(false); }),
+      area('description', config.meta.description, (value) => { config.meta.description = value; commit(false); }, {
+        rows: 3,
+        hint: 'shown in the preset list, if you save this as one.',
+      }),
+      h(
+        'div',
+        { class: 'inline' },
+        h('button', { class: 'quiet tiny', type: 'button', onclick: showHistory }, 'version history'),
+        h('button', { class: 'quiet tiny', type: 'button', onclick: () => offerRestart(config.server.port) }, 'rebind now'),
+      ),
+      h('p', { class: 'muted', style: { fontSize: '11.5px' } }, 'Every save keeps the previous document under config/history/, the last twenty of them.'),
+    ];
+  }
+
+  const TRANSPORT_SETTINGS = {
+    kafka: [['brokers', 'host:port. One is enough: this produces to whichever broker it connects to.']],
+    amqp: [
+      ['url', 'the management API, e.g. http://rabbitmq:15672'],
+      ['username', ''],
+      ['password', ''],
+      ['vhost', ''],
+      ['exchange', 'amq.default routes by queue name'],
+    ],
+    postgres: [['host', ''], ['port', ''], ['username', ''], ['password', ''], ['database', '']],
+    s3: [['connect', 'host:port to connect to, when the signed URL names one this container cannot reach']],
+    http: [['timeoutMs', 'how long to wait for an answer']],
+  };
+
+  function transportInspector(transport) {
+    if (!transport) return [nothingSelected()];
+    return [
+      h('h2', { class: 'section' }, 'transport'),
+      field('key', transport.key, (value) => { transport.key = slug(value, transport.key); state.selection.key = transport.key; commit(false); }, {
+        mono: true,
+        hint: 'what a channel or an emit names it by',
+      }),
+      picker('kind', transport.kind, state.schema.transportKinds, (value) => { transport.kind = value; commit(true); }),
+      ...(TRANSPORT_SETTINGS[transport.kind] ?? []).map(([name, hint]) =>
+        field(name, transport[name] ?? '', (value) => { transport[name] = value; commit(false); }, { mono: true, hint }),
+      ),
+      h(
+        'button',
+        {
+          class: 'danger tiny',
+          type: 'button',
+          style: { marginTop: '8px' },
+          onclick: () => {
+            state.config.transports = state.config.transports.filter((entry) => entry !== transport);
+            state.selection = null;
+            commit(true);
+          },
+        },
+        'remove transport',
+      ),
+    ];
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // A service, and the calls made on it
+  // ---------------------------------------------------------------------------------------------
+
+  function serviceInspector(service) {
+    const behaviours = [{ value: null, label: 'none' }, ...(state.schema.behaviors ?? []).flatMap((pack) => pack.handlers.map((entry) => entry.reference))];
+
+    return [
+      h('h2', { class: 'section' }, 'external service'),
+      field('name', service.name, (value) => { service.name = value; commit(false); }),
+      field('one-line description', service.sub, (value) => { service.sub = value; commit(false); }, { hint: 'the second line on its card' }),
+      field('key', service.key, (value) => {
+        const next = slug(value, service.key);
+        service.key = next;
+        state.selection.key = next;
+        commit(false);
+      }, {
+        mono: true,
+        hint: 'names its state file (data/' + service.key + '.json), its fault rules and its row in the log. Renaming it starts a new one.',
+      }),
+      toggle('answering', service.enabled, (value) => { service.enabled = value; commit(true); }, 'off leaves the card on the map and the routes unmounted'),
+
+      listBox(
+        'endpoints',
+        service.endpoints.length
+          ? [h('div', { class: 'rowlist' }, ...service.endpoints.map((endpoint) => endpointRow(service, endpoint)))]
+          : [h('div', { class: 'empty' }, 'Nothing reaches this service yet. Add the first call your app makes on it.')],
+        () => addEndpoint(service),
+        '+ endpoint',
+      ),
+
+      listBox('seed state', [
+        h(
+          'p',
+          { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
+          'The world this service starts in. It is copied to data/' + service.key + '.json on first use and on every reset, and expressions read it as ',
+          h('code', {}, 'state'),
+          '.',
+        ),
+        jsonArea('', service.seed, (value) => { service.seed = value ?? {}; commit(false); }, { rows: 10, emptyAs: {}, placeholder: '{\n  "customers": []\n}' }),
+        h(
+          'div',
+          { class: 'inline' },
+          h('button', {
+            class: 'quiet tiny',
+            type: 'button',
+            title: 'write this seed over the live state file now',
+            onclick: async () => {
+              try {
+                await api('PUT', '/__admin/config/services/' + service.key + '/seed', service.seed);
+                await load('seeded ' + service.key);
+              } catch (e) {
+                toast(e.message, 'bad');
+              }
+            },
+          }, 'apply to live state'),
+          h('button', {
+            class: 'quiet tiny',
+            type: 'button',
+            title: 'read the live state file back in as the seed',
+            onclick: async () => {
+              try {
+                service.seed = await api('GET', '/__admin/state/' + service.key);
+                commit(true);
+                toast('seed taken from the live state');
+              } catch (e) {
+                toast(e.message, 'bad');
+              }
+            },
+          }, 'take from live state'),
+        ),
+      ]),
+
+      listBox('backed by code', [
+        h(
+          'p',
+          { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
+          'A whole service can be handed to a behaviour pack. Usually you leave this alone and set it per endpoint instead.',
+        ),
+        picker('default behaviour', service.behavior, behaviours, (value) => { service.behavior = value; commit(false); }, { mono: true }),
+      ]),
+
+      h('button', {
+        class: 'danger tiny',
+        type: 'button',
+        onclick: async () => {
+          const go = await confirmDialog('Remove ' + service.name + '?', 'Its endpoints stop answering. data/' + service.key + '.json is left on disk, so putting the service back finds its world where it was.', 'remove');
+          if (!go) return;
+          state.config.services = state.config.services.filter((entry) => entry !== service);
+          state.selection = null;
+          commit(true);
+        },
+      }, 'remove service'),
+    ];
+  }
+
+  function endpointRow(service, endpoint) {
+    return h(
+      'div',
+      { class: 'item' },
+      h('span', { class: 'method ' + endpoint.method }, endpoint.method),
+      h('span', { class: 'grow', style: { fontFamily: 'var(--mono)', opacity: endpoint.enabled ? 1 : 0.5 } }, endpoint.path),
+      endpoint.behavior ? h('span', { class: 'muted', style: { fontSize: '10.5px' } }, 'code') : null,
+      endpoint.idempotency ? h('span', { class: 'muted', title: 'honours an idempotency key', style: { fontSize: '10.5px' } }, 'key') : null,
+      endpoint.rules.length ? h('span', { class: 'muted', style: { fontSize: '10.5px' } }, endpoint.rules.length + ' rule' + (endpoint.rules.length === 1 ? '' : 's')) : null,
+      h('button', { class: 'quiet tiny', type: 'button', onclick: () => openEndpoint(service, endpoint) }, 'edit'),
+    );
+  }
+
+  function addEndpoint(service) {
+    const endpoint = {
+      id: 'new-' + Math.random().toString(36).slice(2, 10),
+      enabled: true,
+      method: 'GET',
+      path: '/api/',
+      caller: '',
+      note: '',
+      behavior: null,
+      latencyMs: 0,
+      idempotency: null,
+      rules: [],
+      respond: { status: 200, contentType: 'application/json', headers: {}, body: {}, delayMs: 0, mutate: [], emit: [] },
+      params: [],
+    };
+    service.endpoints.push(endpoint);
+    select('service', service.key);
+    openEndpoint(service, endpoint);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // A channel
+  // ---------------------------------------------------------------------------------------------
+
+  function channelInspector(channel) {
+    const generators = [{ value: null, label: 'none (use the body template below)' }, ...(state.schema.behaviors ?? []).flatMap((pack) => pack.generators.map((entry) => entry.reference))];
+    const transports = [{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
+
+    const parts = [
+      h('h2', { class: 'section' }, 'inbound channel'),
+      field('name', channel.name, (value) => { channel.name = value; commit(false); }),
+      field('one-line description', channel.sub, (value) => { channel.sub = value; commit(false); }),
+      field('key', channel.key, (value) => {
+        const next = slug(value, channel.key);
+        channel.key = next;
+        state.selection.key = next;
+        commit(false);
+      }, { mono: true, hint: 'POST /__admin/channels/' + channel.key + ' is what sends it' }),
+      toggle('enabled', channel.enabled, (value) => { channel.enabled = value; commit(true); }),
+      toggle('ad hoc', channel.adhoc, (value) => { channel.adhoc = value; commit(true); }, 'the escape hatch card: any method, any path, typed at send time'),
+    ];
+
+    if (channel.adhoc) {
+      parts.push(
+        h(
+          'p',
+          { class: 'muted', style: { fontSize: '12px' } },
+          'An ad-hoc channel has no shape of its own. It sends whatever the console types, through ',
+          h('code', {}, 'POST /__admin/call'),
+          ', to the core service. There is nothing else to configure.',
+        ),
+      );
+      parts.push(removeChannelButton(channel));
+      return parts;
+    }
+
+    parts.push(
+      picker('kind', channel.kind, state.schema.channelKinds, (value) => { channel.kind = value; commit(true); }, { hint: 'the wire it goes down' }),
+      picker('generator', channel.generator, generators, (value) => { channel.generator = value; commit(true); }, {
+        mono: true,
+        hint: 'a named payload maker from a behaviour pack, for documents no template can build',
+      }),
+    );
+
+    if (channel.kind === 'http') {
+      parts.push(
+        h(
+          'div',
+          { class: 'grid2' },
+          picker('method', channel.request.method, state.schema.methods, (value) => { channel.request.method = value; commit(false); }),
+          field('content type', channel.request.contentType, (value) => { channel.request.contentType = value; commit(true); }, { mono: true }),
+        ),
+        field('URL', channel.request.url, (value) => { channel.request.url = value; commit(false); }, {
+          mono: true,
+          hint: 'an expression too, so {{ core.baseUrl }}/api/... follows the core service around',
+        }),
+        jsonArea('headers', channel.request.headers, (value) => { channel.request.headers = value ?? {}; commit(false); }, { rows: 3, emptyAs: {} }),
+      );
+      if (String(channel.request.contentType).startsWith('multipart/')) {
+        parts.push(multipartBox(channel));
+      }
+    } else {
+      parts.push(
+        picker('transport', channel.destination.transport, transports, (value) => { channel.destination.transport = value; commit(false); }, { mono: true }),
+        field(channel.kind === 'kafka' ? 'topic' : 'queue', channel.destination.target, (value) => { channel.destination.target = value; commit(false); }, { mono: true }),
+        field('message key', channel.destination.key ?? '', (value) => { channel.destination.key = value || null; commit(false); }, {
+          mono: true,
+          hint: 'optional, an expression: {{ values.customerId }}',
+        }),
+      );
+    }
+
+    if (!channel.generator) {
+      parts.push(
+        listBox('payload', [
+          h(
+            'p',
+            { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
+            'Rendered once per delivery, with the form answers in ',
+            h('code', {}, 'values'),
+            ' and the delivery number in ',
+            h('code', {}, 'i'),
+            '. Sending 200 renders 200 different payloads, not one payload 200 times.',
+          ),
+          jsonArea('', channel.request.body, (value) => { channel.request.body = value; commit(false); }, {
+            rows: 10,
+            placeholder: '{\n  "eventId": "{{ uuid() }}",\n  "type": "{{ values.type }}",\n  "at": "{{ now() }}"\n}',
+          }),
+        ]),
+      );
+    }
+
+    parts.push(fieldsBox(channel), removeChannelButton(channel));
+    return parts;
+  }
+
+  const removeChannelButton = (channel) =>
+    h('button', {
+      class: 'danger tiny',
+      type: 'button',
+      style: { marginTop: '6px' },
+      onclick: async () => {
+        const go = await confirmDialog('Remove ' + channel.name + '?', 'The card leaves the map and the send route stops answering.', 'remove');
+        if (!go) return;
+        state.config.channels = state.config.channels.filter((entry) => entry !== channel);
+        state.selection = null;
+        commit(true);
+      },
+    }, 'remove channel');
+
+  function multipartBox(channel) {
+    return listBox(
+      'multipart parts',
+      channel.request.parts.length
+        ? channel.request.parts.map((part, index) =>
+            h(
+              'div',
+              { class: 'box', style: { background: 'var(--bg)' } },
+              h(
+                'header',
+                {},
+                h('b', {}, part.name || 'part ' + (index + 1)),
+                h('button', {
+                  class: 'danger tiny',
+                  type: 'button',
+                  onclick: () => { channel.request.parts.splice(index, 1); commit(true); },
+                }, 'remove'),
+              ),
+              h(
+                'div',
+                { class: 'grid2' },
+                field('name', part.name, (value) => { part.name = value; commit(false); }, { mono: true }),
+                field('content type', part.contentType ?? 'application/json', (value) => { part.contentType = value; commit(false); }, { mono: true }),
+              ),
+              field('filename', part.filename ?? '', (value) => { part.filename = value || null; commit(false); }, { mono: true, hint: 'set this and the part is sent as a file' }),
+              field('value', typeof part.value === 'string' ? part.value : JSON.stringify(part.value ?? ''), (value) => { part.value = value; commit(false); }, {
+                mono: true,
+                hint: '$body puts the rendered payload here; anything else is a template',
+              }),
+            ),
+          )
+        : [h('div', { class: 'empty' }, 'No parts. A multipart upload is usually one JSON part plus one file part.')],
+      () => {
+        channel.request.parts.push({ name: 'data', contentType: 'application/json', filename: null, value: '$body' });
+        commit(true);
+      },
+      '+ part',
+    );
+  }
+
+  /**
+   * The form the console puts on this card.
+   *
+   * A channel with no fields still sends; a channel with fields asks first, and the answers arrive in
+   * the payload template as `values`. This is what turns "a topic you can publish to" into a control
+   * somebody can actually use without reading the config.
+   */
+  function fieldsBox(channel) {
+    return listBox(
+      'the form the console asks',
+      channel.fields.length
+        ? channel.fields.map((entry, index) =>
+            h(
+              'div',
+              { class: 'box', style: { background: 'var(--bg)' } },
+              h(
+                'header',
+                {},
+                h('b', {}, entry.label || entry.name),
+                h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { channel.fields.splice(index - 1, 0, channel.fields.splice(index, 1)[0]); commit(true); } }, 'up'),
+                h('button', { class: 'danger tiny', type: 'button', onclick: () => { channel.fields.splice(index, 1); commit(true); } }, 'remove'),
+              ),
+              h(
+                'div',
+                { class: 'grid2' },
+                field('name', entry.name, (value) => { entry.name = value; commit(false); }, { mono: true, hint: 'values.' + entry.name }),
+                picker('type', entry.type, state.schema.fieldTypes, (value) => { entry.type = value; commit(true); }),
+              ),
+              field('label', entry.label, (value) => { entry.label = value; commit(false); }),
+              entry.type === 'select'
+                ? field('options', entry.options.map((option) => option.value).join(', '), (value) => {
+                    entry.options = value.split(',').map((option) => ({ value: option.trim(), label: option.trim() })).filter((option) => option.value);
+                    commit(false);
+                  }, { mono: true, hint: 'comma separated' })
+                : null,
+              entry.type === 'checkbox'
+                ? toggle('default', entry.default === true, (value) => { entry.default = value; commit(false); })
+                : field('default', entry.default ?? '', (value) => { entry.default = entry.type === 'number' ? Number(value) : value; commit(false); }),
+              field('hint', entry.hint ?? '', (value) => { entry.hint = value; commit(false); }),
+            ),
+          )
+        : [h('div', { class: 'empty' }, 'No form. The channel sends with whatever defaults the payload names.')],
+      () => {
+        channel.fields.push({ name: 'field' + (channel.fields.length + 1), label: 'field', type: 'text', options: [], default: '', hint: '', width: '', showWhen: null });
+        commit(true);
+      },
+      '+ field',
+    );
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The endpoint editor
+  // ---------------------------------------------------------------------------------------------
+
+  let drawerTab = 'answer';
+
+  function openEndpoint(service, endpoint) {
+    drawerTab = 'answer';
+    renderDrawer(service, endpoint);
+    $('scrim').hidden = false;
+    $('drawer').hidden = false;
+  }
+
+  function closeDrawer() {
+    $('scrim').hidden = true;
+    $('drawer').hidden = true;
+    renderAll(true);
+  }
+
+  function renderDrawer(service, endpoint) {
+    $('drawer-title').textContent = service.name + ' - ' + endpoint.method + ' ' + endpoint.path;
+    const chip = $('drawer-chip');
+    chip.hidden = !endpoint.behavior;
+    chip.textContent = endpoint.behavior ?? '';
+
+    const body = clear($('drawer-body'));
+    const tab = (key, label) =>
+      h('button', { type: 'button', 'aria-selected': drawerTab === key ? 'true' : 'false', onclick: () => { drawerTab = key; renderDrawer(service, endpoint); } }, label);
+
+    body.append(h('div', { class: 'tabs' }, tab('answer', 'the answer'), tab('rules', 'rules (' + endpoint.rules.length + ')'), tab('effects', 'effects'), tab('try', 'try it')));
+
+    if (drawerTab === 'answer') body.append(...answerTab(service, endpoint));
+    else if (drawerTab === 'rules') body.append(...rulesTab(service, endpoint));
+    else if (drawerTab === 'effects') body.append(...effectsTab(service, endpoint));
+    else body.append(...tryTab(service, endpoint));
+
+    const foot = clear($('drawer-foot'));
+    foot.append(
+      h('button', {
+        class: 'danger tiny',
+        type: 'button',
+        onclick: () => {
+          service.endpoints = service.endpoints.filter((entry) => entry !== endpoint);
+          closeDrawer();
+        },
+      }, 'delete endpoint'),
+      h('span', { style: { flex: 1 } }),
+      h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'changes are kept when you close; save writes them to disk'),
+      h('button', { type: 'button', onclick: closeDrawer }, 'done'),
+    );
+  }
+
+  function answerTab(service, endpoint) {
+    const respond = endpoint.respond;
+    const behaviours = [{ value: null, label: 'none - answer from the config below' }, ...(state.schema.behaviors ?? []).flatMap((pack) => pack.handlers.map((entry) => entry.reference))];
+
+    const out = [
+      h(
+        'div',
+        { class: 'grid3' },
+        picker('method', endpoint.method, state.schema.methods, (value) => { endpoint.method = value; renderDrawer(service, endpoint); commit(false); }),
+        field('path', endpoint.path, (value) => { endpoint.path = value; commit(false); }, {
+          mono: true,
+          hint: '{id} matches a segment, {id:uuid} only a UUID, {rest:*} the rest of the path. Read as params.id.',
+        }),
+        field('latency', endpoint.latencyMs, (value) => { endpoint.latencyMs = value; commit(false); }, { type: 'number', hint: 'ms before it answers' }),
+      ),
+      h(
+        'div',
+        { class: 'grid2' },
+        field('who calls it', endpoint.caller, (value) => { endpoint.caller = value; commit(false); }, { hint: 'shown on the map when the service is opened' }),
+        field('note', endpoint.note, (value) => { endpoint.note = value; commit(false); }, { hint: 'one line about what this call is' }),
+      ),
+      toggle('mounted', endpoint.enabled, (value) => { endpoint.enabled = value; commit(false); }),
+
+      listBox('backed by code', [
+        picker('behaviour', endpoint.behavior, behaviours, (value) => { endpoint.behavior = value; renderDrawer(service, endpoint); commit(false); }, { mono: true }),
+        h(
+          'p',
+          { class: 'muted', style: { fontSize: '11.5px', margin: 0 } },
+          'For logic no config should hold. The path, the latency, the faults and the map still come from here; only the answer comes from the pack.',
+        ),
+      ]),
+    ];
+
+    if (endpoint.behavior) {
+      out.push(h('p', { class: 'muted', style: { fontSize: '12.5px' } }, 'This endpoint is answered by ' + endpoint.behavior + ', so the response below is not used.'));
+      return out;
+    }
+
+    out.push(
+      listBox('response', [
+        h(
+          'div',
+          { class: 'grid2' },
+          field('status', respond.status, (value) => { respond.status = value; commit(false); }, { type: 'number' }),
+          field('content type', respond.contentType, (value) => { respond.contentType = value; commit(false); }, { mono: true }),
+        ),
+        String(respond.contentType).includes('json')
+          ? jsonArea('body', respond.body, (value) => { respond.body = value; commit(false); }, {
+              rows: 12,
+              hint: 'a template: {{ expressions }} anywhere, {"$if":...} and {"$map":...} for branches and lists, a key ending in ? dropped when it renders empty',
+            })
+          : area('body', typeof respond.body === 'string' ? respond.body : JSON.stringify(respond.body ?? ''), (value) => { respond.body = value; commit(false); }, { rows: 6 }),
+        jsonArea('extra headers', respond.headers, (value) => { respond.headers = value ?? {}; commit(false); }, { rows: 2, emptyAs: {} }),
+      ]),
+
+      listBox('idempotency', [
+        h(
+          'p',
+          { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
+          'The most valuable thing you can give an endpoint. With it, a second call carrying the same key gets the first call\'s own answer back and changes nothing, so a retry is distinguishable from a duplicate.',
+        ),
+        toggle('honour a key', !!endpoint.idempotency, (value) => {
+          endpoint.idempotency = value ? { header: 'Idempotency-Key', store: 'replies', replayStatus: null, countAttempts: true } : null;
+          renderDrawer(service, endpoint);
+          commit(false);
+        }),
+        endpoint.idempotency
+          ? h(
+              'div',
+              {},
+              h(
+                'div',
+                { class: 'grid2' },
+                field('header', endpoint.idempotency.header, (value) => { endpoint.idempotency.header = value; commit(false); }, { mono: true }),
+                field('kept under', endpoint.idempotency.store, (value) => { endpoint.idempotency.store = value; commit(false); }, {
+                  mono: true,
+                  hint: 'a key in this service\'s state, so replays are visible in data/' + service.key + '.json',
+                }),
+              ),
+              field('status on replay', endpoint.idempotency.replayStatus ?? '', (value) => { endpoint.idempotency.replayStatus = value === '' ? null : Number(value); commit(false); }, {
+                hint: 'blank replays the original status; some systems answer 200 where they first said 201, or 409',
+              }),
+            )
+          : null,
+      ]),
+    );
+    return out;
+  }
+
+  function rulesTab(service, endpoint) {
+    const out = [
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px' } },
+        'Checked in order; the first rule whose conditions all hold answers the call, and the response on the previous tab is what happens when none of them do. This is where the interesting branches live: not found, would not fit, already exists.',
+      ),
+    ];
+
+    endpoint.rules.forEach((rule, index) => {
+      out.push(
+        h(
+          'div',
+          { class: 'box' },
+          h(
+            'header',
+            {},
+            h('b', {}, '#' + (index + 1)),
+            h('input', { value: rule.name, style: { flex: 1 }, oninput: (event) => { rule.name = event.target.value; commit(false); } }),
+            h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { endpoint.rules.splice(index - 1, 0, endpoint.rules.splice(index, 1)[0]); renderDrawer(service, endpoint); commit(false); } }, 'up'),
+            h('button', { class: 'danger tiny', type: 'button', onclick: () => { endpoint.rules.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'remove'),
+          ),
+          ...rule.when.map((clause, clauseIndex) =>
+            expression('when', clause, (value) => { rule.when[clauseIndex] = value; commit(false); }, {
+              service: service.key,
+              hint: clauseIndex === 0 ? 'all of these must hold. For an either/or, write one expression with || in it.' : '',
+            }),
+          ),
+          h(
+            'div',
+            { class: 'inline' },
+            h('button', { class: 'quiet tiny', type: 'button', onclick: () => { rule.when.push(''); renderDrawer(service, endpoint); } }, '+ condition'),
+            rule.when.length > 1
+              ? h('button', { class: 'quiet tiny', type: 'button', onclick: () => { rule.when.pop(); renderDrawer(service, endpoint); commit(false); } }, 'drop last')
+              : null,
+          ),
+          h(
+            'div',
+            { class: 'grid2' },
+            field('status', rule.respond.status, (value) => { rule.respond.status = value; commit(false); }, { type: 'number' }),
+            field('content type', rule.respond.contentType, (value) => { rule.respond.contentType = value; commit(true); }, { mono: true }),
+          ),
+          String(rule.respond.contentType).includes('json')
+            ? jsonArea('body', rule.respond.body, (value) => { rule.respond.body = value; commit(false); }, { rows: 5 })
+            : area('body', typeof rule.respond.body === 'string' ? rule.respond.body : JSON.stringify(rule.respond.body ?? ''), (value) => { rule.respond.body = value; commit(false); }, { rows: 3 }),
+          mutationList(service, endpoint, rule.respond, 'what this rule changes'),
+        ),
+      );
+    });
+
+    out.push(
+      h('button', {
+        class: 'quiet tiny',
+        type: 'button',
+        onclick: () => {
+          endpoint.rules.push({
+            id: 'rule-' + Math.random().toString(36).slice(2, 8),
+            name: 'rule ' + (endpoint.rules.length + 1),
+            enabled: true,
+            when: [''],
+            respond: { status: 404, contentType: 'application/json', headers: {}, body: { error: 'not found' }, delayMs: 0, mutate: [], emit: [] },
+          });
+          renderDrawer(service, endpoint);
+          commit(false);
+        },
+      }, '+ rule'),
+    );
+    return out;
+  }
+
+  function effectsTab(service, endpoint) {
+    return [
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px' } },
+        'What the call does besides answering. Changes run before the body is rendered, so an answer that reports the new state is telling the truth.',
+      ),
+      mutationList(service, endpoint, endpoint.respond, 'what the call changes'),
+      emitList(service, endpoint, endpoint.respond),
+    ];
+  }
+
+  function mutationList(service, endpoint, respond, title) {
+    const ops = state.schema.mutationOps.map((entry) => ({ value: entry.op, label: entry.op + ' - ' + entry.hint }));
+    return listBox(
+      title,
+      respond.mutate.length
+        ? respond.mutate.map((mutation, index) =>
+            h(
+              'div',
+              { class: 'box', style: { background: 'var(--bg)' } },
+              h(
+                'header',
+                {},
+                h('b', {}, mutation.op),
+                h('button', { class: 'danger tiny', type: 'button', onclick: () => { respond.mutate.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'remove'),
+              ),
+              picker('operation', mutation.op, ops, (value) => { mutation.op = value; renderDrawer(service, endpoint); commit(false); }),
+              field('where', mutation.target, (value) => { mutation.target = value; commit(false); }, {
+                mono: true,
+                hint: 'a place, not a value: state.accounts[body.accountId].balance, or services.ledger.accounts[...] to reach another service',
+              }),
+              mutation.op === 'delete'
+                ? null
+                : jsonArea('value', mutation.value, (value) => { mutation.value = value; commit(false); }, {
+                    rows: 3,
+                    hint: 'a template. A bare "{{ expr }}" keeps the value\'s type.',
+                  }),
+              expression('only when', mutation.when ?? '', (value) => { mutation.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
+            ),
+          )
+        : [h('div', { class: 'empty' }, 'Nothing changes. Add one to make this endpoint stateful.')],
+      () => {
+        respond.mutate.push({ op: 'set', target: 'state.', value: null, when: null });
+        renderDrawer(service, endpoint);
+        commit(false);
+      },
+      '+ change',
+    );
+  }
+
+  function emitList(service, endpoint, respond) {
+    const transports = [{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
+    return listBox(
+      'what it sends elsewhere',
+      respond.emit.length
+        ? respond.emit.map((emit, index) =>
+            h(
+              'div',
+              { class: 'box', style: { background: 'var(--bg)' } },
+              h(
+                'header',
+                {},
+                h('b', {}, emit.target || 'callback'),
+                h('button', { class: 'danger tiny', type: 'button', onclick: () => { respond.emit.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'remove'),
+              ),
+              h(
+                'div',
+                { class: 'grid2' },
+                picker('transport', emit.transport, transports, (value) => { emit.transport = value; commit(false); }, { mono: true }),
+                field('after (ms)', emit.afterMs, (value) => { emit.afterMs = value; commit(false); }, { type: 'number', hint: '0 sends before the response goes out' }),
+              ),
+              field('topic or queue', emit.target, (value) => { emit.target = value; commit(false); }, { mono: true }),
+              field('message key', emit.key ?? '', (value) => { emit.key = value || null; commit(false); }, { mono: true, hint: 'optional' }),
+              jsonArea('payload', emit.payload, (value) => { emit.payload = value; commit(false); }, { rows: 5 }),
+              expression('only when', emit.when ?? '', (value) => { emit.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
+            ),
+          )
+        : [
+            h(
+              'div',
+              { class: 'empty' },
+              'Nothing is sent. Add one for a system whose real answer arrives later on a queue rather than in the response.',
+            ),
+          ],
+      () => {
+        respond.emit.push({ transport: state.config.transports[0]?.key ?? null, target: '', key: null, afterMs: 0, payload: {}, when: null });
+        renderDrawer(service, endpoint);
+        commit(false);
+      },
+      '+ callback',
+    );
+  }
+
+  /**
+   * Fire the endpoint at itself and show what comes back.
+   *
+   * It runs the *saved* endpoint, not the one on screen, because it goes through the server. So it
+   * asks to save first when there is anything unsaved, rather than quietly testing an older version
+   * and reporting the result as if it were this one.
+   */
+  function tryTab(service, endpoint) {
+    const request = { path: endpoint.sample ?? endpoint.path, body: null, headers: {} };
+    const output = h('pre', { class: 'out' }, 'Nothing sent yet.');
+
+    const go = async () => {
+      if (dirty()) {
+        const save_first = await confirmDialog('Save first?', 'This runs the endpoint on the server, so it runs the last saved version. Save now and try that.', 'save and try');
+        if (!save_first) return;
+        await save();
+      }
+      const live = state.config.services.find((entry) => entry.key === service.key)?.endpoints.find((entry) => entry.path === endpoint.path && entry.method === endpoint.method);
+      if (!live) {
+        output.textContent = 'That endpoint is not on the server yet.';
+        return;
+      }
+      try {
+        const result = await api('POST', '/__admin/config/services/' + service.key + '/endpoints/' + live.id + '/try', request);
+        output.textContent = result.status + '  ' + (result.tookMs ?? 0) + 'ms\n\n' + (typeof result.body === 'string' ? result.body : JSON.stringify(result.body, null, 2));
+      } catch (e) {
+        output.textContent = e.message;
+      }
+    };
+
+    return [
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px' } },
+        'A real run without a socket: the rules are evaluated and the changes are applied, exactly as a request would. It is skipped by the fault rules and it does not move the counters on the map.',
+      ),
+      field('path', request.path, (value) => { request.path = value; }, { mono: true, hint: endpoint.match ? 'must match ' + endpoint.match : 'save first, then this shows the pattern it compiles to' }),
+      jsonArea('body', null, (value) => { request.body = value; }, { rows: 5, placeholder: '{ "accountId": "acc-1001" }' }),
+      jsonArea('headers', {}, (value) => { request.headers = value ?? {}; }, { rows: 2, emptyAs: {}, placeholder: '{ "Idempotency-Key": "k-1" }' }),
+      h('button', { type: 'button', onclick: go }, 'send it'),
+      h('div', { style: { marginTop: '10px' } }, output),
+    ];
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Dialogs
+  // ---------------------------------------------------------------------------------------------
+
+  const dialog = $('dialog');
+
+  function openDialog(title, body, buttons) {
+    $('dialog-title').textContent = title;
+    clear($('dialog-body')).append(body);
+    clear($('dialog-foot')).append(...buttons);
+    dialog.showModal();
+  }
+
+  const closeDialog = () => dialog.close();
+
+  function confirmDialog(title, message, confirmLabel) {
+    return new Promise((resolve) => {
+      const done = (answer) => {
+        closeDialog();
+        resolve(answer);
+      };
+      openDialog(title, h('p', { style: { margin: 0, lineHeight: '1.6' } }, message), [
+        h('button', { class: 'quiet', type: 'button', onclick: () => done(false) }, 'cancel'),
+        h('button', { type: 'button', onclick: () => done(true) }, confirmLabel ?? 'yes'),
+      ]);
+    });
+  }
+
+  function showProblems(errors, warnings) {
+    const list = h('div', { class: 'problems' });
+    errors.forEach((problem) => list.append(h('div', {}, h('code', {}, problem.where), ' ', problem.message)));
+    warnings.forEach((problem) => list.append(h('div', { class: 'warning' }, h('code', {}, problem.where), ' ', problem.message)));
+    if (!errors.length && !warnings.length) list.append(h('div', { class: 'ok', style: { borderLeftColor: 'var(--ok)' } }, 'Nothing wrong with it.'));
+    openDialog(errors.length ? 'This config would not be served' : 'Checked', list, [h('button', { type: 'button', onclick: closeDialog }, 'close')]);
+  }
+
+  /**
+   * Check the document on screen, not the one on disk.
+   *
+   * Validation lives on the server so there is one implementation of it, and this posts the working
+   * copy up to be checked without saving it. Otherwise "check" would be a button that tells you
+   * whether the *last* version was fine, which is the least useful moment to ask.
+   */
+  async function check() {
+    try {
+      const result = await api('POST', '/__admin/config/validate', state.config);
+      const expressions = (result.expressions ?? []).map((problem) => ({ where: problem.where, message: problem.message + '  (' + problem.source + ')' }));
+      showProblems([...result.errors, ...expressions], result.warnings);
+    } catch (e) {
+      toast(e.message, 'bad');
+    }
+  }
+
+  async function showPresets() {
+    let presets = [];
+    try {
+      presets = (await api('GET', '/__admin/config/presets')).presets;
+    } catch (e) {
+      return toast(e.message, 'bad');
+    }
+
+    const list = h('div', { class: 'rowlist' });
+    presets.forEach((preset) => {
+      list.append(
+        h(
+          'div',
+          { class: 'box', style: { marginBottom: 0 } },
+          h('header', {}, h('b', {}, preset.name), h('span', { class: 'muted', style: { fontSize: '11.5px' } }, preset.services + ' services, ' + preset.channels + ' channels')),
+          h('p', { class: 'muted', style: { fontSize: '12px', margin: '0 0 8px' } }, preset.description),
+          h(
+            'div',
+            { class: 'inline' },
+            h('button', {
+              class: 'tiny',
+              type: 'button',
+              onclick: () => applyPreset(preset, false),
+            }, 'load it'),
+            h('button', {
+              class: 'quiet tiny',
+              type: 'button',
+              title: 'keep what is configured and add this beside it',
+              onclick: () => applyPreset(preset, true),
+            }, 'add to this one'),
+          ),
+        ),
+      );
+    });
+
+    openDialog('Presets', list, [h('button', { class: 'quiet', type: 'button', onclick: closeDialog }, 'close')]);
+  }
+
+  async function applyPreset(preset, merge) {
+    const go = await confirmDialog(
+      merge ? 'Add ' + preset.name + '?' : 'Load ' + preset.name + '?',
+      merge
+        ? 'Its services and channels are added beside what is already here. Anything whose key is taken is skipped.'
+        : 'This replaces the whole topology, and each service\'s state file is reset to the seed the preset carries. The document you have now is kept under config/history/.',
+      merge ? 'add' : 'load it',
+    );
+    if (!go) return;
+    closeDialog();
+    try {
+      await api('POST', '/__admin/config/presets/' + preset.key + '/apply' + (merge ? '?merge=true' : ''));
+      state.selection = null;
+      await load(preset.name + ' loaded');
+    } catch (e) {
+      toast(e.message, 'bad');
+    }
+  }
+
+  function exportConfig() {
+    const text = JSON.stringify(state.config, null, 2);
+    const area = h('textarea', { rows: 16, value: text, style: { width: '100%' } });
+    openDialog('This config, as JSON', h('div', {}, h('p', { class: 'muted', style: { fontSize: '12px', marginTop: 0 } }, 'Drop this in presets/ to make it a preset, or keep it beside your service so a colleague gets the same world.'), area), [
+      h('button', {
+        class: 'quiet',
+        type: 'button',
+        onclick: async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            toast('copied', 'ok');
+          } catch {
+            area.select();
+            toast('select and copy');
+          }
+        },
+      }, 'copy'),
+      h('button', { type: 'button', onclick: closeDialog }, 'close'),
+    ]);
+    setTimeout(() => area.focus(), 50);
+  }
+
+  function importConfig() {
+    const area = h('textarea', { rows: 16, placeholder: '{ "core": { ... }, "services": [ ... ] }', style: { width: '100%' } });
+    const note = h('p', { class: 'muted', style: { fontSize: '12px', margin: '8px 0 0' } }, 'Loaded into this page, not saved. Look at it, then press save.');
+    openDialog('Paste a config', h('div', {}, area, note), [
+      h('button', { class: 'quiet', type: 'button', onclick: closeDialog }, 'cancel'),
+      h('button', {
+        type: 'button',
+        onclick: () => {
+          try {
+            const parsed = JSON.parse(area.value);
+            state.config = parsed;
+            state.selection = null;
+            closeDialog();
+            renderAll(true);
+            toast('loaded into the page, not saved yet');
+          } catch (e) {
+            note.textContent = e.message;
+            note.className = 'bad';
+          }
+        },
+      }, 'load'),
+    ]);
+    setTimeout(() => area.focus(), 50);
+  }
+
+  async function showHistory() {
+    let entries = [];
+    try {
+      entries = (await api('GET', '/__admin/config/history')).history;
+    } catch (e) {
+      return toast(e.message, 'bad');
+    }
+    const list = h('div', { class: 'rowlist' });
+    if (!entries.length) list.append(h('div', { class: 'empty' }, 'Nothing archived yet. The first save starts the history.'));
+    entries.forEach((entry) => {
+      list.append(
+        h(
+          'div',
+          { class: 'item' },
+          h('span', { class: 'grow', style: { fontFamily: 'var(--mono)', fontSize: '11.5px' } }, new Date(entry.at).toLocaleString()),
+          h('span', { class: 'muted', style: { fontSize: '11px' } }, Math.round(entry.bytes / 1024) + ' kB'),
+          h('button', {
+            class: 'quiet tiny',
+            type: 'button',
+            onclick: async () => {
+              const go = await confirmDialog('Restore this version?', 'It becomes the live config, and the one you have now is archived in its place.', 'restore');
+              if (!go) return;
+              closeDialog();
+              try {
+                await api('POST', '/__admin/config/history/' + entry.file + '/restore');
+                state.selection = null;
+                await load('restored');
+              } catch (e) {
+                toast(e.message, 'bad');
+              }
+            },
+          }, 'restore'),
+        ),
+      );
+    });
+    openDialog('Version history', list, [h('button', { type: 'button', onclick: closeDialog }, 'close')]);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Wiring
+  // ---------------------------------------------------------------------------------------------
+
+  $('btn-save').addEventListener('click', save);
+  $('btn-check').addEventListener('click', check);
+  $('btn-presets').addEventListener('click', showPresets);
+  $('btn-import').addEventListener('click', importConfig);
+  $('btn-export').addEventListener('click', exportConfig);
+  $('btn-tidy').addEventListener('click', tidy);
+  $('btn-revert').addEventListener('click', async () => {
+    if (dirty() && !(await confirmDialog('Throw away the changes on this page?', 'The server\'s copy is loaded back in.', 'discard'))) return;
+    await load('reloaded from the server');
+  });
+  $('btn-add-transport').addEventListener('click', () => {
+    const key = freeKey(state.config.transports, 'kafka');
+    state.config.transports.push({ key, kind: 'kafka', brokers: 'kafka:9092' });
+    select('transport', key);
+  });
+  $('btn-zoom-in').addEventListener('click', () => { state.zoom = Math.min(1.6, state.zoom + 0.1); renderCanvas(); });
+  $('btn-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.4, state.zoom - 0.1); renderCanvas(); });
+  document.querySelectorAll('[data-select]').forEach((button) => button.addEventListener('click', () => select(button.dataset.select)));
+  $('drawer-close').addEventListener('click', closeDrawer);
+  $('scrim').addEventListener('click', closeDrawer);
+
+  document.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (dirty()) save();
+      return;
+    }
+    if (event.key !== 'Escape') return;
+    if (!$('drawer').hidden) closeDrawer();
+    else if (dialog.open) closeDialog();
+    else if (state.selection) { state.selection = null; renderAll(true); }
+  });
+
+  load().catch((e) => {
+    document.body.innerHTML = '';
+    document.body.append(
+      h('div', { style: { padding: '40px', fontFamily: 'var(--mono)' } }, 'The designer could not read /__admin/config: ' + e.message),
+    );
+  });
+})();
+</script>

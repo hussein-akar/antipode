@@ -55,14 +55,11 @@
   header h1 { font-size: 16px; margin: 0; }
   header .sub { color: var(--muted); }
   header a { color: var(--accent); }
-  main {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 30vw);
-    gap: 16px;
-    padding: 16px;
-    align-items: start;
-  }
-  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  /* One thing below the map, and it is the answer to whatever the map just sent. Everything else
+     that used to live here was a second way of doing something the map already does: a channel's
+     form is in its panel, a system's outage is its power button, an endpoint's detail is a click on
+     it. A card restating any of that is a second copy to keep true. */
+  main { padding: 16px; }
   .cards { display: grid; gap: 14px; }
   section {
     background: var(--card);
@@ -110,15 +107,13 @@
   details pre { max-height: 340px; }
   details p.hint { margin: 8px 0 0; }
   aside {
-    position: sticky;
-    top: 16px;
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: 10px;
     padding: 14px 16px;
-    max-height: calc(100vh - 32px);
     display: flex;
     flex-direction: column;
+    min-height: 240px;
   }
   aside h2 { font-size: 14px; margin: 0 0 8px; }
   #req { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
@@ -195,7 +190,7 @@
      system's calls then costs a few percent of scale instead of the page's height. Cropped to the
      frame, so whatever the camera does leave outside it leaves rather than spilling across the page. */
   section.topo svg { display: block; width: 100%; height: clamp(320px, 44vw, 500px); overflow: hidden; }
-  /* The channel panel: the one place on the map where you type rather than click. It reservations the
+  /* The channel panel: the one place on the map where you type rather than click. It holds the
      *actual* form from the card below, so none of the page's control styles are restated here —
      only the four colours they read, re-pointed at the map's dark surface, and `color-scheme` so
      the browser's own widgets follow. */
@@ -224,7 +219,7 @@
   section.topo .pop-top .sub { font-size: 11.5px; color: var(--tmuted); }
   section.topo .pop-top button { margin-left: auto; align-self: center; }
   /* Two questions the panel does not ask, because the card already answered them: the channel is the
-     card you opened it from, and the market is that channel's own (scan-orders and queue-orders *are* the
+     card you opened it from, and the market is that channel's own (scan-intake and queue-intake *are* the
      German pipeline, partner-feed the French one). Manual is the exception — an agent uploads in
      the market they work in, so there the question is real. The form's own send button goes too:
      the run button on the card is what sends. */
@@ -328,12 +323,11 @@
 
 <header>
   <h1>Antipode</h1>
-  <span class="sub">every external system MyService calls, plus the channels that call it</span>
+  <span class="sub" id="header-sub">every external system your service calls, plus the channels that call it</span>
   <span class="sub">
+    <a href="/__admin/designer">designer</a> ·
     <a href="/__admin" target="_blank">route index</a> ·
-    <a href="/__admin/simulate" target="_blank">simulate help</a> ·
-    <a href="http://localhost:8080/swagger-ui.html" target="_blank">app swagger</a> ·
-    <a href="http://localhost:8081/actuator/health" target="_blank">app health</a>
+    <a id="header-app" href="#" target="_blank">the service</a>
   </span>
 </header>
 
@@ -396,7 +390,7 @@
     </div>
   </div>
   <div class="stage">
-    <svg id="topo-svg" viewBox="0 0 1040 470" role="img" aria-label="MyService and the systems around it"></svg>
+    <svg id="topo-svg" viewBox="0 0 1040 470" role="img" aria-label="the service under test and the systems around it"></svg>
     <!-- What a channel sends, before it sends it. Not a copy of the form below — the form itself,
          moved up here while the channel is open and put back when it closes. The options a
          simulated document has are stated once in this file; a second copy of them would be a
@@ -413,398 +407,26 @@
 </section>
 
 <main>
-  <div class="cards">
-    <section>
-      <h2>Customers</h2>
-      <p class="hint">
-        The world, built on purpose. A customer written here exists in all four systems at once —
-        searchable in Directory, holding accounts in Accounts, with money in Stock and a clean bill
-        from Restrictions — so a document naming them resolves, and every number downstream is one you
-        chose. <strong>Every field is optional</strong>: leave one blank and it is invented, so
-        pressing Create with the form empty gives you a whole, matchable person. Fill in what you
-        want to be able to recognise, or to name from a document's <code>overrides</code>.
-      </p>
-      <p class="hint">
-        <strong><code>legalEntity</code> decides which market's documents can reach them.</strong> A
-        case is only ever linked to a customer of its own entity, so a German customer named on a
-        French document is a <code>NO_MATCH</code> that escalates to an agent — not a link. Match it
-        to the market you plan to file in: <code>FRANCE</code> for <code>partner-feed</code>,
-        <code>GERMANY</code> for <code>scan-orders</code> and <code>queue-orders</code>.
-      </p>
-      <form id="f-customer">
-        <div class="row">
-          <label class="w-md">firstName <input class="w-md" name="firstName" placeholder="(random)"></label>
-          <label class="w-md">lastName <input class="w-md" name="lastName" placeholder="(random)"></label>
-          <label class="w-md">dateOfBirth <input class="w-md" name="dateOfBirth" placeholder="(random)"></label>
-          <label class="w-md">city <input class="w-md" name="city" placeholder="(random)"></label>
-          <label class="w-sm">zipCode <input class="w-sm" name="zipCode" placeholder="(random)"></label>
-        </div>
-        <div class="row" style="margin-top:10px">
-          <label>legalEntity
-            <select name="legalEntity">
-              <option>GERMANY</option>
-              <option>FRANCE</option>
-              <option>ITALY</option>
-              <option>SPAIN</option>
-            </select>
-          </label>
-          <label>accounts
-            <select name="accounts">
-              <option value="templates">the four templates</option>
-              <option value="none">none — add them below</option>
-            </select>
-          </label>
-          <label>labels
-            <select name="labels">
-              <option value="">none</option>
-              <option value="RESTRICTED_FLAG">RESTRICTED_FLAG</option>
-              <option value="INACTIVE">INACTIVE</option>
-            </select>
-          </label>
-          <button>Create</button>
-          <button class="ghost" type="button" data-get="/__admin/customers">List everyone</button>
-        </div>
-      </form>
-    </section>
+  <aside>
+    <h2>Response <button id="copy" class="ghost" type="button" style="float:right;padding:3px 9px">copy</button></h2>
+    <div id="req">nothing sent yet</div>
+    <div><span id="status"></span></div>
+    <pre id="out">Send something from the map — the sliders on a channel say what it sends, the triangle sends it.</pre>
+  </aside>
+</main>
 
-    <section>
-      <h2>Accounts &amp; labels</h2>
-      <p class="hint">
-        Paste a customerId and add accounts one at a time, as many as you like. Leave
-        <code>balance</code> blank for the amount shown, which is what that category opens with. The
-        category is the §7 allocation order — <code>MAIN</code> is emptied first — and the status is
-        the eligibility branch: <code>BLOCKED</code> escalates the decision, <code>CLOSED</code>
-        drops out of the allocation order, and a customer with no open account at all is a hard reject.
-      </p>
-      <form id="f-account">
-        <div class="row">
-          <label>customerId <input class="w-uuid" name="customerId" list="dl-customers" required></label>
-          <label>category
-            <select name="category">
-              <option>MAIN</option>
-              <option>SPACES</option>
-              <option>BULK</option>
-              <option>BULK_NO_CODE</option>
-              <option>SAVINGS</option>
-              <option>FREELANCE</option>
-              <option>JOINT</option>
-              <option>INVESTMENT</option>
-              <option>KIDS</option>
-            </select>
-          </label>
-          <label>status
-            <select name="status">
-              <option>ACTIVE</option>
-              <option>BLOCKED</option>
-              <option>CLOSED</option>
-              <option>SEIZED</option>
-            </select>
-          </label>
-          <!-- The placeholder is the balance this category would actually get if left blank, kept in
-               step with the templates by refreshIds(). "the template's" was true and told you
-               nothing. -->
-          <label class="w-md">balance <input class="w-md" name="balance"></label>
-          <button>Add account</button>
-        </div>
-      </form>
-      <form id="f-labels" style="margin-top:10px">
-        <div class="row">
-          <label>customerId <input class="w-uuid" name="customerId" list="dl-customers" required></label>
-          <label>labels
-            <select name="labels">
-              <option value="">none — clears them</option>
-              <option value="RESTRICTED_FLAG">RESTRICTED_FLAG</option>
-              <option value="INACTIVE">INACTIVE</option>
-              <option value="RESTRICTED_FLAG,INACTIVE">both</option>
-            </select>
-          </label>
-          <button>Set labels</button>
-        </div>
-      </form>
-    </section>
+<!--
+  The forms, off-stage.
 
-    <section>
-      <h2>Stock — balances</h2>
-      <p class="hint">
-        <code>balance</code> minus <code>held</code> is what a reservation can reach. Setting a balance
-        rewrites <code>held</code> too, so pass the current one back unless you mean to clear it.
-      </p>
-      <form id="f-balances">
-        <div class="row">
-          <label>accountId <input class="w-uuid" name="accountId" list="dl-accounts-all" required></label>
-          <label class="w-md">balance <input class="w-md" name="balance" placeholder="1250.00"></label>
-          <label class="w-md">held <input class="w-md" name="held" placeholder="0.00"></label>
-          <button>Set</button>
-          <button class="ghost" type="button" data-get="/__admin/state/balances">View all accounts</button>
-        </div>
-      </form>
-    </section>
-
-    <section>
-      <h2>Simulate an inbound document</h2>
-      <p class="hint">
-        Generates a order and delivers it over the channel's real transport, so the actual
-        listener runs — <code>scan-orders</code> and <code>queue-orders</code> are DE (REST, Kafka),
-        <code>partner-feed</code> is FR (RabbitMQ), <code>manual</code> is an agent doing it by
-        hand. The three axes are independent, and each dead-ends in a different context: bad
-        <em>data</em> stops at intake, an unresolvable <em>customer</em> at the eligibility decision,
-        a <em>label</em> at compliance. The buyer is drawn from the live Directory roster, which is
-        why the defaults reach a decided order at all.
-      </p>
-      <form id="f-doc">
-        <div class="row">
-          <label>channel
-            <select name="channel">
-              <option value="scan-orders">scan-orders</option>
-              <option value="queue-orders">queue-orders</option>
-              <option value="partner-feed">partner-feed</option>
-              <option value="manual">manual</option>
-              <option value="random">random</option>
-            </select>
-          </label>
-          <!-- Shown always, because every document has one — but only editable where it is a
-               choice. scan-orders and queue-orders *are* the German pipeline and partner-feed the French
-               one, and the app reads the market off the channel, not off anything we could send:
-               an editable box here would offer a French queue-orders document it would then register
-               as German. Manual is the exception — an agent uploads in the market they work in. -->
-          <label>market
-            <select name="market" title="the channel's own market; editable for manual, which is an agent rather than a pipeline">
-              <option value="GERMANY">GERMANY</option>
-              <option value="FRANCE">FRANCE</option>
-            </select>
-          </label>
-          <label>data
-            <select name="data">
-              <option value="complete">complete</option>
-              <option value="incomplete">incomplete</option>
-              <option value="random">random</option>
-            </select>
-          </label>
-          <label>customer
-            <select name="customer">
-              <option value="match">match</option>
-              <option value="no-match">no-match</option>
-              <option value="multiple">multiple</option>
-              <option value="random">random</option>
-            </select>
-          </label>
-          <label>labels
-            <select name="labels">
-              <option value="none">none</option>
-              <option value="RESTRICTED_FLAG">RESTRICTED_FLAG</option>
-              <option value="INACTIVE">INACTIVE</option>
-              <option value="RESTRICTED_FLAG,INACTIVE">both</option>
-              <option value="random">random</option>
-            </select>
-          </label>
-          <label class="w-sm">count <input class="w-sm" name="count" type="number" min="1" max="5000" value="1"></label>
-          <!-- Empty, not 8: the placeholder shows the server's default and the field only travels
-               when you have deliberately moved it, so there is no second copy of that number. -->
-          <label class="w-sm" title="deliveries in flight at once. 1 sends them one after another; the app pools 15 database connections, so a very wide window comes back as timeouts rather than documents">at once <input class="w-sm" name="parallel" type="number" min="1" max="64" placeholder="8"></label>
-          <label class="w-md">seed <input class="w-md" name="seed" placeholder="(random)"></label>
-          <label class="w-md">order amount <input class="w-md" name="amount" placeholder="(random)"></label>
-          <button>Deliver</button>
-        </div>
-        <!-- Manual is the only channel with a human in it, and these are that human's steps — so
-             they stay hidden until it is picked. -->
-        <div class="row" id="manual-only" style="margin-top:10px" hidden>
-          <label class="w-md">agent <input class="w-md" name="agent" placeholder="sim.agent"></label>
-          <label>fill the data <input name="fillData" type="checkbox" checked></label>
-          <label>submit it <input name="submit" type="checkbox" checked></label>
-        </div>
-        <div class="row" style="margin-top:10px">
-          <label style="flex:1">overrides (JSON, merged into every document)
-            <textarea name="overrides" rows="2" placeholder='{"customer":{"lastName":"Muller"}}'></textarea>
-          </label>
-        </div>
-      </form>
-      <!-- The generated document in full, because "what can I override" is otherwise a question
-           only simulate.mjs can answer. Merged field by field, so send just the part you mean. -->
-      <details>
-        <summary>everything a document has — override any part of it</summary>
-        <pre>{
-  "orderType": "RETAIL",
-  "customer": { "firstName": "Erika", "lastName": "Muller", "dateOfBirth": "1983-09-15", "city": "Hamburg", "zipCode": "20095" },
-  "consignee":               { "name": "Nordlicht Handel", "address": "Ritterstrasse 12, 10969 Berlin", "iban": "DE02120300000000202051" },
-  "consigneeAgent": { "name": "Elbtal Spedition",  "address": "Hafenweg 4, 20457 Hamburg", "iban": "DE02500105170137075030" },
-  "shipTo": "CONSIGNEE",
-  "amount": "4820.00",
-  "currency": "EUR",
-  "originDate": "2026-06-30",
-  "deliveryDate": "2026-08-10",
-  "externalReference": "61 G 3852/26",
-  "transferReference": "FTN-12345678",
-  "interest": { "startDate": "2026-06-30", "rate": "5.2", "periodicity": "YEARLY", "type": "FLAT", "endDate": null },
-  "extraCosts": [{ "label": "Carrier fee", "amount": "72.50" }]
-}</pre>
-        <p class="hint">
-          Valid JSON as it stands, so it can be pasted whole — but it is merged field by field, so
-          send only the part you mean: <code>{"amount":"250000.00"}</code> keeps the rest generated.
-          An explicit <code>null</code> clears a field, which is how to ask for one specific defect
-          instead of the random pair <code>scenario=incomplete</code> picks.
-        </p>
-        <p class="hint">
-          <code>orderType</code> · DE takes RETAIL, WHOLESALE, LOCAL_AUTHORITY,
-          POLICE, EXPEDITED, BACKORDER. <strong>Partner feed is always WHOLESALE</strong> —
-          it is the FR tax pipeline, its message carries no type field at all, and the listener
-          registers one; override it there and the run pins it back and says so, rather than
-          reporting a type the app never saw.<br>
-          <code>shipTo</code> · CONSIGNEE or FORWARDER — decides whose IBAN gets paid.<br>
-          <code>interest.periodicity</code> · YEARLY, MONTHLY, DAILY · <code>interest.type</code> ·
-          FLAT or COMPOUND · <code>interest</code> and <code>consigneeAgent</code> may be
-          <code>null</code> outright.<br>
-          <code>customer</code> · last name + date of birth is one way to match, last name + city +
-          zip the other (a tracked decision) — drop both and nothing can resolve the buyer. The market narrows it
-          further: only customers whose <code>legalEntity</code> is this document's market are
-          candidates at all, so overriding the customer means naming one of <em>theirs</em>.
-        </p>
-      </details>
-    </section>
-
-    <section>
-      <h2>Simulate an account operation</h2>
-      <p class="hint">
-        Stock's movement feed. A deposit credits Stock <em>and</em> publishes the record —
-        both halves, because the reservation it triggers is checked against that balance; a release gives
-        a reservation back, so the gap reopens for the next deposit. Leave the ids blank to use the customer
-        behind the newest live hold.
-      </p>
-      <form id="f-op">
-        <div class="row">
-          <label>type
-            <select name="type">
-              <option value="DEPOSIT">DEPOSIT</option>
-              <option value="RESERVATION_RELEASED">RESERVATION_RELEASED</option>
-            </select>
-          </label>
-          <label class="w-md">amount <input class="w-md" name="amount" placeholder="500.00"></label>
-          <label class="w-sm">currency <input class="w-sm" name="currency" placeholder="EUR"></label>
-          <label class="w-sm">count <input class="w-sm" name="count" type="number" min="1" max="5000" value="1"></label>
-        </div>
-        <div class="row" style="margin-top:10px">
-          <label>customerId
-            <input class="w-uuid" name="customerId" list="dl-customers" placeholder="(newest hold · or pick)">
-          </label>
-          <label>accountId
-            <input class="w-uuid" name="accountId" list="dl-accounts" placeholder="(their first ACTIVE account)">
-          </label>
-        </div>
-        <div class="row" style="margin-top:10px">
-          <label class="w-md">valueDate <input class="w-md" name="valueDate" placeholder="(now)"></label>
-          <label>credit Stock <input name="credit" type="checkbox" checked></label>
-          <button>Publish</button>
-        </div>
-      </form>
-    </section>
-
-    <section>
-      <h2>Age the world</h2>
-      <p class="hint">
-        The one thing no admin endpoint can fake is <strong>time</strong>: the waiting period
-        (registration + 1 month + 1 day), hold maturity and the review dates are real clocks,
-        deliberately not configurable. So this rewinds every past-anchored timestamp instead — a
-        world where everything happened N days earlier is the same as one where N days have passed.
-        It writes to the app's database, and <code>reset</code> does not undo it.
-      </p>
-      <form id="f-rewind">
-        <div class="row">
-          <label class="w-sm">days <input class="w-sm" name="days" type="number" min="1" max="3650" value="35"></label>
-          <label>customerId
-            <input class="w-uuid" name="customerId" list="dl-customers" placeholder="(everything)">
-          </label>
-          <label>or orderId
-            <input class="w-uuid" name="orderId" placeholder="(resolved to its customer)">
-          </label>
-          <button>Rewind</button>
-        </div>
-        <p class="hint" style="margin-top:8px">
-          35 clears the waiting period · 1 is “the next day”, for watching accrual reservation day by day.
-          Scope it and everyone else's clock stands still; a order id resolves to its customer
-          first, because the pool covers the sum of what that customer owes.
-        </p>
-      </form>
-    </section>
-
-    <section>
-      <h2>Surcharges — fee notifications</h2>
-      <p class="hint">
-        The fee confirmation arrives over RabbitMQ, not in the response. <code>noise</code> publishes
-        a notification for a different fee type, which the listener must ignore.
-      </p>
-      <form id="f-fee">
-        <div class="row">
-          <label class="w-uuid">feeId / reference <input class="w-uuid" name="feeId"></label>
-          <label class="w-md">refund amount <input class="w-md" name="amount" placeholder="10.00"></label>
-          <button name="action" value="charge">Charge</button>
-          <button name="action" value="refund">Refund</button>
-          <button name="action" value="noise">Noise</button>
-          <button class="ghost" type="button" data-get="/__admin/state/fees">View fees</button>
-        </div>
-      </form>
-    </section>
-
-    <section>
-      <h2>Fault injection</h2>
-      <p class="hint">
-        Narrow with any of service / method / path (a regex). <code>delayMs</code> alone is latency,
-        not failure — the handler still runs, which is how a response timeout is driven against a
-        call that does eventually land. A rule narrowed to a path or a method is one the map draws
-        as a rule rather than an outage: it breaks some of that system's calls and not others.
-        <strong>Taking a whole system down or slow is a click on the map above.</strong>
-      </p>
-      <form id="f-fault">
-        <div class="row">
-          <label>service
-            <select name="service">
-              <option value="">(any)</option>
-              <option>directory</option>
-              <option>balances</option>
-              <option>accounts</option>
-              <option>fees</option>
-              <option>labels</option>
-              <option>reservations</option>
-            </select>
-          </label>
-          <label>method
-            <select name="method">
-              <option value="">(any)</option>
-              <option>GET</option>
-              <option>POST</option>
-              <option>PUT</option>
-            </select>
-          </label>
-          <label class="w-md">path regex <input class="w-md" name="path" placeholder="^/api/reservations$"></label>
-          <label class="w-sm">status <input class="w-sm" name="status" type="number" placeholder="503"></label>
-          <label class="w-sm">delayMs <input class="w-sm" name="delayMs" type="number" placeholder="8000"></label>
-          <label class="w-sm">times <input class="w-sm" name="times" type="number" placeholder="∞"></label>
-          <button>Add</button>
-          <button class="ghost" type="button" data-get="/__admin/faults">List</button>
-          <button class="ghost" type="button" data-delete="/__admin/faults">Clear all</button>
-        </div>
-      </form>
-    </section>
-
-    <section>
-      <h2>Custom call</h2>
-      <p class="hint">
-        The escape hatch: any method, any path <strong>on MyService</strong>, with the query, headers
-        and body you type. Every other form in this lane is one delivery this console already knows
-        how to make — this is for the ones it does not model, and for the ones you want to make
-        <em>wrong</em> on purpose: a submit carrying a body no real client would send, the same
-        <code>Idempotency-Key</code> twice, a task started by somebody who never took it.
-      </p>
-      <p class="hint">
-        It goes <strong>to the app, never to the systems on the right</strong>. Those are what
-        MyService calls; reaching one from here would be testing this mock rather than the system it
-        exists to stand around, and everything that arrives at MyService should arrive the way
-        something outside it would send it. That is also why this server makes the call rather than
-        the page — the app allows the SPA's origin alone for <code>/api/**</code>
-        (<code>myservice.web.cors.allowed-origins</code>), and a console on <code>:8090</code> is not
-        it. So it is a delivery like any other: <strong>logged, counted, and drawn</strong> down this
-        card's wire into the core, with whatever the app calls in answer lighting the right-hand side
-        on its own.
-      </p>
-      <form id="f-custom">
+  Every form on this page belongs to a card on the map: a channel's fields, or the ad-hoc call.
+  They used to live in cards below the map and move up into the panel when one opened, which meant
+  the page stated the same dozen options twice — once on the map and once underneath it. The move
+  is still how it works; only the home changed. A form sits here until its card is opened, and comes
+  back here when it closes, so there is exactly one of each and the panel is the only place it is
+  ever seen.
+-->
+<div id="form-shelf" hidden>
+      <form id="f-custom" novalidate>
         <div class="row">
           <label>method
             <select name="method">
@@ -840,67 +462,7 @@
         </div>
         <p class="hint" id="custom-note" hidden>A GET carries no body, so this one is left off.</p>
       </form>
-      <p class="hint">
-        The body goes out <strong>byte for byte</strong>, JSON or not — which is how to send the
-        malformed one a real client will send us one day. <code>Content-Type</code> is
-        <code>application/json</code> unless you type another. The path picker is
-        <code>GET /__admin/call</code>, which is the app's own <code>/v3/api-docs</code> read live;
-        everything under <code>/internal</code> is deliberately left out of that spec, and is still
-        callable by typing it.
-      </p>
-    </section>
-
-    <section>
-      <h2>State &amp; history</h2>
-      <p class="hint">
-        State is one editable JSON file per system, re-read when it changes on disk. Reset puts it
-        back to <code>seed/</code>; the request log is the last 500 calls the app actually made.
-      </p>
-      <form id="f-state">
-        <div class="row">
-          <label>system
-            <select name="system">
-              <option>directory</option>
-              <option>balances</option>
-              <option>accounts</option>
-              <option>fees</option>
-              <option>labels</option>
-              <option>reservations</option>
-            </select>
-          </label>
-          <button name="action" value="state">View state</button>
-          <button name="action" value="reset">Reset it</button>
-          <button class="ghost" name="action" value="reset-all">Reset everything</button>
-        </div>
-      </form>
-      <form id="f-req" style="margin-top:10px">
-        <div class="row">
-          <label>requests from
-            <select name="service">
-              <option value="">(all)</option>
-              <option>directory</option>
-              <option>balances</option>
-              <option>accounts</option>
-              <option>fees</option>
-              <option>labels</option>
-              <option>reservations</option>
-            </select>
-          </label>
-          <label class="w-sm">limit <input class="w-sm" name="limit" type="number" value="20"></label>
-          <button>Show</button>
-          <button class="ghost" type="button" data-delete="/__admin/requests">Clear log</button>
-        </div>
-      </form>
-    </section>
-  </div>
-
-  <aside>
-    <h2>Response <button id="copy" class="ghost" type="button" style="float:right;padding:3px 9px">copy</button></h2>
-    <div id="req">nothing sent yet</div>
-    <div><span id="status"></span></div>
-    <pre id="out">Pick something on the left.</pre>
-  </aside>
-</main>
+</div>
 
 <!-- Ids the app has actually touched, filled in by refreshIds(). A datalist rather than a <select>
      because both are true: picking from what exists is the common case, and pasting an id from psql
@@ -910,7 +472,23 @@
 <datalist id="dl-accounts"></datalist>
 <datalist id="dl-accounts-all"></datalist>
 
-<script>
+<script type="module">
+  /**
+   * The world this console is a window on, read once at load.
+   *
+   * A module rather than a classic script for exactly one reason: the map, the channel forms and the
+   * system dropdowns are all built from this document, and a page that drew a hardcoded topology and
+   * then corrected itself would flash the wrong world at whoever opened it. Top-level `await` lets
+   * the page be built from the truth the first time.
+   */
+  const CONFIG = await fetch('/__admin/config').then((response) => response.json());
+  const HEALTH = await fetch('/__admin/health').then((response) => response.json()).catch(() => ({ packs: [] }));
+
+  /** Where a human reads the core's answers from: inside Docker it is a different host, and a link to
+   *  `host.docker.internal` is one the reader's own browser cannot follow. */
+  const coreUrl = () => String(CONFIG.core.baseUrl ?? '').replace('host.docker.internal', 'localhost');
+  const coreHost = () => coreUrl().replace(/^https?:\/\//, '');
+
   const reqEl = document.getElementById('req');
   const statusEl = document.getElementById('status');
   const outEl = document.getElementById('out');
@@ -976,6 +554,25 @@
     );
   }
 
+  /**
+   * The page, told what world it is looking at.
+   *
+   * Three things here were written into the markup while this served one product: the strap line,
+   * the link to the app, and the list of systems in the three dropdowns. All three are now the
+   * config's, which is what stops the console and the server disagreeing about which systems exist.
+   *
+   * The product-specific cards are the fourth. They post to routes a behaviour pack provides
+   * (`/__admin/customers`, `/__admin/rewind`, the fee notifications), so a config that does not use
+   * that pack has nothing behind them — they are hidden rather than left to answer 404.
+   */
+  document.getElementById('header-sub').textContent =
+    'every external system ' + CONFIG.core.name + ' calls, plus the channels that call it';
+  const appLink = document.getElementById('header-app');
+  appLink.href = coreUrl();
+  appLink.textContent = CONFIG.core.name + ' · ' + coreHost();
+  document.title = 'Antipode — ' + CONFIG.core.name;
+  for (const slot of document.querySelectorAll('[data-core-name]')) slot.textContent = CONFIG.core.name;
+
   document.getElementById('copy').addEventListener('click', async (event) => {
     await navigator.clipboard.writeText(lastBody);
     event.target.textContent = 'copied';
@@ -985,6 +582,7 @@
   /** Submit handler: `build` turns the form's values into { method, path, body }. */
   function wire(id, build) {
     const form = document.getElementById(id);
+    if (!form) return; // a form this config has no card for
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const values = Object.fromEntries(new FormData(form, event.submitter));
@@ -992,65 +590,6 @@
       if (request) send(request.method || 'POST', request.path, request.body, request.headers, request.label);
     });
   }
-
-  // The ghost buttons are all "just fetch this" — one listener rather than six.
-  document.querySelectorAll('[data-get]').forEach((button) =>
-    button.addEventListener('click', () => send('GET', button.dataset.get)),
-  );
-  document.querySelectorAll('[data-delete]').forEach((button) =>
-    button.addEventListener('click', () => send('DELETE', button.dataset.delete)),
-  );
-
-  wire('f-doc', (v) => {
-    let overrides = {};
-    if (v.overrides && v.overrides.trim()) {
-      try {
-        overrides = JSON.parse(v.overrides);
-      } catch (e) {
-        statusEl.textContent = 'overrides is not valid JSON';
-        statusEl.className = 'bad';
-        outEl.textContent = e.message;
-        return null;
-      }
-    }
-    if (v.amount) overrides.amount = v.amount;
-    const manual = v.channel === 'manual' || v.channel === 'random';
-    return {
-      path: '/__admin/simulate/orders',
-      body: clean({
-        channel: v.channel,
-        data: v.data,
-        customer: v.customer,
-        labels: v.labels,
-        count: Number(v.count || 1),
-        parallel: v.parallel ? Number(v.parallel) : undefined,
-        seed: v.seed,
-        overrides: Object.keys(overrides).length ? overrides : undefined,
-        // Absent whenever the market select is locked to the channel's own — the server derives
-        // the same value there, and `random` may roll a manual document, so it travels there too.
-        market: v.market,
-        agent: manual ? v.agent : undefined,
-        fillData: manual && v.fillData !== 'on' ? false : undefined,
-        submit: manual && v.submit !== 'on' ? false : undefined,
-      }),
-    };
-  });
-
-  wire('f-op', (v) => ({
-    path: '/__admin/simulate/deposit',
-    body: clean({
-      type: v.type,
-      customerId: v.customerId,
-      accountId: v.accountId,
-      amount: v.amount,
-      currency: v.currency,
-      valueDate: v.valueDate,
-      count: Number(v.count || 1),
-      // Only worth sending when it is the non-default, and only a deposit credits anything:
-      // false = publish without the money, so the reservation has nothing new to work with.
-      credit: v.type === 'DEPOSIT' && v.credit !== 'on' ? false : undefined,
-    }),
-  }));
 
   /**
    * The one form that states no options at all — it is the request, spelled out.
@@ -1168,86 +707,14 @@
   });
   refreshAppPaths();
 
-  wire('f-customer', (v) => ({
-    path: '/__admin/customers',
-    body: clean({
-      firstName: v.firstName,
-      lastName: v.lastName,
-      dateOfBirth: v.dateOfBirth,
-      city: v.city,
-      zipCode: v.zipCode,
-      legalEntity: v.legalEntity,
-      labels: v.labels || undefined,
-      // "templates" is the server's own default, so it is the one choice worth not sending.
-      accounts: v.accounts === 'none' ? [] : undefined,
-    }),
-  }));
-
-  wire('f-account', (v) => ({
-    path: '/__admin/customers/' + v.customerId.trim() + '/accounts',
-    body: clean({ category: v.category, status: v.status, balance: v.balance }),
-  }));
-
-  wire('f-labels', (v) => ({
-    path: '/__admin/customers/' + v.customerId.trim() + '/labels',
-    body: { labels: v.labels ? v.labels.split(',') : [] },
-  }));
-
-  wire('f-rewind', (v) => ({
-    path: '/__admin/rewind',
-    body: clean({ days: Number(v.days || 35), customerId: v.customerId, orderId: v.orderId }),
-  }));
-
-  wire('f-balances', (v) => ({
-    method: 'PUT',
-    path: '/__admin/balances/accounts/' + v.accountId.trim(),
-    body: clean({ balance: v.balance, held: v.held }),
-  }));
-
-  wire('f-fee', (v) => {
-    // Noise is deliberately not about one fee — it is a notification for a different fee type
-    // altogether, so it has no id in its path.
-    if (v.action === 'noise') return { path: '/__admin/fees/noise', body: {} };
-    return {
-      path: '/__admin/fees/fees/' + encodeURIComponent(v.feeId.trim()) + '/' + v.action,
-      body: v.action === 'refund' ? clean({ amount: v.amount }) : {},
-    };
-  });
-
-  wire('f-fault', (v) => ({
-    path: '/__admin/faults',
-    body: clean({
-      service: v.service,
-      method: v.method,
-      path: v.path,
-      status: v.status ? Number(v.status) : undefined,
-      delayMs: v.delayMs ? Number(v.delayMs) : undefined,
-      times: v.times ? Number(v.times) : undefined,
-    }),
-  }));
-
-  wire('f-state', (v) => {
-    if (v.action === 'state') return { method: 'GET', path: '/__admin/state/' + v.system };
-    if (v.action === 'reset') return { path: '/__admin/reset/' + v.system, body: {} };
-    return { path: '/__admin/reset', body: {} };
-  });
-
-  wire('f-req', (v) => {
-    const query = new URLSearchParams(clean({ service: v.service, limit: v.limit }));
-    return { method: 'GET', path: '/__admin/requests' + (query.toString() ? '?' + query : '') };
-  });
-
   // ------------------------------------------------------------------------------------------
   // Ids you can pick instead of paste
   // ------------------------------------------------------------------------------------------
 
-  const customerField = document.querySelector('#f-op [name="customerId"]');
-  const typeField = document.querySelector('#f-op [name="type"]');
-  const creditField = document.querySelector('#f-op [name="credit"]');
 
   /**
    * Everyone in the world, from `GET /__admin/customers` — the one join across Directory, Accounts,
-   * Stock and Restrictions.
+   * Balances and Labels.
    *
    * This used to scrape the request log for customers the app had asked about, which was the only
    * source there was: nothing else knew which of the thousands of auto-provisioned rows you cared
@@ -1270,9 +737,17 @@
       ]),
     );
 
-  /** The account picker follows the customer field: their accounts when it names one, else all. */
-  function fillAccounts() {
-    const chosen = accountsByCustomer.get(customerField.value.trim());
+  /**
+   * The account picker follows whichever customer field is on screen: their accounts when one names
+   * a customer, else everybody's.
+   *
+   * It used to read one specific field on one specific form. Channel forms are built from the config
+   * now, so there is no such field to name — instead any field called `customerId`, wherever it came
+   * from, narrows the accounts offered beside it.
+   */
+  function fillAccounts(from) {
+    const field = from ?? document.querySelector('[name="customerId"]');
+    const chosen = accountsByCustomer.get((field?.value ?? '').trim());
     fill('dl-accounts', accountOptions(chosen ? [chosen] : [...accountsByCustomer.values()]));
   }
 
@@ -1302,51 +777,8 @@
     }
   }
 
-  // Kept beside MARKET_OF in simulate.mjs: the same three facts, once for the form and once for
-  // the generator. A channel missing here is one you may pick a market for.
-  const MARKET_OF = { scan-orders: 'GERMANY', queue-orders: 'GERMANY', partner-feed: 'FRANCE' };
-  const channelField = document.querySelector('#f-doc [name="channel"]');
-  const marketField = document.querySelector('#f-doc [name="market"]');
-  const manualRow = document.getElementById('manual-only');
-  // What the agent last chose, so that stepping through queue-orders and back to manual does not
-  // quietly hand their FRANCE back as GERMANY.
-  let chosenMarket = marketField.value;
-  const showChannel = () => {
-    const channel = channelField.value;
-    const fixed = MARKET_OF[channel];
-    marketField.value = fixed ?? chosenMarket;
-    marketField.disabled = Boolean(fixed);
-    manualRow.hidden = channel !== 'manual' && channel !== 'random';
-  };
-  marketField.addEventListener('change', () => {
-    chosenMarket = marketField.value;
-  });
-  channelField.addEventListener('change', showChannel);
-  showChannel();
-
-  // What a blank balance means, per category. Configuration, so it is fetched once rather than with
-  // every refresh — and from its own endpoint, not the customer listing, where those numbers looked
-  // like balances somebody held.
-  let defaults = { byCategory: {}, fallback: '' };
-  const categoryField = document.querySelector('#f-account [name="category"]');
-  const balanceField = document.querySelector('#f-account [name="balance"]');
-  const showDefaultBalance = () => {
-    balanceField.placeholder = defaults.byCategory[categoryField.value] ?? defaults.fallback;
-  };
-  categoryField.addEventListener('change', showDefaultBalance);
-  fetch('/__admin/account-defaults')
-    .then((response) => (response.ok ? response.json() : null))
-    .then((body) => {
-      if (!body) return;
-      defaults = body;
-      showDefaultBalance();
-    })
-    .catch(() => {});
-
-  customerField.addEventListener('input', fillAccounts);
-  // Crediting is a deposit's half of the story; a release has nothing to add to the balance.
-  typeField.addEventListener('change', () => {
-    creditField.disabled = typeField.value === 'RESERVATION_RELEASED';
+  document.addEventListener('input', (event) => {
+    if (event.target.name === 'customerId') fillAccounts(event.target);
   });
 
   // Cmd/Ctrl+Enter fires the form you are in, with its *first* button as the submitter — the cards
@@ -1382,112 +814,53 @@
   const XLINK = 'http://www.w3.org/1999/xlink';
 
   /**
-   * Left: the four document channels, Stock's movement feed, and the custom call. A click
-   * *fires* one.
+   * Left: what calls the core. Right: what the core calls. Both read from `/__admin/config`.
    *
-   * The last is `adhoc` — dashed, because it is the one thing in this lane with no shape of its
-   * own: the five above know what a delivery down them looks like, and this one sends whatever is
-   * typed. What it does **not** have is a different destination. Every card here ends at the core,
-   * because everything in this lane is something arriving at MyService, and a console that could
-   * call the systems on the right directly would be demonstrating this mock rather than the system.
-   * Its second line is therefore not a description but the call itself.
+   * These were three hardcoded lists — one product's channels, its six systems, and the eight calls
+   * made on them — which meant the map and the server each held their own copy of the topology and
+   * could disagree about it. They are one copy now, and it is the same document the designer edits:
+   * a service dropped on the map at `/__admin/designer` is a card here on the next reload, with its
+   * endpoints already fanning out.
+   *
+   * A channel marked `adhoc` is dashed, because it is the one card in this lane with no shape of its
+   * own: the others know what a delivery down them looks like, and this one sends whatever is typed.
+   * What it does **not** have is a different destination. Every card here ends at the core, because
+   * everything in this lane is something arriving at it, and a console that could call the systems on
+   * the right directly would be demonstrating this mock rather than the system.
    */
-  const CHANNELS = [
-    { key: 'scan-orders', name: 'Scan intake', sub: 'REST multipart' },
-    { key: 'queue-orders', name: 'Queue intake', sub: 'Kafka' },
-    { key: 'partner-feed', name: 'Partner feed', sub: 'RabbitMQ · FR tax' },
-    { key: 'manual', name: 'Agent upload', sub: 'REST · the eight calls' },
-    { key: 'deposit', name: 'Stock feed', sub: 'Kafka · account operations' },
-    { key: 'custom', name: 'Custom call', sub: 'any method · any path', adhoc: true },
-  ];
+  const CHANNELS = CONFIG.channels
+    .filter((channel) => channel.enabled)
+    .map((channel) => ({ key: channel.key, name: channel.name, sub: channel.sub || channel.kind, adhoc: channel.adhoc, kind: channel.kind, fields: channel.fields, layout: channel.layout }));
 
-  /** Right: the six systems this server plays. A click takes one *down*. */
-  const SERVICES = [
-    { key: 'directory', name: 'Directory', sub: 'customer search' },
-    { key: 'accounts', name: 'Accounts', sub: 'accounts' },
-    { key: 'balances', name: 'Stock', sub: 'balances · payments' },
-    { key: 'reservations', name: 'Reservations', sub: 'reservations · releases' },
-    { key: 'labels', name: 'Restrictions', sub: 'restriction labels' },
-    { key: 'fees', name: 'Surcharges', sub: 'fees → AMQP' },
-  ];
+  const SERVICES = CONFIG.services
+    .filter((service) => service.enabled)
+    .map((service) => ({ key: service.key, name: service.name, sub: service.sub || service.key, layout: service.layout }));
 
   /**
-   * What we call on each of them — the eight endpoints, and who in the app makes the call.
+   * What we call on each of them, and who makes the call.
    *
    * This is the map's second question. A system's card says *whether* it answered; opening it says
-   * **which call** was made, from which hexagon, and what the retry rules around it are. The list is
-   * the same one `GET /__admin` prints, because it is the same routes: every entry here has a
-   * handler in `services/<system>.mjs`, and if a call ever arrives that none of them order, the
-   * server logs `unmatched` and nothing on this map moves.
-   *
-   * `match` is the regex a fault rule for exactly this endpoint carries (so a row's power button and
-   * a hand-typed rule in the card below are the same rule), and `sample` is a concrete path to test
-   * *other people's* regexes against — which is how a rule written by curl lights the call it breaks.
+   * **which call** was made and what the last one answered. `match` is the regex a fault rule for
+   * exactly this endpoint carries — so a row's power button and a hand-typed rule in the card below
+   * are the same rule — and `sample` is a concrete path to test *other people's* regexes against,
+   * which is how a rule written by curl lights the call it breaks. Both are compiled by the server
+   * from the endpoint's path, so neither can drift from what actually answers.
    */
-  const ENDPOINTS = {
-    directory: [
-      {
-        method: 'POST', path: '/api/customers/search',
-        match: '^/api/customers/search$', sample: '/api/customers/search',
-        caller: 'intake · CustomerDirectoryClient',
-        note: 'read · the name on the order, answered as one customer, none, or several',
-      },
-    ],
-    accounts: [
-      {
-        method: 'GET', path: '/api/customers/{id}/accounts',
-        match: '^/api/customers/[0-9a-fA-F-]{36}/accounts$',
-        sample: '/api/customers/00000000-0000-0000-0000-000000000000/accounts',
-        caller: 'orders · AccountClient',
-        note: 'read · hold reads it too, through one shared wire client (a tracked decision8)',
-      },
-    ],
-    balances: [
-      {
-        method: 'POST', path: '/api/accounts/balances',
-        match: '^/api/accounts/balances$', sample: '/api/accounts/balances',
-        caller: 'hold · StockLevelClient',
-        note: 'read · one round trip per reservation decision, not one per account',
-      },
-      {
-        method: 'POST', path: '/api/payments',
-        match: '^/api/payments$', sample: '/api/payments',
-        caller: 'payouts · MovementClient',
-        note: 'write · the payout’s own Idempotency-Key; 400/409/422 is a refusal, not a retry',
-      },
-    ],
-    reservations: [
-      {
-        method: 'POST', path: '/api/reservations',
-        match: '^/api/reservations$', sample: '/api/reservations',
-        caller: 'hold · ReservationClient',
-        note: 'write · the staged attempt’s key (a tracked decision0); 422 means it would not fit',
-      },
-      {
-        method: 'POST', path: '/api/reservations/{ref}/release',
-        match: '^/api/reservations/[^/]+/release$', sample: '/api/reservations/HOLD-1/release',
-        caller: 'hold · ReservationClient',
-        note: 'write · a fresh key per call, and deliberately not deduplicated',
-      },
-    ],
-    labels: [
-      {
-        method: 'GET', path: '/api/customers/{id}/labels',
-        match: '^/api/customers/[0-9a-fA-F-]{36}/labels$',
-        sample: '/api/customers/00000000-0000-0000-0000-000000000000/labels',
-        caller: 'orders · RestrictionClient',
-        note: 'read · fails closed: no answer is not the same as screens clean',
-      },
-    ],
-    fees: [
-      {
-        method: 'POST', path: '/api/fees',
-        match: '^/api/fees$', sample: '/api/fees',
-        caller: 'fees · SurchargeClient',
-        note: '202 now, CHARGED later over RabbitMQ — the answer is not in the response',
-      },
-    ],
-  };
+  const ENDPOINTS = Object.fromEntries(
+    CONFIG.services.map((service) => [
+      service.key,
+      service.endpoints
+        .filter((endpoint) => endpoint.enabled)
+        .map((endpoint) => ({
+          method: endpoint.method,
+          path: endpoint.display ?? endpoint.path,
+          match: endpoint.match,
+          sample: endpoint.sample,
+          caller: endpoint.caller || service.name,
+          note: endpoint.note || (endpoint.behavior ? 'answered by ' + endpoint.behavior : 'answered from the config'),
+        })),
+    ]),
+  );
 
   // Compiled once, and given the identity the rest of the code indexes them by.
   for (const [service, endpoints] of Object.entries(ENDPOINTS)) {
@@ -1501,23 +874,55 @@
 
   const CH = { x: 24, w: 214, h: 52, top: 58, gap: 15, adhoc: 16 };
   const SV = { x: 766, w: 250, h: 56, top: 30, gap: 16 };
-  const CORE = { x: 420, y: 163, w: 200, h: 150 };
-  const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: 112 };
+  const CORE = { x: CONFIG.core.layout.x, y: CONFIG.core.layout.y, w: CONFIG.core.layout.w, h: CONFIG.core.layout.h };
+  const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: CONFIG.core.layout.h - 38 };
   /** One open system's calls, in a column of their own to the right of it. */
-  const KID = { x: 1104, w: 290, h: 58, gap: 14 };
+  const KID = { x: Math.max(1104, Math.max(...SERVICES.map((service) => service.layout.x + 250), 0) + 88), w: 290, h: 58, gap: 14 };
   /**
    * The camera. Opening a system *widens* the frame to make room for its calls rather than panning
    * across to them: panning pushed the channels off the left edge, and the channels are the buttons
    * you press to make the traffic you came to watch — unreachable on any screen too narrow to have
    * scrolled the page sideways to them. Widening costs a few percent of scale and loses nothing.
    */
-  const VIEW = { closed: [0, 0, 1040, 470], open: [0, 0, 1424, 470] };
+  /**
+   * The frame, sized to what is actually on the map.
+   *
+   * It was two fixed rectangles, which is fine for a topology that never changes shape and wrong for
+   * one somebody drags together: eight services rather than six ran off the bottom, and a config
+   * with two ran with half the picture empty. Opening a system still *widens* the frame rather than
+   * panning across to its calls — panning pushed the channels off the left edge, and the channels
+   * are the buttons you press to make the traffic you came to watch.
+   */
+  const bounds = () => {
+    const right = Math.max(CORE.x + CORE.w, ...SERVICES.map((service) => service.layout.x + SV.w), 1040 - 24);
+    // A system's calls fan out *centred on its card*, so a service with six of them needs room below
+    // its own bottom edge — measured here rather than discovered when the sixth one is drawn off the
+    // frame.
+    const fan = (service) => {
+      const calls = (ENDPOINTS[service.key] ?? []).length;
+      return service.layout.y + SV.h / 2 + (calls * 72) / 2;
+    };
+    const bottom = Math.max(
+      CORE.y + CORE.h,
+      ...SERVICES.map((service) => Math.max(service.layout.y + SV.h, fan(service))),
+      ...CHANNELS.map((channel) => channel.layout.y + CH.h),
+      300,
+    );
+    return { w: right + 24, h: bottom + 40 };
+  };
+  const FRAME = bounds();
+  const VIEW = { closed: [0, 0, FRAME.w, FRAME.h], open: [0, 0, KID.x + KID.w + 30, FRAME.h] };
 
-  // `adhoc` is the extra gap that says the last card is not one of the five above it.
-  const chY = (i) => CH.top + i * (CH.h + CH.gap) + (CHANNELS[i].adhoc ? CH.adhoc : 0);
-  const svY = (i) => SV.top + i * (SV.h + SV.gap);
-  const inAnchor = (i) => CORE.y + 28 + i * ((CORE.h - 56) / (CHANNELS.length - 1));
-  const outAnchor = (i) => CORE.y + 25 + i * ((CORE.h - 50) / (SERVICES.length - 1));
+  // Straight off the config, so a card dragged in the designer is where it was left.
+  const chX = (i) => CHANNELS[i].layout.x;
+  const chY = (i) => CHANNELS[i].layout.y;
+  const svX = (i) => SERVICES[i].layout.x;
+  const svY = (i) => SERVICES[i].layout.y;
+  // One wire from each card into the core's left edge, spread over it. A lane of one anchors in the
+  // middle rather than at the top, which is what `n - 1` would divide by zero over.
+  const spread = (index, total, from, span) => (total < 2 ? from + span / 2 : from + index * (span / (total - 1)));
+  const inAnchor = (i) => spread(i, CHANNELS.length, CORE.y + 28, CORE.h - 56);
+  const outAnchor = (i) => spread(i, SERVICES.length, CORE.y + 25, CORE.h - 50);
   const curve = (x1, y1, x2, y2) => 'M' + x1 + ' ' + y1 + 'C' + (x1 + 78) + ' ' + y1 + ',' + (x2 - 78) + ' ' + y2 + ',' + x2 + ' ' + y2;
   const round = (value) => Math.round(value * 10) / 10;
 
@@ -1537,6 +942,10 @@
   const statusSelect = document.getElementById('topo-status');
   const delaySelect = document.getElementById('topo-delay');
 
+  // The frame the markup ships with is a placeholder for a topology nobody has read yet; this is the
+  // one the config actually describes.
+  svg.setAttribute('viewBox', VIEW.closed.join(' '));
+
   svg.innerHTML =
     '<defs>' +
     '<filter id="topo-glow" x="-120%" y="-120%" width="340%" height="340%">' +
@@ -1553,14 +962,14 @@
     '<g id="topo-wires">' +
     CHANNELS.map((c, i) =>
       '<path class="edge' + (c.adhoc ? ' adhoc' : '') + '" id="edge-in-' + c.key + '" d="' +
-      curve(CH.x + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)) + '"/>').join('') +
-    SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), SV.x, svY(i) + SV.h / 2) + '"/>').join('') +
+      curve(chX(i) + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)) + '"/>').join('') +
+    SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), svX(i), svY(i) + SV.h / 2) + '"/>').join('') +
     '</g>' +
 
     // The channels: a card, a count, and the same two buttons the systems have — one that opens
     // what gets sent, one that sends it.
     CHANNELS.map((c, i) =>
-      '<g class="node ch' + (c.adhoc ? ' adhoc' : '') + '" data-ch="' + c.key + '" transform="translate(' + CH.x + ',' + chY(i) + ')">' +
+      '<g class="node ch' + (c.adhoc ? ' adhoc' : '') + '" data-ch="' + c.key + '" transform="translate(' + chX(i) + ',' + chY(i) + ')">' +
       '<rect class="card" width="' + CH.w + '" height="' + CH.h + '" rx="11"/>' +
       '<text class="nm" x="16" y="22">' + c.name + '</text>' +
       // The custom card's second line is not a description but its *current* call, since that is
@@ -1571,25 +980,25 @@
       button('play', CH.w - 24, CH.h / 2, PLAY, c.adhoc ? 'make it' : 'send one through ' + c.name) +
       '</g>').join('') +
 
-    // MyService: not a mock, so it has no controls — only what the log says is passing through it,
+    // The core: not a mock, so it has no controls — only what the log says is passing through it,
     // counted in both directions, because in and out are different questions.
     '<g class="core" id="topo-core" transform="translate(' + CORE.x + ',' + CORE.y + ')">' +
     '<rect class="card" width="' + CORE.w + '" height="' + CORE.h + '" rx="16"/>' +
-    '<text class="ttl" x="100" y="40" text-anchor="middle">MYSERVICE</text>' +
-    '<text class="sb" x="100" y="57" text-anchor="middle">modular monolith · :8080</text>' +
+    '<text class="ttl" x="' + CORE.w / 2 + '" y="40" text-anchor="middle">' + escapeHtml(CONFIG.core.name.toUpperCase()) + '</text>' +
+    '<text class="sb" x="' + CORE.w / 2 + '" y="57" text-anchor="middle">' + escapeHtml(CONFIG.core.sub || coreHost()) + '</text>' +
     '<g id="topo-spark" transform="translate(' + ((CORE.w - (SPARK.bars * (SPARK.w + SPARK.gap) - SPARK.gap)) / 2) + ',0)">' +
     Array.from({ length: SPARK.bars }, (unused, i) =>
       '<rect class="bar-tick" x="' + i * (SPARK.w + SPARK.gap) + '" y="' + (SPARK.base - 1) + '" width="' + SPARK.w + '" height="1" rx="1"/>').join('') +
     '</g>' +
-    '<text class="big in" id="topo-in" x="58" y="134" text-anchor="middle">0</text>' +
-    '<text class="lane" x="58" y="146" text-anchor="middle">in</text>' +
-    '<text class="big" id="topo-out" x="142" y="134" text-anchor="middle">0</text>' +
-    '<text class="lane" x="142" y="146" text-anchor="middle">out</text>' +
+    '<text class="big in" id="topo-in" x="' + CORE.w * 0.29 + '" y="' + (CORE.h - 16) + '" text-anchor="middle">0</text>' +
+    '<text class="lane" x="' + CORE.w * 0.29 + '" y="' + (CORE.h - 4) + '" text-anchor="middle">in</text>' +
+    '<text class="big" id="topo-out" x="' + CORE.w * 0.71 + '" y="' + (CORE.h - 16) + '" text-anchor="middle">0</text>' +
+    '<text class="lane" x="' + CORE.w * 0.71 + '" y="' + (CORE.h - 4) + '" text-anchor="middle">out</text>' +
     '</g>' +
 
     // The systems: a card, a lamp, and the two ways to break one.
     SERVICES.map((s, i) =>
-      '<g class="node svc" data-svc="' + s.key + '" transform="translate(' + SV.x + ',' + svY(i) + ')">' +
+      '<g class="node svc" data-svc="' + s.key + '" transform="translate(' + svX(i) + ',' + svY(i) + ')">' +
       '<rect class="card" width="' + SV.w + '" height="' + SV.h + '" rx="11"/>' +
       '<circle class="led" cx="16" cy="28" r="4.5"/>' +
       '<text class="nm" x="30" y="24">' + s.name + '</text>' +
@@ -1659,7 +1068,7 @@
     kidLayer.innerHTML =
       endpoints.map((endpoint, i) =>
         '<path class="edge kid-wire" id="kid-wire-' + i + '" d="' +
-        curve(SV.x + SV.w, svY(index) + SV.h / 2, KID.x, y(i) + KID.h / 2) + '"/>').join('') +
+        curve(svX(index) + SV.w, svY(index) + SV.h / 2, KID.x, y(i) + KID.h / 2) + '"/>').join('') +
       endpoints.map((endpoint, i) => kidMarkup(endpoint, y(i))).join('');
     drawIn();
     paintTelemetry();
@@ -1727,7 +1136,7 @@
   /**
    * A call, in the space between the name and the buttons.
    *
-   * Trimmed from the *left*, because the tail is what distinguishes `/reservations` from `/reservations/…/release`
+   * Trimmed from the *left*, because the tail is what distinguishes `/holds` from `/holds/…/release`
    * — and measured rather than counted, since the status and the method are not a fixed width.
    */
   function fitCall(element, entry) {
@@ -1965,7 +1374,7 @@
   /**
    * What one service's lamp should read.
    *
-   * Only a rule that covers the *whole* service can order `down` or `slow` — one narrowed to a path
+   * Only a rule that covers the *whole* service can claim `down` or `slow` — one narrowed to a path
    * or a method breaks some of its calls and not others, and a lamp that called that "down" would
    * be lying about the ones still landing. Those show as `rule` instead: open the system and the
    * call it actually breaks is lit.
@@ -1983,26 +1392,26 @@
     try {
       return new RegExp(pattern).test(path);
     } catch {
-      return false; // an unfinished regex in the fault card is not a order on anything
+      return false; // an unfinished regex in the fault card is not a claim on anything
     }
   };
 
   /**
-   * The rules that order one call — by the server's own predicate, applied to a concrete path of
-   * that shape. So `^/api/reservations` typed into the card below lights both of Reservations's, which is
+   * The rules that claim one call — by the server's own predicate, applied to a concrete path of
+   * that shape. So `^/api/holds` typed into the card below lights both of Holds's, which is
    * exactly what it will do to the traffic.
    */
-  const rulesOrdering = (endpoint) =>
+  const rulesClaiming = (endpoint) =>
     rules.filter((rule) =>
       (!rule.service || rule.service === endpoint.service) &&
       (!rule.method || rule.method.toUpperCase() === endpoint.method) &&
       (!rule.path || matchesPath(rule.path, endpoint.sample)) &&
       (rule.times === undefined || rule.times > 0));
 
-  /** The first rule that orders it, and only that one — `faultFor` stops at the first match too, so
+  /** The first rule that claims it, and only that one — `faultFor` stops at the first match too, so
    *  a card showing the second of two overlapping rules would show a fault it will not get. */
   function endpointState(endpoint) {
-    const rule = rulesOrdering(endpoint)[0];
+    const rule = rulesClaiming(endpoint)[0];
     if (!rule) return 'live';
     return rule.status ? 'down' : rule.delayMs ? 'slow' : 'live';
   }
@@ -2060,7 +1469,7 @@
     }
     const motion = begin(document.createElementNS(SVGNS, 'animateMotion'));
     motion.setAttribute('dur', flight + 'ms');
-    motion.setAttribute('fill', 'reservation');
+    motion.setAttribute('fill', 'freeze');
     motion.setAttribute('calcMode', 'linear');
     motion.setAttribute('keyPoints', '0;' + stop);
     motion.setAttribute('keyTimes', '0;1');
@@ -2091,7 +1500,7 @@
       animate.setAttribute('from', from);
       animate.setAttribute('to', to);
       animate.setAttribute('dur', '0.5s');
-      animate.setAttribute('fill', 'reservation');
+      animate.setAttribute('fill', 'freeze');
       ring.appendChild(animate);
     }
     pulseLayer.appendChild(ring);
@@ -2163,12 +1572,12 @@
   /**
    * The same, for one call rather than one system.
    *
-   * Healing drops every *narrowed* rule that orders this call — including one wide enough to order
+   * Healing drops every *narrowed* rule that claims this call — including one wide enough to claim
    * its neighbours, since leaving it would leave this one broken. A whole-system rule is never
    * touched from here: that switch is on the system's own card, where you can see it.
    */
   async function setEndpoint(endpoint, next) {
-    await drop(rulesOrdering(endpoint).filter((rule) => rule.path || rule.method), next === 'live');
+    await drop(rulesClaiming(endpoint).filter((rule) => rule.path || rule.method), next === 'live');
     const rule = { service: endpoint.service, method: endpoint.method, path: endpoint.match };
     if (next === 'down') await send('POST', '/__admin/faults', { ...rule, ...brokenWith() });
     if (next === 'slow') await send('POST', '/__admin/faults', { ...rule, ...slowWith() });
@@ -2189,78 +1598,180 @@
 
   // ---- what a channel sends ---------------------------------------------------------------------
 
+  const CHANNEL_OF = Object.fromEntries(CHANNELS.map((channel) => [channel.key, channel]));
+  const adhocKey = CHANNELS.find((channel) => channel.adhoc)?.key ?? null;
+
+  /**
+   * One form per channel, built from the fields that channel declares.
+   *
+   * This used to be three hand-written forms with four cards sharing one of them, which is why there
+   * was a whole apparatus here for keeping each card's answers apart while they took turns holding
+   * the same controls. A channel owns its form now — the fields come from `config/antipode.json`, so
+   * there is nothing to share and nothing to keep apart, and a channel added in the designer arrives
+   * with its own form rather than with a `TODO` in this file.
+   *
+   * The form still *travels*: it lives in the card below and moves up onto the map when its panel
+   * opens, rather than being copied there. A copy would be a second statement of the same options,
+   * and two statements of anything is one of them being wrong later.
+   */
+  const forms = new Map();
+
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  function control(field) {
+    const wrap = el('label', field.width === 'sm' ? 'w-sm' : field.width === 'md' ? 'w-md' : '');
+    wrap.append(field.label || field.name);
+    if (field.hint) wrap.title = field.hint;
+
+    let input;
+    if (field.type === 'select') {
+      input = el('select');
+      for (const option of field.options) {
+        const node = el('option', null, option.label ?? option.value);
+        node.value = option.value;
+        input.append(node);
+      }
+      input.value = field.default ?? field.options[0]?.value ?? '';
+    } else if (field.type === 'checkbox') {
+      input = el('input');
+      input.type = 'checkbox';
+      input.checked = field.default === true;
+    } else if (field.type === 'textarea' || field.type === 'json') {
+      input = el('textarea');
+      input.rows = 2;
+      input.placeholder = field.hint || (field.type === 'json' ? '{ }' : '');
+      input.value = typeof field.default === 'string' ? field.default : field.default ? JSON.stringify(field.default) : '';
+    } else {
+      input = el('input');
+      input.type = field.type === 'number' ? 'number' : 'text';
+      input.value = field.default === null || field.default === undefined ? '' : String(field.default);
+      input.placeholder = field.hint && field.hint.length < 24 ? field.hint : '';
+      if (field.width === 'sm') input.className = 'w-sm';
+      else if (field.width === 'md') input.className = 'w-md';
+      // An id field offers the ids that exist rather than expecting one to be remembered.
+      if (field.name === 'customerId') input.setAttribute('list', 'dl-customers');
+      if (field.name === 'accountId') input.setAttribute('list', 'dl-accounts');
+      if (field.name === 'customerId' || field.name === 'accountId') input.className = 'w-uuid';
+    }
+    input.name = field.name;
+    wrap.append(input);
+    return { wrap, wide: field.type === 'textarea' || field.type === 'json' };
+  }
+
+  /**
+   * The form's answers, as the channel route wants them.
+   *
+   * Blank fields are dropped rather than sent empty, because on this side `""` means "I did not say"
+   * and on the server's side it would mean "zero documents". Checkboxes are the opposite case and
+   * have to be sent even when off: an unchecked box is absent from a FormData, and a field whose
+   * default is *on* would then never be turnable off.
+   */
+  function channelBody(channel, values, form) {
+    const body = {};
+    for (const field of channel.fields) {
+      const raw = values[field.name];
+      if (field.type === 'checkbox') {
+        body[field.name] = form.elements[field.name]?.checked === true;
+        continue;
+      }
+      if (raw === undefined || String(raw).trim() === '') continue;
+      if (field.type === 'number') body[field.name] = Number(raw);
+      else if (field.type === 'json') {
+        try {
+          body[field.name] = JSON.parse(raw);
+        } catch (e) {
+          throw new Error(field.label + ' is not valid JSON: ' + e.message);
+        }
+      } else body[field.name] = raw;
+    }
+    for (const name of ['count', 'parallel']) {
+      if (body[name] === undefined && values[name] !== undefined && String(values[name]).trim() !== '') body[name] = Number(values[name]);
+    }
+    return body;
+  }
+
+  function buildChannelForm(channel) {
+    const form = el('form');
+    form.id = 'f-channel-' + channel.key;
+    // The triangle on a card submits this while it is off-stage, and interactive validation on a
+    // control nobody can focus is a submission the browser may abort without saying so. Nothing here
+    // is validated in the browser in any case: the server is what has opinions about a payload.
+    form.setAttribute('novalidate', '');
+    const row = el('div', 'row');
+    const wide = el('div', 'row');
+    wide.style.marginTop = '10px';
+
+    for (const field of channel.fields) {
+      const { wrap, wide: isWide } = control(field);
+      if (isWide) {
+        wrap.style.flex = '1';
+        wide.append(wrap);
+      } else row.append(wrap);
+    }
+    if (!channel.fields.some((field) => field.name === 'count')) {
+      const { wrap } = control({ name: 'count', label: 'count', type: 'number', default: 1, width: 'sm', options: [] });
+      row.append(wrap);
+    }
+    form.append(row);
+    if (wide.childElementCount) form.append(wide);
+    // Last, always. It used to sit at the end of the first row, which put "Send" above the overrides
+    // box on any channel that had one — a button before the last thing it sends.
+    const go = el('div', 'row');
+    go.style.marginTop = '10px';
+    go.append(el('button', null, 'Send'));
+    form.append(go);
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      let body;
+      try {
+        body = channelBody(channel, Object.fromEntries(new FormData(form)), form);
+      } catch (e) {
+        statusEl.textContent = 'not sent';
+        statusEl.className = 'bad';
+        outEl.textContent = e.message;
+        return;
+      }
+      send('POST', '/__admin/channels/' + channel.key, body);
+    });
+    return form;
+  }
+
+  // Built once and parked off-stage, where each one waits for its card to be opened. There is no
+  // card below the map holding it any more — the panel beside the card is the only place a form is
+  // seen, so the options it states are stated exactly once.
+  const shelf = document.getElementById('form-shelf');
+  for (const channel of CHANNELS.filter((entry) => !entry.adhoc)) {
+    const form = buildChannelForm(channel);
+    forms.set(channel.key, form);
+    shelf.append(form);
+  }
+
   const pop = document.getElementById('topo-pop');
   const popBody = document.getElementById('pop-body');
   const channelNode = (key) => svg.querySelector('[data-ch="' + key + '"]');
-  const FORM_OF = { deposit: 'f-op', custom: 'f-custom' };
-  const formFor = (key) => document.getElementById(FORM_OF[key] ?? 'f-doc');
+  const formFor = (key) => (CHANNEL_OF[key]?.adhoc ? document.getElementById('f-custom') : forms.get(key));
   let popKey = null;
-  let popHome = null; // the paragraph standing in for the form while it is up here
   let running = false; // a submit the run button asked for, rather than one the panel should keep
 
-  // ---- one configuration per card ---------------------------------------------------------------
-  //
-  // Four cards share `f-doc`, because the options a simulated document has are stated once in this
-  // file and a second statement of them is a second thing to keep true. But *sharing the form* is
-  // not *sharing the answers*: setting Queue intake to 1000 documents was setting Scan intake to 1000 too,
-  // which is nobody's model of a card with its own button on it.
-  //
-  // So the form travels and the values do not. Each card keeps its own set, the card down the page
-  // keeps the set it had before the form left, and a card opened for the first time gets the
-  // defaults the markup shipped with rather than whatever the last card was doing.
-
-  const savedValues = new Map(); // card key -> its values
-  const shipped = new Map(); // form id -> the values the page loaded with
-  let homeValues = null; // the card below's own, held while its form is up on the map
-
-  /** Every named control's value — checkboxes by state, everything else by string. */
-  function snapshot(form) {
-    const values = {};
-    for (const field of form.elements) {
-      if (!field.name) continue;
-      values[field.name] = field.type === 'checkbox' ? field.checked : field.value;
-    }
-    return values;
-  }
-
   /**
-   * Put a set back, and let every field that watches another field catch up.
+   * The ad-hoc card's second line: the call it will make.
    *
-   * `channel` overrides whatever the set says, because on the map the card *is* the channel — and
-   * `chosenMarket` is re-seeded from the set before the lock reads it, or a manual document saved
-   * for FRANCE would come back as whatever market the last form to hold that select left in it.
-   */
-  function applyValues(form, values, channel) {
-    for (const field of form.elements) {
-      if (!field.name || !(field.name in values)) continue;
-      if (field.type === 'checkbox') field.checked = values[field.name];
-      else field.value = values[field.name];
-    }
-    if (form.elements.channel) {
-      if (form.elements.market && !MARKET_OF[channel ?? form.elements.channel.value]) {
-        chosenMarket = form.elements.market.value;
-      }
-      if (channel) form.elements.channel.value = channel;
-      form.elements.channel.dispatchEvent(new Event('change'));
-    }
-    if (form.elements.method) form.elements.method.dispatchEvent(new Event('change'));
-    if (form.id === 'f-custom') paintCustom();
-  }
-
-  const valuesFor = (key) => savedValues.get(key) ?? shipped.get(formFor(key).id);
-
-  /**
-   * The custom card's second line: the call it will make.
-   *
-   * Read from the panel while the form is up there and from the card's saved set otherwise, so the
-   * line always describes what *this card's* triangle would send — the two are different the moment
-   * another card's form is on the map.
+   * It is the one card whose subtitle is not a description, because it is the one card with no shape
+   * of its own — what it sends is whatever is typed into it, so the honest label is the request.
    */
   function paintCustom() {
+    if (!adhocKey) return;
     const form = document.getElementById('f-custom');
-    const label = document.getElementById('sub-custom');
-    const values = popKey === 'custom' ? snapshot(form) : valuesFor('custom');
-    const text = values.method + ' ' + ((values.path ?? '').trim() || '(no path)');
+    const label = document.getElementById('sub-' + adhocKey);
+    if (!form || !label) return;
+    const values = Object.fromEntries(new FormData(form));
+    const text = (values.method ?? 'GET') + ' ' + ((values.path ?? '').trim() || '(no path)');
     label.textContent = text;
     let shown = text;
     while (shown.length > 5 && label.getComputedTextLength() > CH.w - 76) {
@@ -2270,34 +1781,22 @@
   }
 
   /**
-   * Open a channel's form on the map — the *same* form as the one in the cards below, moved here
-   * and moved back on close. A copy would have been easier and would have been the mistake: the
-   * dozen options a simulated document has are stated once in this file, and two statements of them
-   * is two things to keep true. The card below keeps its prose and its reference, and says where
-   * its form went.
+   * Open a channel's form on the map — the *same* form as the one in the card below, moved here and
+   * moved back on close. The card below keeps its prose and says where its form went.
    *
-   * What it configures is the **document**; the card you press is the **transport** it goes down.
-   * That is why the panel does not ask which channel (the card said) or which market (the channel
-   * says, except for a manual upload, where an agent chooses).
+   * What the form configures is the **message**; the card you press is the **transport** it goes
+   * down. That is why the panel does not ask which channel: the card said.
    */
   function openChannel(key) {
     if (popKey === key) return closeChannel();
     closeChannel();
-    const channel = CHANNELS.find((entry) => entry.key === key);
+    const channel = CHANNEL_OF[key];
     const form = formFor(key);
-    const stub = document.createElement('p');
-    stub.className = 'hint';
-    stub.textContent = 'This form is up on the map, on ' + channel.name + ' — closing it there brings it back.';
-    popHome = { form, stub };
-    homeValues = snapshot(form);
-    form.replaceWith(stub);
+    if (!form) return undefined;
     popBody.appendChild(form);
-    // The channel goes in here rather than being left to the select, which is what locks the market
-    // and shows the agent's own steps — the same change the field would have raised, from the card.
-    applyValues(form, valuesFor(key), form.elements.channel ? key : undefined);
     document.getElementById('pop-title').textContent = channel.name;
-    document.getElementById('pop-sub').textContent = channel.sub;
-    pop.classList.toggle('manual', key === 'manual');
+    document.getElementById('pop-sub').textContent = channel.adhoc ? 'any method · any path' : channel.sub;
+    pop.classList.toggle('manual', form.childElementCount > 1);
     popKey = key;
     channelNode(key).classList.add('open');
     pop.hidden = false;
@@ -2305,34 +1804,26 @@
     return undefined;
   }
 
-  /** Keep what the card was set to, hand the form back, and give it the values it left home with. */
+  /** Back to the shelf, with whatever was typed into it still in it. */
   function closeChannel() {
     if (!popKey) return;
-    savedValues.set(popKey, snapshot(popHome.form));
-    popHome.stub.replaceWith(popHome.form);
+    const form = formFor(popKey);
+    if (form) shelf.append(form);
     channelNode(popKey).classList.remove('open');
-    const { form } = popHome;
-    popHome = null;
     popKey = null;
     pop.hidden = true;
-    applyValues(form, homeValues);
-    homeValues = null;
+    paintCustom();
   }
 
   /**
-   * Send one, down this card's transport, with whatever the panel last held — which on a fresh page
-   * is the form's own defaults, the ones that reach a registered, decided order.
+   * Send one, down this card's transport, with whatever its form last held.
    *
-   * The form is submitted rather than read: the values become a request in exactly one place
-   * (`wire`), whether the submit came from this button or from the card below.
+   * The form is submitted rather than read: the values become a request in exactly one place,
+   * whether the submit came from this button or from the card below.
    */
   function runChannel(key) {
     const form = formFor(key);
-    const open = popKey === key;
-    // Not open: the form is down the page holding somebody else's answers, so this card's go in,
-    // and whatever was there goes back afterwards — pressing run must not edit the card below.
-    const restore = open ? null : snapshot(form);
-    if (!open) applyValues(form, valuesFor(key), form.elements.channel ? key : undefined);
+    if (!form) return;
     const before = sends;
     running = true;
     try {
@@ -2340,7 +1831,6 @@
     } finally {
       running = false;
     }
-    if (restore) applyValues(form, restore);
     if (sends === before) return; // refused before it left — the reason is in the response panel
     if (popKey) closeChannel();
     flashChannel(key);
@@ -2358,20 +1848,20 @@
     pop.style.top = Math.max(10, top) + 'px';
   }
 
-  /** The card, as its document goes: the beam is the next tick's job, drawn from the log like every
-   *  other call, so a document sent from here and one sent from curl arrive the same way. */
+  /** The card, as its message goes: the beam is the next tick's job, drawn from the log like every
+   *  other call, so a delivery sent from here and one sent from curl arrive the same way. */
   function flashChannel(key) {
     const node = channelNode(key);
     node.classList.add('busy');
     setTimeout(() => node.classList.remove('busy'), 700);
   }
 
-  // The state every card starts from, read after the page's own listeners have settled the fields.
-  for (const id of ['f-doc', 'f-op', 'f-custom']) shipped.set(id, snapshot(document.getElementById(id)));
   paintCustom();
-
-  document.getElementById('f-custom').addEventListener('input', paintCustom);
-  document.getElementById('f-custom').addEventListener('change', paintCustom);
+  const customForm = document.getElementById('f-custom');
+  if (customForm) {
+    customForm.addEventListener('input', paintCustom);
+    customForm.addEventListener('change', paintCustom);
+  }
   document.getElementById('pop-save').addEventListener('click', closeChannel);
   window.addEventListener('resize', positionPop);
   // Submitting the form while it is up here means *keep this*, not *send it* — so the event is
@@ -2471,7 +1961,7 @@
   async function topoTick() {
     try {
       // `since` rather than a window: everything that has happened since the last tick, however
-      // much that is, capped by what the server still reservations. The counters cover the rest.
+      // much that is, capped by what the server still holds. The counters cover the rest.
       const [faultsResponse, logResponse, statsResponse] = await Promise.all([
         fetch('/__admin/faults'),
         fetch('/__admin/requests?since=' + watermark + '&limit=400'),

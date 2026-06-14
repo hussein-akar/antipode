@@ -10,3 +10,8 @@ data/
 # The IDE's project directory, and macOS's.
 .idea/
 .DS_Store
+
+# Every config save keeps the document it replaced here, twenty deep. It is a safety net for a
+# designer session that went wrong, not history worth committing — config/antipode.json is the
+# topology, and that one belongs in the repository so a colleague gets the same world.
+config/history/

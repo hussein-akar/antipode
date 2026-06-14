@@ -1,0 +1,428 @@
+/**
+ * `/__admin/config` — the API the designer is a front end for.
+ *
+ * Everything here edits one document, `config/antipode.json`, and every write goes through
+ * `config.save`, which normalises, validates and archives before it persists. That is deliberate and
+ * it is the reason there are twenty routes rather than one `PUT`: a designer that could only replace
+ * the whole document would make dragging a node a read-modify-write race against every other tab
+ * open on the same server, and the one thing a config editor must never do is quietly lose the
+ * endpoint somebody added while you were moving a card.
+ *
+ * So the granular routes each read the current document, change one thing in it, and save. The
+ * whole-document `PUT` stays for import, export, and for anyone who would rather edit JSON.
+ *
+ * **A save is not a restart.** Routes are rebuilt in place, so a new endpoint answers on the next
+ * request. Only the port cannot change under a running listener, and `POST /__admin/restart` is that
+ * one case — it rebinds, it does not exec a new process, so nothing in `data/` is disturbed.
+ */
+
+import { json, text } from './lib/http.mjs';
+import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
+import { catalogue } from './lib/behaviors.mjs';
+import { render, run } from './lib/expr.mjs';
+import { standardFunctions } from './lib/functions.mjs';
+import { forgetStore, storeFor } from './lib/store.mjs';
+import {
+  HTTP_METHODS,
+  TRANSPORT_KINDS,
+  blankTransport,
+  config,
+  history,
+  normalise,
+  presets,
+  readHistory,
+  readPreset,
+  save,
+  validate,
+} from './lib/config.mjs';
+
+/** Read the document, change it, save it — the shape every write here has. `mutator` returns what
+ *  the route answers with when the save succeeds. */
+function edit(change, reason) {
+  const draft = structuredClone(config());
+  let answer;
+  try {
+    answer = change(draft);
+  } catch (e) {
+    return text(400, e.message);
+  }
+  if (answer && answer.status) return answer; // the mutator refused, with its own response
+
+  const result = save(draft, { reason });
+  if (!result.ok) return json(422, { error: 'The config would not be valid', errors: result.errors, warnings: result.warnings });
+  return json(200, { ok: true, warnings: result.warnings, ...(answer ?? {}), config: result.config });
+}
+
+const serviceIn = (draft, key) => draft.services.find((service) => service.key === key);
+const channelIn = (draft, key) => draft.channels.find((channel) => channel.key === key);
+
+const missing = (what) => {
+  const error = new Error(what);
+  error.notFound = true;
+  throw error;
+};
+
+// ---------------------------------------------------------------------------------------------
+// What the designer needs to know to draw its forms
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The vocabulary, served rather than duplicated.
+ *
+ * The designer is one HTML file with no build step, and the temptation is to hardcode the method
+ * list, the mutation verbs and the function names into it. Then adding a function to
+ * `lib/functions.mjs` silently leaves the editor's autocomplete a version behind, which is the exact
+ * failure this whole change exists to stop: two copies of the truth, one of them wrong.
+ */
+const schema = () =>
+  json(200, {
+    methods: HTTP_METHODS,
+    transportKinds: TRANSPORT_KINDS,
+    channelKinds: ['http', 'kafka', 'amqp'],
+    mutationOps: [
+      { op: 'set', hint: 'write this value at this path' },
+      { op: 'merge', hint: 'fold these fields into the object there' },
+      { op: 'push', hint: 'append to the array there' },
+      { op: 'delete', hint: 'remove what is there' },
+      { op: 'increment', hint: 'add to the number there (default 1)' },
+      { op: 'decimalAdd', hint: 'add an amount, in minor units — never floats' },
+      { op: 'decimalSubtract', hint: 'take an amount off, in minor units' },
+    ],
+    fieldTypes: ['text', 'number', 'select', 'checkbox', 'textarea', 'json'],
+    paramShapes: [
+      { shape: 'any', hint: 'anything up to the next slash — {id}' },
+      { shape: 'uuid', hint: '36 hex-and-dashes — {id:uuid}' },
+      { shape: 'int', hint: 'digits — {page:int}' },
+      { shape: 'word', hint: 'letters, digits, dash or underscore — {ref:word}' },
+      { shape: '*', hint: 'the rest of the path, slashes included — {rest:*}' },
+    ],
+    scope: [
+      { name: 'body', hint: 'the request body, parsed' },
+      { name: 'params', hint: 'path parameters by name — params.id' },
+      { name: 'query', hint: 'query string parameters' },
+      { name: 'headers', hint: 'request headers, lower-cased' },
+      { name: 'key', hint: 'the Idempotency-Key header, if there was one' },
+      { name: 'state', hint: "this service's own state — data/<service>.json" },
+      { name: 'services', hint: "another service's state — services.balances.accounts" },
+      { name: 'core', hint: 'the service under test: core.name, core.baseUrl' },
+      { name: 'attempt', hint: 'how many times this idempotency key has been seen' },
+    ],
+    functions: Object.keys(standardFunctions).sort(),
+    behaviors: catalogue(),
+  });
+
+// ---------------------------------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------------------------------
+
+export const adminRoutes = [
+  { method: 'GET', pattern: /^\/__admin\/config$/, handler: () => json(200, config()) },
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config$/,
+    handler: ({ body }) => {
+      if (!body || typeof body !== 'object') return text(400, 'PUT /__admin/config expects the whole config document as JSON');
+      const result = save(body, { reason: 'replaced' });
+      return result.ok
+        ? json(200, { ok: true, warnings: result.warnings, config: result.config })
+        : json(422, { error: 'The config would not be valid', errors: result.errors, warnings: result.warnings });
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/validate$/,
+    handler: ({ body }) => {
+      const document = normalise(body && typeof body === 'object' && Object.keys(body).length ? body : config());
+      const verdict = validate(document);
+      return json(200, { ...verdict, expressions: checkExpressions(document) });
+    },
+  },
+  { method: 'GET', pattern: /^\/__admin\/config\/schema$/, handler: schema },
+
+  // -- the small pieces, so a drag is one small write --------------------------------------------
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/core$/,
+    handler: ({ body }) => edit((draft) => void Object.assign(draft.core, body ?? {}), 'core updated'),
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/server$/,
+    handler: ({ body }) => edit((draft) => void Object.assign(draft.server, body ?? {}), 'server updated'),
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/meta$/,
+    handler: ({ body }) => edit((draft) => void Object.assign(draft.meta, body ?? {}), 'meta updated'),
+  },
+  /**
+   * Where things sit, and nothing else.
+   *
+   * Dragging a card fires one of these per drop, so it is deliberately the cheapest write in the
+   * file: `{"core":{"x":420,"y":163},"services":{"balances":{"x":766,"y":120}}}` and no other field is
+   * read. A drag that went through the general service update would round-trip the endpoints too,
+   * and moving a card would be a chance to lose one.
+   */
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/layout$/,
+    handler: ({ body }) =>
+      edit((draft) => {
+        if (body?.core) Object.assign(draft.core.layout, body.core);
+        for (const [key, layout] of Object.entries(body?.services ?? {})) {
+          const service = serviceIn(draft, key);
+          if (service) Object.assign(service.layout, layout);
+        }
+        for (const [key, layout] of Object.entries(body?.channels ?? {})) {
+          const channel = channelIn(draft, key);
+          if (channel) Object.assign(channel.layout, layout);
+        }
+      }, 'layout moved'),
+  },
+
+  // -- services ---------------------------------------------------------------------------------
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/services$/,
+    handler: ({ body }) =>
+      edit((draft) => {
+        const service = { name: 'New service', sub: '', endpoints: [], seed: {}, ...(body ?? {}) };
+        draft.services.push(service);
+        return { created: service.name };
+      }, 'service added'),
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/services\/([\w-]+)$/,
+    handler: ({ params, body }) =>
+      edit((draft) => {
+        const service = serviceIn(draft, params[0]) ?? missing(`No service '${params[0]}'`);
+        Object.assign(service, body ?? {});
+      }, `service ${params[0]} updated`),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/__admin\/config\/services\/([\w-]+)$/,
+    handler: ({ params }) =>
+      edit((draft) => {
+        const before = draft.services.length;
+        draft.services = draft.services.filter((service) => service.key !== params[0]);
+        if (draft.services.length === before) missing(`No service '${params[0]}'`);
+        // The state file stays on disk — deleting a service in the designer should not throw away
+        // the world it was standing in for, and putting the service back should find it there.
+        forgetStore(params[0]);
+        return { removed: params[0] };
+      }, `service ${params[0]} removed`),
+  },
+  /** The starting state, and — because that is what you actually mean when you edit it — the live
+   *  state too, unless `apply=false` says otherwise. */
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/services\/([\w-]+)\/seed$/,
+    handler: ({ params, body, query }) =>
+      edit((draft) => {
+        const service = serviceIn(draft, params[0]) ?? missing(`No service '${params[0]}'`);
+        service.seed = body && typeof body === 'object' ? body : {};
+        if (query.apply !== 'false') storeFor(params[0]).replace(structuredClone(service.seed));
+        return { seeded: params[0], applied: query.apply !== 'false' };
+      }, `service ${params[0]} seed updated`),
+  },
+
+  // -- endpoints --------------------------------------------------------------------------------
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/services\/([\w-]+)\/endpoints$/,
+    handler: ({ params, body }) =>
+      edit((draft) => {
+        const service = serviceIn(draft, params[0]) ?? missing(`No service '${params[0]}'`);
+        service.endpoints.push({ method: 'GET', path: '/api/new', respond: { status: 200, body: {} }, ...(body ?? {}) });
+      }, `endpoint added to ${params[0]}`),
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/services\/([\w-]+)\/endpoints\/([\w-]+)$/,
+    handler: ({ params, body }) =>
+      edit((draft) => {
+        const service = serviceIn(draft, params[0]) ?? missing(`No service '${params[0]}'`);
+        const index = service.endpoints.findIndex((endpoint) => endpoint.id === params[1]);
+        if (index === -1) missing(`No endpoint '${params[1]}' on ${params[0]}`);
+        // Merged onto the existing one and re-normalised on save, so a PUT carrying only `latencyMs`
+        // is a change to the latency rather than a request to blank the rest of it.
+        service.endpoints[index] = { ...service.endpoints[index], ...(body ?? {}) };
+      }, `endpoint ${params[1]} updated`),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/__admin\/config\/services\/([\w-]+)\/endpoints\/([\w-]+)$/,
+    handler: ({ params }) =>
+      edit((draft) => {
+        const service = serviceIn(draft, params[0]) ?? missing(`No service '${params[0]}'`);
+        const before = service.endpoints.length;
+        service.endpoints = service.endpoints.filter((endpoint) => endpoint.id !== params[1]);
+        if (service.endpoints.length === before) missing(`No endpoint '${params[1]}' on ${params[0]}`);
+      }, `endpoint ${params[1]} removed`),
+  },
+  /** Fire one endpoint at itself and show what it answers — without a socket, a fault rule or a row
+   *  in the request log. See `tryEndpoint` for what it deliberately does *not* skip. */
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/services\/([\w-]+)\/endpoints\/([\w-]+)\/try$/,
+    handler: async ({ params, body }) => {
+      const result = await tryEndpoint(config(), params[0], params[1], body ?? {});
+      return json(result.error ? 400 : 200, result);
+    },
+  },
+
+  // -- channels ---------------------------------------------------------------------------------
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/channels$/,
+    handler: ({ body }) =>
+      edit((draft) => {
+        draft.channels.push({ name: 'New channel', kind: 'http', fields: [], ...(body ?? {}) });
+      }, 'channel added'),
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/channels\/([\w-]+)$/,
+    handler: ({ params, body }) =>
+      edit((draft) => {
+        const channel = channelIn(draft, params[0]) ?? missing(`No channel '${params[0]}'`);
+        Object.assign(channel, body ?? {});
+      }, `channel ${params[0]} updated`),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/__admin\/config\/channels\/([\w-]+)$/,
+    handler: ({ params }) =>
+      edit((draft) => {
+        const before = draft.channels.length;
+        draft.channels = draft.channels.filter((channel) => channel.key !== params[0]);
+        if (draft.channels.length === before) missing(`No channel '${params[0]}'`);
+      }, `channel ${params[0]} removed`),
+  },
+
+  // -- transports -------------------------------------------------------------------------------
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/transports$/,
+    handler: ({ body }) =>
+      edit((draft) => {
+        const kind = TRANSPORT_KINDS.includes(body?.kind) ? body.kind : 'http';
+        draft.transports.push({ ...blankTransport(kind, body?.key), ...(body ?? {}) });
+      }, 'transport added'),
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/transports\/([\w-]+)$/,
+    handler: ({ params, body }) =>
+      edit((draft) => {
+        const transport = draft.transports.find((candidate) => candidate.key === params[0]) ?? missing(`No transport '${params[0]}'`);
+        Object.assign(transport, body ?? {});
+      }, `transport ${params[0]} updated`),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/__admin\/config\/transports\/([\w-]+)$/,
+    handler: ({ params }) =>
+      edit((draft) => {
+        draft.transports = draft.transports.filter((transport) => transport.key !== params[0]);
+      }, `transport ${params[0]} removed`),
+  },
+
+  // -- presets and history ----------------------------------------------------------------------
+  { method: 'GET', pattern: /^\/__admin\/config\/presets$/, handler: () => json(200, { presets: presets() }) },
+  {
+    method: 'GET',
+    pattern: /^\/__admin\/config\/presets\/([\w-]+)$/,
+    handler: ({ params }) => {
+      const preset = readPreset(params[0]);
+      return preset ? json(200, preset) : text(404, `No preset '${params[0]}'`);
+    },
+  },
+  /**
+   * Load a shipped world over this one.
+   *
+   * `merge=true` keeps what is already configured and adds the preset's services and channels beside
+   * it, skipping any whose key is taken. The default replaces, because "apply the MyService preset"
+   * usually means "give me that world", and half of two worlds is a topology that answers some calls
+   * and not others with no way to tell which.
+   */
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/presets\/([\w-]+)\/apply$/,
+    handler: ({ params, query, body }) => {
+      const preset = readPreset(params[0]);
+      if (!preset) return text(404, `No preset '${params[0]}'`);
+      const merge = query.merge === 'true' || body?.merge === true;
+
+      const next = merge ? structuredClone(config()) : normalise(preset);
+      if (merge) {
+        const taken = (list) => new Set(list.map((entry) => entry.key));
+        const services = taken(next.services);
+        const channels = taken(next.channels);
+        const transports = taken(next.transports);
+        next.services.push(...(preset.services ?? []).filter((service) => !services.has(service.key)));
+        next.channels.push(...(preset.channels ?? []).filter((channel) => !channels.has(channel.key)));
+        next.transports.push(...(preset.transports ?? []).filter((transport) => !transports.has(transport.key)));
+      }
+
+      const result = save(next, { reason: `preset ${params[0]} applied` });
+      if (!result.ok) return json(422, { error: `Preset '${params[0]}' is not valid`, errors: result.errors });
+
+      // A preset carries the world its services start in, and applying it with the previous world's
+      // state files still on disk would leave a topology that does not match its own data.
+      if (query.seed !== 'false') result.config.services.forEach((service) => storeFor(service.key).reset());
+      return json(200, { ok: true, applied: params[0], merged: merge, seeded: query.seed !== 'false', config: result.config });
+    },
+  },
+  { method: 'GET', pattern: /^\/__admin\/config\/history$/, handler: () => json(200, { history: history() }) },
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/history\/([\w.-]+)\/restore$/,
+    handler: ({ params }) => {
+      const document = readHistory(params[0]);
+      if (!document) return text(404, `No archived config '${params[0]}'`);
+      const result = save(document, { reason: `restored ${params[0]}` });
+      return result.ok ? json(200, { ok: true, restored: params[0], config: result.config }) : json(422, { error: 'That config is no longer valid', errors: result.errors });
+    },
+  },
+
+  /**
+   * Evaluate one expression against a request you describe — the designer's expression bar.
+   *
+   * Writing `filter(state.customers, it.lastName == body.lastName)` into a form field and finding out
+   * whether it means anything on the next real request is the slow way to learn this language. This
+   * is the fast way, and it reads the *live* state, so what it prints is what the endpoint would see.
+   */
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/expression$/,
+    handler: ({ body }) => {
+      const source = String(body?.expression ?? '');
+      if (!source.trim()) return text(400, 'POST /__admin/config/expression expects {"expression": "..."}');
+      const live = config();
+      const services = Object.fromEntries(live.services.map((service) => [service.key, storeFor(service.key).read()]));
+      const scope = {
+        ...standardFunctions,
+        body: body?.body ?? {},
+        params: body?.params ?? {},
+        query: body?.query ?? {},
+        headers: body?.headers ?? {},
+        key: body?.key ?? null,
+        state: body?.service ? (services[body.service] ?? {}) : {},
+        services,
+        core: live.core,
+        values: body?.values ?? {},
+      };
+      try {
+        const value = source.includes('{{') ? render(source, scope) : run(source, scope);
+        return json(200, { ok: true, value: value === undefined ? null : value, type: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value });
+      } catch (e) {
+        return json(200, { ok: false, error: e.message });
+      }
+    },
+  },
+];
+
+export { edit };

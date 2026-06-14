@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Stateful stand-in for every external system MyService calls (Directory, Accounts, Balances, Holds, Fees). No dependencies on purpose — see README.md.",
+  "description": "A stateful stand-in for every external system your service calls, and for the channels that call it. Configured, not compiled: see config/antipode.json and /__admin/designer. No dependencies on purpose — see README.md.",
   "scripts": {
     "start": "node server.mjs"
   }

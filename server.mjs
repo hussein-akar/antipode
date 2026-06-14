@@ -1,23 +1,34 @@
 /**
- * MyService's stand-in for every external system it calls, on one port.
+ * A stateful stand-in for every external system your service calls, on one port — and for the
+ * channels that call *it*.
  *
- * Replaces the WireMock instance that used to play these systems from canned mappings. The reason is
- * in the difference between a canned answer and a state machine: the systems MyService integrates
- * with *remember* things, and almost every hard decision in this codebase — a tracked decision8's bounded retries,
- * a tracked decision0's staged freeze attempts, the payout reconciler — is about what happens when we call one of
- * them **twice**. A stub that answers the second call exactly like the first cannot show you the
- * difference between "the retry was recognised" and "we just did it again", which is the only
- * question those designs exist to answer. So this keeps state, in a JSON file per system that you
- * can read, edit while it runs, and reset.
+ * It replaces the sort of canned-mapping stub (WireMock and friends) that a local environment
+ * usually gets, and the reason is in the difference between a canned answer and a state machine: the
+ * systems a real service integrates with *remember* things, and almost every hard decision in a
+ * codebase that talks to them is about what happens when you call one of them **twice**. A stub that
+ * answers the second call exactly like the first cannot show you the difference between "the retry
+ * was recognised" and "we just did it again", which is the only question those designs exist to
+ * answer. So this keeps state, in a JSON file per system that you can read, edit while it runs, and
+ * reset.
+ *
+ * **Nothing about any one product is compiled in.** The topology — the core service, the systems
+ * around it, their endpoints, their seed state, the channels, where each sits on the map — is
+ * `config/antipode.json`, and this server builds its router from it on boot and again whenever it
+ * changes. Open `/__admin/designer` to drag it together, or edit the file; both write the same
+ * document. `presets/myservice.json` is one such world, shipped as an example and as the one this
+ * server grew up as.
  *
  * Layout:
- *   services/   one module per external system: its routes and its rules
- *   seed/       committed starting state, one file per system
- *   data/       live state, gitignored — created from seed/, safe to edit or delete
+ *   config/     the topology, and the last twenty versions of it under `history/`
+ *   presets/    worlds you can load whole
+ *   behaviors/  named JavaScript handlers a config can point at, for logic no config should hold
+ *   services/   the MyService pack's handwritten systems, reached through `behaviors/myservice.mjs`
+ *   lib/        the engine, the expression language, the transports, the store
+ *   data/       live state, gitignored — created from each service's seed, safe to edit or delete
  *
  * No dependencies, deliberately: it runs on a stock `node:22-alpine` with the source mounted, so
- * there is no install step, no lockfile, and nothing to keep up to date. See README.md for the
- * admin API and the flows worth driving through it.
+ * there is no install step, no lockfile, and nothing to keep up to date. See README.md for the admin
+ * API and the flows worth driving through it.
  */
 
 import { createServer } from 'node:http';
@@ -25,49 +36,83 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import * as directory from './services/directory.mjs';
-import * as balances from './services/balances.mjs';
-import * as accounts from './services/accounts.mjs';
-import * as fees from './services/fees.mjs';
-import * as labels from './services/labels.mjs';
-import * as holds from './services/holds.mjs';
+import { adminRoutes as configRoutes } from './configure.mjs';
 
-import { adminRoutes as customerRoutes } from './customers.mjs';
-import { adminRoutes as rewindRoutes } from './rewind.mjs';
-import { adminRoutes as simulateRoutes } from './simulate.mjs';
-
+import { bootPacks, loadPacks, packsUsedBy } from './lib/behaviors.mjs';
+import { channelRoutes } from './lib/channels.mjs';
+import { config, configFile, onChange } from './lib/config.mjs';
+import { buildBehaviorAdmin, buildServices } from './lib/engine.mjs';
 import { empty, html, json, readBody, text, writeResult } from './lib/http.mjs';
 import { clear, entries, push, stats } from './lib/log.mjs';
-import { dataDir, knownStores, storeFor } from './lib/store.mjs';
+import { dataDir, forgetStore, knownStores, setSeedProvider, storeFor } from './lib/store.mjs';
 
-const services = [directory, balances, accounts, fees, labels, holds];
-/** This server's own console: the admin API with buttons on it. */
-const consoleFile = join(dirname(fileURLToPath(import.meta.url)), 'console.html');
-const port = Number(process.env.ANTIPODE_PORT || 8090);
+const here = dirname(fileURLToPath(import.meta.url));
+/** This server's own pages, read from disk per request so editing them needs no restart. */
+const pages = {
+  console: join(here, 'console.html'),
+  designer: join(here, 'designer.html'),
+};
 
 const faults = () => storeFor('faults');
+
+/**
+ * The router, rebuilt from the config rather than written down.
+ *
+ * `services` is what a request is matched against; `admin` is the fixed API plus whatever the
+ * behaviour packs this config uses bring with them. Both are replaced wholesale on a config change —
+ * a request in flight keeps the arrays it started with, and the next one gets the new topology.
+ */
+let services = [];
+let adminRoutes = [];
+
+function rebuild(live = config()) {
+  services = buildServices(live);
+  adminRoutes = [...coreAdmin, ...channelRoutes(config), ...configRoutes, ...buildBehaviorAdmin(live)];
+  // A service that has left the config keeps its file but loses its cached state object, so a later
+  // service reusing the key does not inherit a world it never asked for.
+  const configured = new Set(live.services.map((service) => service.key));
+  knownStores()
+    .filter((name) => name !== 'faults' && !configured.has(name))
+    .forEach(forgetStore);
+  return live;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Admin API
 // ---------------------------------------------------------------------------------------------
 
-const adminRoutes = [
+const coreAdmin = [
   { method: 'GET', pattern: /^\/__admin\/?$/, handler: () => text(200, index()) },
-  // The admin API with buttons on it (console.html). Read from disk per request, like everything
-  // else here, so editing the page needs no restart. Also served from `/`, which is what a browser
-  // pointed at this port asks for.
-  { method: 'GET', pattern: /^\/__admin\/console$/, handler: () => html(200, readFileSync(consoleFile, 'utf8')) },
-  { method: 'GET', pattern: /^\/__admin\/health$/, handler: () => json(200, { status: 'UP', services: services.map((s) => s.name) }) },
+  // The admin API with buttons on it. Also served from `/`, which is what a browser pointed at this
+  // port asks for.
+  { method: 'GET', pattern: /^\/__admin\/console$/, handler: () => html(200, readFileSync(pages.console, 'utf8')) },
+  // The topology with hands on it: drag the map, name the systems, write their endpoints.
+  { method: 'GET', pattern: /^\/__admin\/designer$/, handler: () => html(200, readFileSync(pages.designer, 'utf8')) },
+  {
+    method: 'GET',
+    pattern: /^\/__admin\/health$/,
+    handler: () => {
+      const live = config();
+      return json(200, {
+        status: 'UP',
+        core: live.core.name,
+        port: live.server.port,
+        services: live.services.map((service) => service.key),
+        channels: live.channels.map((channel) => channel.key),
+        packs: packsUsedBy(live).map((pack) => pack.key),
+      });
+    },
+  },
 
   {
     method: 'GET',
     pattern: /^\/__admin\/state$/,
-    handler: () => json(200, Object.fromEntries(services.map((s) => [s.name, storeFor(s.name).read()]))),
+    handler: () => json(200, Object.fromEntries(config().services.map((service) => [service.key, storeFor(service.key).read()]))),
   },
-  { method: 'GET', pattern: /^\/__admin\/state\/([a-z]+)$/, handler: ({ params }) => withSystem(params[0], (store) => json(200, store.read())) },
+  { method: 'GET', pattern: /^\/__admin\/state\/([\w-]+)$/, handler: ({ params }) => withSystem(params[0], (store) => json(200, store.read())) },
   {
     method: 'PUT',
-    pattern: /^\/__admin\/state\/([a-z]+)$/,
+    pattern: /^\/__admin\/state\/([\w-]+)$/,
     handler: ({ params, body }) =>
       withSystem(params[0], (store) =>
         body && typeof body === 'object' ? json(200, store.replace(body)) : text(400, 'PUT /__admin/state expects a JSON object'),
@@ -78,12 +123,13 @@ const adminRoutes = [
     method: 'POST',
     pattern: /^\/__admin\/reset$/,
     handler: () => {
-      services.forEach((s) => storeFor(s.name).reset());
+      const keys = config().services.map((service) => service.key);
+      keys.forEach((key) => storeFor(key).reset());
       faults().reset();
-      return json(200, { reset: services.map((s) => s.name) });
+      return json(200, { reset: keys });
     },
   },
-  { method: 'POST', pattern: /^\/__admin\/reset\/([a-z]+)$/, handler: ({ params }) => withSystem(params[0], (store) => json(200, store.reset())) },
+  { method: 'POST', pattern: /^\/__admin\/reset\/([\w-]+)$/, handler: ({ params }) => withSystem(params[0], (store) => json(200, store.reset())) },
 
   {
     method: 'GET',
@@ -96,11 +142,7 @@ const adminRoutes = [
   },
   // The numbers alone, for a reader that wants them exact: the log answers *what* was called and
   // this answers *how many*, and only the second one survives the burst that rolls the first.
-  {
-    method: 'GET',
-    pattern: /^\/__admin\/stats$/,
-    handler: () => json(200, stats()),
-  },
+  { method: 'GET', pattern: /^\/__admin\/stats$/, handler: () => json(200, stats()) },
   {
     method: 'DELETE',
     pattern: /^\/__admin\/requests$/,
@@ -144,37 +186,61 @@ const adminRoutes = [
     },
   },
 
-  ...services.flatMap((service) => service.admin ?? []),
+  /**
+   * Rebind on a new port.
+   *
+   * Every other config change takes effect on the next request — the router is rebuilt in place, so
+   * a new endpoint is live the moment it is saved. A port cannot change under a listener that is
+   * already bound to one, and this is that single case. It closes and re-listens in the same
+   * process: nothing in `data/` is disturbed, no timers are lost, and a client watching the console
+   * reconnects to the port it was told about.
+   */
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/restart$/,
+    handler: () => {
+      const wanted = config().server.port;
+      if (wanted === bound) return json(200, { restarted: false, port: bound, note: 'already listening there' });
 
-  // The other direction: not a system we answer, but the three channels that call *us* — see
-  // simulate.mjs. `GET /__admin/simulate` documents itself.
-  ...simulateRoutes,
-
-  // The world itself: who exists, what they hold, what compliance says. Spans four systems, so it
-  // belongs to none of them — see customers.mjs.
-  ...customerRoutes,
-
-  // Not a system at all: the app's own clock, wound back. See rewind.mjs for why that lives here.
-  ...rewindRoutes,
+      // Answered *before* the rebind, and this is not a nicety: the answer travels on a connection
+      // that the rebind has to close, so a handler that waited for `rebind` to finish would be
+      // waiting on the socket it is about to be written to. It hung, every time.
+      const from = bound;
+      setTimeout(() => {
+        rebind(wanted).catch((e) => console.error(`[antipode] could not bind ${wanted}: ${e.message} — still on ${bound}`));
+      }, 50);
+      return json(202, { restarting: true, from, port: wanted, url: `http://localhost:${wanted}/` });
+    },
+  },
 ];
 
 /** Store lookup for the `{system}` admin paths. A name we don't recognise is a 404, not a new empty
  *  store: `storeFor` would happily create `data/typo.json` and then serve it forever. */
 function withSystem(name, handler) {
-  if (!services.some((service) => service.name === name)) {
-    return text(404, `Unknown system '${name}'. Known: ${services.map((s) => s.name).join(', ')}`);
-  }
+  const keys = config().services.map((service) => service.key);
+  if (!keys.includes(name)) return text(404, `Unknown system '${name}'. Configured: ${keys.join(', ') || 'none'}`);
   return handler(storeFor(name));
 }
 
 function index() {
+  const live = config();
   const lines = [
-    'Antipode — every external system MyService calls, and the channels that call it',
+    `Antipode — the world ${live.core.name} thinks is real`,
     '',
-    'Systems:',
-    ...services.flatMap((service) =>
-      service.routes.map((route) => `  ${route.method.padEnd(6)} ${String(route.pattern).slice(1, -1).replace(/\\/g, '')}   (${service.name})`),
-    ),
+    `Core:    ${live.core.name} at ${live.core.baseUrl}`,
+    `Config:  ${configFile}`,
+    '',
+    'Systems it calls:',
+    ...(live.services.length
+      ? live.services.flatMap((service) =>
+          service.endpoints.map((endpoint) => `  ${endpoint.method.padEnd(6)} ${endpoint.display}   (${service.key})`),
+        )
+      : ['  (none configured — open /__admin/designer)']),
+    '',
+    'Channels that call it:',
+    ...(live.channels.length
+      ? live.channels.map((channel) => `  POST   /__admin/channels/${channel.key.padEnd(18)} ${channel.kind}`)
+      : ['  (none configured)']),
     '',
     'Admin:',
     ...adminRoutes.map((route) => `  ${route.method.padEnd(6)} ${String(route.pattern).slice(1, -1).replace(/\\/g, '')}`),
@@ -193,7 +259,7 @@ function index() {
  *
  * A rule with only `delayMs` is latency, not failure: the handler still runs afterwards, which is
  * how you drive a response-timeout (and the bounded retry behind it) against a call that does
- * eventually succeed — the ambiguous-timeout case the idempotency keys exist for.
+ * eventually succeed — the ambiguous-timeout case idempotency keys exist for.
  */
 function faultFor(service, method, pathname) {
   const state = faults().read();
@@ -231,7 +297,7 @@ function resolve(routes, method, pathname) {
 }
 
 async function handle(req, res) {
-  const url = new URL(req.url, `http://localhost:${port}`);
+  const url = new URL(req.url, `http://localhost:${bound}`);
   const pathname = url.pathname;
   const method = req.method.toUpperCase();
   const started = Date.now();
@@ -243,7 +309,8 @@ async function handle(req, res) {
   const query = Object.fromEntries(url.searchParams);
   const ctx = { req, body, headers: req.headers, idempotencyKey, query, params: [] };
 
-  if (pathname === '/') return writeResult(res, html(200, readFileSync(consoleFile, 'utf8')));
+  if (pathname === '/') return writeResult(res, html(200, readFileSync(pages.console, 'utf8')));
+  if (pathname === '/designer') return writeResult(res, html(200, readFileSync(pages.designer, 'utf8')));
 
   if (pathname.startsWith('/__admin')) {
     const matched = resolve(adminRoutes, method, pathname);
@@ -270,8 +337,8 @@ async function handle(req, res) {
     return undefined;
   }
 
-  console.warn(`[antipode] unmatched ${method} ${pathname} — no service claims this path`);
-  return writeResult(res, text(404, `No mock route for ${method} ${pathname}\nSee GET /__admin for what is mocked.`));
+  console.warn(`[antipode] unmatched ${method} ${pathname} — no configured service claims this path`);
+  return writeResult(res, text(404, `No mock route for ${method} ${pathname}\nSee GET /__admin for what is configured, or /__admin/designer to configure it.`));
 }
 
 function record({ service, method, pathname, idempotencyKey, body, result, responseBody, fault, started }) {
@@ -303,22 +370,98 @@ const tryParse = (value) => {
 };
 
 // ---------------------------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------------------------
 
-mkdirSync(dataDir, { recursive: true });
-services.forEach((service) => storeFor(service.name).read()); // materialise data/ from seed/ on boot
-faults().read();
-fees.armPendingNotifications();
-
-createServer((req, res) => {
+const server = createServer((req, res) => {
   handle(req, res).catch((e) => {
     console.error(`[antipode] ${req.method} ${req.url} blew up: ${e.stack}`);
-    // A 500 is the honest answer, and it is also the one the adapters treat as retryable — a bug in
+    // A 500 is the honest answer, and it is also the one most adapters treat as retryable — a bug in
     // this mock should look like an outage, not like a business rejection.
     if (!res.headersSent) writeResult(res, text(500, `Mock server error: ${e.message}`));
   });
-}).listen(port, () => {
-  console.log(`Antipode listening on http://localhost:${port}`);
-  console.log(`  systems: ${services.map((s) => s.name).join(', ')}`);
-  console.log(`  state:   ${dataDir}${existsSync(dataDir) ? '' : ' (creating)'}  · stores: ${knownStores().join(', ')}`);
-  console.log(`  admin:   GET /__admin  ·  console: http://localhost:${port}/`);
 });
+
+let bound = null;
+
+/**
+ * Bind `port`, letting go of the one we are on.
+ *
+ * `server.close` waits for every open connection, and HTTP keep-alive means "open" includes every
+ * client that is merely *idle* — a browser with the console up holds one indefinitely. So the idle
+ * ones are dropped straight away and anything still mid-request gets a second to finish before it is
+ * dropped too. Without that this waits forever on a page nobody is even looking at.
+ */
+const rebind = (port) =>
+  new Promise((resolve, reject) => {
+    const onError = (e) => {
+      server.off('error', onError);
+      reject(e);
+    };
+    server.once('error', onError);
+    const listen = () => {
+      server.listen(port, () => {
+        server.off('error', onError);
+        bound = port;
+        announce();
+        resolve(port);
+      });
+    };
+    if (bound === null) return listen();
+
+    let settled = false;
+    server.close(() => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(grace);
+      listen();
+    });
+    server.closeIdleConnections?.();
+    const grace = setTimeout(() => server.closeAllConnections?.(), 1000).unref();
+    return undefined;
+  });
+
+function announce() {
+  const live = config();
+  console.log(`Antipode listening on http://localhost:${bound}`);
+  console.log(`  core:    ${live.core.name} at ${live.core.baseUrl}`);
+  console.log(`  systems: ${live.services.map((service) => service.key).join(', ') || 'none configured'}`);
+  console.log(`  channels:${live.channels.length ? ` ${live.channels.map((channel) => channel.key).join(', ')}` : ' none configured'}`);
+  console.log(`  state:   ${dataDir}${existsSync(dataDir) ? '' : ' (creating)'}  · stores: ${knownStores().join(', ') || 'none yet'}`);
+  console.log(`  config:  ${configFile}`);
+  console.log(`  admin:   GET /__admin  ·  console: http://localhost:${bound}/  ·  designer: http://localhost:${bound}/__admin/designer`);
+}
+
+// A configured service's starting state lives in the config, beside its endpoints — see
+// lib/store.mjs. Installed before anything reads a store, because the first read is what creates
+// `data/<service>.json` from it.
+setSeedProvider((name) => config().services.find((service) => service.key === name)?.seed ?? null);
+
+mkdirSync(dataDir, { recursive: true });
+await loadPacks();
+const live = rebuild(config());
+live.services.forEach((service) => storeFor(service.key).read()); // materialise data/ from the seeds on boot
+faults().read();
+await bootPacks(live);
+
+/**
+ * A config change is a rebuild, not a restart.
+ *
+ * The listener fires for a designer save *and* for a hand-edit of the file, because both go through
+ * `lib/config.mjs`. Routes, stores and the pack list are all derived, so re-deriving them is the
+ * whole of it — and a request that arrived a millisecond earlier finishes against the topology it
+ * started with rather than half of each.
+ */
+onChange((next, detail) => {
+  rebuild(next);
+  next.services.forEach((service) => storeFor(service.key).read());
+  bootPacks(next).catch((e) => console.error(`[antipode] packs did not re-boot: ${e.message}`));
+  console.log(`[antipode] reloaded (${detail.reason}) — ${next.services.length} system(s), ${next.channels.length} channel(s)`);
+  if (detail.portChanged) {
+    console.log(`[antipode] the configured port is now ${next.server.port} — POST /__admin/restart to move onto it`);
+  }
+});
+
+// The environment still wins, so a container can be pointed at a different port without editing the
+// config it mounts.
+await rebind(Number(process.env.ANTIPODE_PORT) || config().server.port);

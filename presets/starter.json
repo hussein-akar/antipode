@@ -1,0 +1,740 @@
+{
+  "version": 1,
+  "meta": {
+    "name": "Starter shop",
+    "description": "A whole world with no JavaScript in it: a directory that filters, a ledger whose balance really moves, a payment endpoint that honours its Idempotency-Key, and a webhook that fires afterwards. Load it to see what a configured service can do before you write a behaviour.",
+    "updatedAt": null
+  },
+  "server": {
+    "port": 8090,
+    "requestLogLimit": 500
+  },
+  "core": {
+    "key": "core",
+    "name": "Your service",
+    "sub": "the service under test",
+    "baseUrl": "http://host.docker.internal:8080",
+    "openApi": "/v3/api-docs",
+    "layout": {
+      "x": 420,
+      "y": 163,
+      "w": 200,
+      "h": 150
+    }
+  },
+  "transports": [
+    {
+      "key": "kafka",
+      "kind": "kafka",
+      "brokers": "kafka:9092",
+      "clientId": "antipode"
+    },
+    {
+      "key": "rabbit",
+      "kind": "amqp",
+      "url": "http://rabbitmq:15672",
+      "username": "guest",
+      "password": "guest",
+      "vhost": "/",
+      "exchange": "amq.default"
+    }
+  ],
+  "services": [
+    {
+      "key": "directory",
+      "name": "Directory",
+      "sub": "customer lookup",
+      "enabled": true,
+      "behavior": null,
+      "layout": {
+        "x": 766,
+        "y": 30
+      },
+      "seed": {
+        "comment": "Three customers to search. Add your own here, or POST /api/customers and watch this file grow.",
+        "customers": [
+          {
+            "customerId": "5c9f1a2e-0000-4000-8000-000000000001",
+            "firstName": "Erika",
+            "lastName": "Muller",
+            "city": "Hamburg",
+            "tier": "GOLD"
+          },
+          {
+            "customerId": "5c9f1a2e-0000-4000-8000-000000000002",
+            "firstName": "Bernd",
+            "lastName": "Schmidt",
+            "city": "Berlin",
+            "tier": "STANDARD"
+          },
+          {
+            "customerId": "5c9f1a2e-0000-4000-8000-000000000003",
+            "firstName": "Julia",
+            "lastName": "Muller",
+            "city": "Berlin",
+            "tier": "STANDARD"
+          }
+        ]
+      },
+      "endpoints": [
+        {
+          "id": "2eb9ee5eb6",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/customers/search",
+          "match": "^/api/customers/search$",
+          "params": [],
+          "sample": "/api/customers/search",
+          "display": "/api/customers/search",
+          "caller": "whoever resolves a name to an id",
+          "note": "read · every supplied field narrows; an absent one does not constrain",
+          "behavior": null,
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [],
+          "respond": {
+            "status": 200,
+            "contentType": "application/json",
+            "headers": {},
+            "body": {
+              "matches": "{{ filter(state.customers, (!body.lastName || same(it.lastName, body.lastName)) && (!body.firstName || same(it.firstName, body.firstName)) && (!body.city || same(it.city, body.city))) }}"
+            },
+            "delayMs": 0,
+            "mutate": [],
+            "emit": []
+          },
+          "index": 0,
+          "service": "directory"
+        },
+        {
+          "id": "c7a2426935",
+          "enabled": true,
+          "method": "GET",
+          "path": "/api/customers/{customerId:uuid}",
+          "match": "^/api/customers/([0-9a-fA-F-]{36})$",
+          "params": [
+            "customerId"
+          ],
+          "sample": "/api/customers/00000000-0000-0000-0000-000000000000",
+          "display": "/api/customers/{customerId}",
+          "caller": "",
+          "note": "read · a 404 for somebody who does not exist, which is the branch worth testing",
+          "behavior": null,
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [
+            {
+              "id": "bac51e4f57",
+              "name": "nobody by that id",
+              "enabled": true,
+              "when": [
+                "!find(state.customers, it.customerId == params.customerId)"
+              ],
+              "respond": {
+                "status": 404,
+                "contentType": "application/json",
+                "headers": {},
+                "body": {
+                  "error": "No customer {{ params.customerId }}"
+                },
+                "delayMs": 0,
+                "mutate": [],
+                "emit": []
+              }
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "contentType": "application/json",
+            "headers": {},
+            "body": "{{ find(state.customers, it.customerId == params.customerId) }}",
+            "delayMs": 0,
+            "mutate": [],
+            "emit": []
+          },
+          "index": 1,
+          "service": "directory"
+        },
+        {
+          "id": "bdecc92081",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/customers",
+          "match": "^/api/customers$",
+          "params": [],
+          "sample": "/api/customers",
+          "display": "/api/customers",
+          "caller": "",
+          "note": "write · appends to this service’s own state file, with an id derived from the name so it is stable",
+          "behavior": null,
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [],
+          "respond": {
+            "status": 201,
+            "contentType": "application/json",
+            "headers": {},
+            "body": "{{ last(state.customers) }}",
+            "delayMs": 0,
+            "mutate": [
+              {
+                "op": "push",
+                "target": "state.customers",
+                "value": {
+                  "customerId": "{{ derived(\"directory\", body.lastName, body.firstName) }}",
+                  "firstName?": "{{ body.firstName }}",
+                  "lastName": "{{ body.lastName }}",
+                  "city?": "{{ body.city }}",
+                  "tier": "{{ body.tier ?? \"STANDARD\" }}",
+                  "createdAt": "{{ now() }}"
+                },
+                "when": null
+              }
+            ],
+            "emit": []
+          },
+          "index": 2,
+          "service": "directory"
+        }
+      ]
+    },
+    {
+      "key": "ledger",
+      "name": "Ledger",
+      "sub": "balances · payments",
+      "enabled": true,
+      "behavior": null,
+      "layout": {
+        "x": 766,
+        "y": 102
+      },
+      "seed": {
+        "comment": "Accounts are { balance, held } and report balance - held. A hold really reduces what the next read sees, which is the whole reason this is not a canned mapping. `replies` is where the idempotency keys and their answers land.",
+        "currency": "EUR",
+        "defaultBalance": "1000.00",
+        "accounts": {
+          "acc-1001": {
+            "balance": "1250.00",
+            "held": "0.00"
+          },
+          "acc-1002": {
+            "balance": "80.00",
+            "held": "0.00"
+          }
+        },
+        "payments": {},
+        "replies": {}
+      },
+      "endpoints": [
+        {
+          "id": "447f538284",
+          "enabled": true,
+          "method": "GET",
+          "path": "/api/accounts/{accountId}",
+          "match": "^/api/accounts/([^/]+)$",
+          "params": [
+            "accountId"
+          ],
+          "sample": "/api/accounts/accountid",
+          "display": "/api/accounts/{accountId}",
+          "caller": "",
+          "note": "read · available is balance minus what is held, computed in minor units",
+          "behavior": null,
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [
+            {
+              "id": "c449cf5a95",
+              "name": "unknown account",
+              "enabled": true,
+              "when": [
+                "!state.accounts[params.accountId]"
+              ],
+              "respond": {
+                "status": 404,
+                "contentType": "application/json",
+                "headers": {},
+                "body": {
+                  "error": "No account {{ params.accountId }}"
+                },
+                "delayMs": 0,
+                "mutate": [],
+                "emit": []
+              }
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "contentType": "application/json",
+            "headers": {},
+            "body": {
+              "accountId": "{{ params.accountId }}",
+              "balance": "{{ decimal(state.accounts[params.accountId].balance) }}",
+              "held": "{{ decimal(state.accounts[params.accountId].held) }}",
+              "available": "{{ decimal(amount(cents(state.accounts[params.accountId].balance) - cents(state.accounts[params.accountId].held))) }}",
+              "currency": "{{ state.currency }}"
+            },
+            "delayMs": 0,
+            "mutate": [],
+            "emit": []
+          },
+          "index": 0,
+          "service": "ledger"
+        },
+        {
+          "id": "ed427bfcdf",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/payments",
+          "match": "^/api/payments$",
+          "params": [],
+          "sample": "/api/payments",
+          "display": "/api/payments",
+          "caller": "whatever pays somebody",
+          "note": "write · replaying the key returns the original reference and moves no money",
+          "behavior": null,
+          "latencyMs": 0,
+          "idempotency": {
+            "header": "Idempotency-Key",
+            "store": "replies",
+            "replayStatus": null,
+            "countAttempts": true
+          },
+          "rules": [
+            {
+              "id": "ea42ec73e1",
+              "name": "no such account",
+              "enabled": true,
+              "when": [
+                "!state.accounts[body.accountId]"
+              ],
+              "respond": {
+                "status": 404,
+                "contentType": "application/json",
+                "headers": {},
+                "body": {
+                  "error": "No account {{ body.accountId }}"
+                },
+                "delayMs": 0,
+                "mutate": [],
+                "emit": []
+              }
+            },
+            {
+              "id": "ffbe2d071f",
+              "name": "would not fit",
+              "enabled": true,
+              "when": [
+                "cents(body.amount) > cents(state.accounts[body.accountId].balance) - cents(state.accounts[body.accountId].held)"
+              ],
+              "respond": {
+                "status": 422,
+                "contentType": "text/plain",
+                "headers": {},
+                "body": "Insufficient funds on {{ body.accountId }}: asked {{ body.amount }} {{ state.currency }}, available {{ amount(cents(state.accounts[body.accountId].balance) - cents(state.accounts[body.accountId].held)) }} {{ state.currency }}",
+                "delayMs": 0,
+                "mutate": [],
+                "emit": []
+              }
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "contentType": "application/json",
+            "headers": {},
+            "body": {
+              "paymentReference": "{{ ref(\"PAY\") }}",
+              "accountId": "{{ body.accountId }}",
+              "balance": "{{ decimal(state.accounts[body.accountId].balance) }}"
+            },
+            "delayMs": 0,
+            "mutate": [
+              {
+                "op": "decimalSubtract",
+                "target": "state.accounts[body.accountId].balance",
+                "value": "{{ body.amount }}",
+                "when": null
+              },
+              {
+                "op": "set",
+                "target": "state.payments[key ?? uuid()]",
+                "value": {
+                  "accountId": "{{ body.accountId }}",
+                  "amount": "{{ amount(cents(body.amount)) }}",
+                  "currency": "{{ body.currency ?? state.currency }}",
+                  "idempotencyKey": "{{ key }}",
+                  "executedAt": "{{ now() }}"
+                },
+                "when": null
+              }
+            ],
+            "emit": [
+              {
+                "transport": "rabbit",
+                "target": "payments.settled",
+                "key": null,
+                "afterMs": 10000,
+                "payload": {
+                  "type": "PAYMENT_SETTLED",
+                  "accountId": "{{ body.accountId }}",
+                  "amount": "{{ decimal(amount(cents(body.amount))) }}",
+                  "at": "{{ now() }}"
+                },
+                "when": null
+              }
+            ]
+          },
+          "index": 1,
+          "service": "ledger"
+        }
+      ]
+    },
+    {
+      "key": "inventory",
+      "name": "Inventory",
+      "sub": "stock levels",
+      "enabled": true,
+      "behavior": null,
+      "layout": {
+        "x": 766,
+        "y": 174
+      },
+      "seed": {
+        "comment": "Reserving stock takes it off the shelf, so the second reservation of the last item is refused — the thing a fixed stub can never show you.",
+        "items": {
+          "SKU-1": {
+            "name": "Blue widget",
+            "stock": 3
+          },
+          "SKU-2": {
+            "name": "Red widget",
+            "stock": 0
+          }
+        }
+      },
+      "endpoints": [
+        {
+          "id": "d10891dd42",
+          "enabled": true,
+          "method": "GET",
+          "path": "/api/stock",
+          "match": "^/api/stock$",
+          "params": [],
+          "sample": "/api/stock",
+          "display": "/api/stock",
+          "caller": "",
+          "note": "read · everything on the shelf",
+          "behavior": null,
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [],
+          "respond": {
+            "status": 200,
+            "contentType": "application/json",
+            "headers": {},
+            "body": {
+              "items": "{{ entries(state.items) }}"
+            },
+            "delayMs": 0,
+            "mutate": [],
+            "emit": []
+          },
+          "index": 0,
+          "service": "inventory"
+        },
+        {
+          "id": "611722196e",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/stock/{sku}/reserve",
+          "match": "^/api/stock/([^/]+)/reserve$",
+          "params": [
+            "sku"
+          ],
+          "sample": "/api/stock/sku/reserve",
+          "display": "/api/stock/{sku}/reserve",
+          "caller": "",
+          "note": "write · takes it off the shelf, so the next read is smaller",
+          "behavior": null,
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [
+            {
+              "id": "6867c2a029",
+              "name": "no such sku",
+              "enabled": true,
+              "when": [
+                "!state.items[params.sku]"
+              ],
+              "respond": {
+                "status": 404,
+                "contentType": "application/json",
+                "headers": {},
+                "body": {
+                  "error": "No item {{ params.sku }}"
+                },
+                "delayMs": 0,
+                "mutate": [],
+                "emit": []
+              }
+            },
+            {
+              "id": "d25521fe9b",
+              "name": "not enough left",
+              "enabled": true,
+              "when": [
+                "(body.quantity ?? 1) > state.items[params.sku].stock"
+              ],
+              "respond": {
+                "status": 409,
+                "contentType": "application/json",
+                "headers": {},
+                "body": {
+                  "error": "Only {{ state.items[params.sku].stock }} of {{ params.sku }} left",
+                  "available": "{{ state.items[params.sku].stock }}"
+                },
+                "delayMs": 0,
+                "mutate": [],
+                "emit": []
+              }
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "contentType": "application/json",
+            "headers": {},
+            "body": {
+              "sku": "{{ params.sku }}",
+              "reserved": "{{ body.quantity ?? 1 }}",
+              "remaining": "{{ state.items[params.sku].stock }}",
+              "reservation": "{{ ref(\"RES\") }}"
+            },
+            "delayMs": 0,
+            "mutate": [
+              {
+                "op": "increment",
+                "target": "state.items[params.sku].stock",
+                "value": "{{ -(body.quantity ?? 1) }}",
+                "when": null
+              }
+            ],
+            "emit": []
+          },
+          "index": 1,
+          "service": "inventory"
+        }
+      ]
+    }
+  ],
+  "channels": [
+    {
+      "key": "webhook",
+      "name": "Partner webhook",
+      "sub": "REST · JSON",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 58
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{ core.baseUrl }}/api/webhooks/orders",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "eventId": "{{ uuid() }}",
+          "type": "{{ values.type }}",
+          "orderId": "ORD-{{ pad(1000 + i, 6) }}",
+          "customerId": "{{ values.customerId }}",
+          "amount": "{{ decimal(values.amount) }}",
+          "currency": "{{ values.currency }}",
+          "occurredAt": "{{ now() }}"
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "type",
+          "label": "event",
+          "type": "select",
+          "options": [
+            {
+              "value": "ORDER_PLACED",
+              "label": "ORDER_PLACED"
+            },
+            {
+              "value": "ORDER_CANCELLED",
+              "label": "ORDER_CANCELLED"
+            },
+            {
+              "value": "ORDER_REFUNDED",
+              "label": "ORDER_REFUNDED"
+            }
+          ],
+          "default": "ORDER_PLACED",
+          "hint": "",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "customerid",
+          "label": "customerId",
+          "type": "text",
+          "options": [],
+          "default": "5c9f1a2e-0000-4000-8000-000000000001",
+          "hint": "",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "amount",
+          "label": "amount",
+          "type": "text",
+          "options": [],
+          "default": "49.90",
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        },
+        {
+          "name": "currency",
+          "label": "currency",
+          "type": "text",
+          "options": [],
+          "default": "EUR",
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "events",
+      "name": "Event stream",
+      "sub": "Kafka · orders",
+      "enabled": true,
+      "kind": "kafka",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 125
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "eventId": "{{ uuid() }}",
+          "sequence": "{{ i }}",
+          "type": "{{ values.type }}",
+          "customerId": "{{ values.customerId }}",
+          "payload": {
+            "sku": "{{ values.sku }}",
+            "quantity": "{{ values.quantity }}"
+          },
+          "occurredAt": "{{ now() }}"
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": "kafka",
+        "target": "orders.events",
+        "key": "{{ values.customerId }}"
+      },
+      "fields": [
+        {
+          "name": "type",
+          "label": "event",
+          "type": "select",
+          "options": [
+            {
+              "value": "STOCK_RESERVED",
+              "label": "STOCK_RESERVED"
+            },
+            {
+              "value": "STOCK_RELEASED",
+              "label": "STOCK_RELEASED"
+            }
+          ],
+          "default": "STOCK_RESERVED",
+          "hint": "",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "customerid",
+          "label": "customerId",
+          "type": "text",
+          "options": [],
+          "default": "5c9f1a2e-0000-4000-8000-000000000001",
+          "hint": "",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "sku",
+          "label": "sku",
+          "type": "text",
+          "options": [],
+          "default": "SKU-1",
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        },
+        {
+          "name": "quantity",
+          "label": "quantity",
+          "type": "number",
+          "options": [],
+          "default": 1,
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "custom",
+      "name": "Custom call",
+      "sub": "any method · any path",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": true,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 208
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": null,
+        "parts": []
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [],
+      "defaults": {},
+      "maxCount": 5000
+    }
+  ]
+}
