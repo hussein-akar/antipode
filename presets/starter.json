@@ -76,6 +76,75 @@
           }
         ]
       },
+      "collections": [
+        {
+          "key": "customers",
+          "label": "Customers",
+          "at": "customers",
+          "shape": "list",
+          "id": "customerId",
+          "newId": "{{ derived('directory', values.lastName, values.firstName ?? '') }}",
+          "value": null,
+          "columns": [
+            "lastName",
+            "firstName",
+            "city",
+            "tier"
+          ],
+          "fields": [
+            {
+              "name": "firstName",
+              "label": "first name",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "md",
+              "showWhen": null
+            },
+            {
+              "name": "lastName",
+              "label": "last name",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "md",
+              "showWhen": null
+            },
+            {
+              "name": "city",
+              "label": "city",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "md",
+              "showWhen": null
+            },
+            {
+              "name": "tier",
+              "label": "tier",
+              "type": "select",
+              "options": [
+                {
+                  "value": "STANDARD",
+                  "label": "STANDARD"
+                },
+                {
+                  "value": "GOLD",
+                  "label": "GOLD"
+                }
+              ],
+              "default": "STANDARD",
+              "hint": "",
+              "width": "",
+              "showWhen": null
+            }
+          ],
+          "readOnly": false
+        }
+      ],
       "endpoints": [
         {
           "id": "2eb9ee5eb6",
@@ -225,6 +294,70 @@
         "payments": {},
         "replies": {}
       },
+      "collections": [
+        {
+          "key": "accounts",
+          "label": "Accounts",
+          "at": "accounts",
+          "shape": "map",
+          "id": "accountId",
+          "newId": null,
+          "value": null,
+          "columns": [
+            "balance",
+            "held"
+          ],
+          "fields": [
+            {
+              "name": "accountId",
+              "label": "accountId",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "md",
+              "showWhen": null
+            },
+            {
+              "name": "balance",
+              "label": "balance",
+              "type": "text",
+              "options": [],
+              "default": "1000.00",
+              "hint": "",
+              "width": "sm",
+              "showWhen": null
+            },
+            {
+              "name": "held",
+              "label": "held",
+              "type": "text",
+              "options": [],
+              "default": "0.00",
+              "hint": "",
+              "width": "sm",
+              "showWhen": null
+            }
+          ],
+          "readOnly": false
+        },
+        {
+          "key": "payments",
+          "label": "Payments",
+          "at": "payments",
+          "shape": "map",
+          "id": "reference",
+          "newId": null,
+          "value": null,
+          "columns": [
+            "accountId",
+            "amount",
+            "currency"
+          ],
+          "fields": [],
+          "readOnly": true
+        }
+      ],
       "endpoints": [
         {
           "id": "447f538284",
@@ -412,6 +545,54 @@
           }
         }
       },
+      "collections": [
+        {
+          "key": "items",
+          "label": "Stock",
+          "at": "items",
+          "shape": "map",
+          "id": "sku",
+          "newId": null,
+          "value": null,
+          "columns": [
+            "name",
+            "stock"
+          ],
+          "fields": [
+            {
+              "name": "sku",
+              "label": "sku",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "sm",
+              "showWhen": null
+            },
+            {
+              "name": "name",
+              "label": "name",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "md",
+              "showWhen": null
+            },
+            {
+              "name": "stock",
+              "label": "on the shelf",
+              "type": "number",
+              "options": [],
+              "default": 1,
+              "hint": "",
+              "width": "sm",
+              "showWhen": null
+            }
+          ],
+          "readOnly": false
+        }
+      ],
       "endpoints": [
         {
           "id": "d10891dd42",
@@ -585,7 +766,7 @@
           "showWhen": null
         },
         {
-          "name": "customerid",
+          "name": "customerId",
           "label": "customerId",
           "type": "text",
           "options": [],
@@ -674,7 +855,7 @@
           "showWhen": null
         },
         {
-          "name": "customerid",
+          "name": "customerId",
           "label": "customerId",
           "type": "text",
           "options": [],

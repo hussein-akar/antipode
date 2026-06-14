@@ -212,20 +212,42 @@
     border-radius: 10px;
     background: rgba(14, 20, 27, 0.97);
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+    color: var(--ink);
   }
   section.topo .pop[hidden] { display: none; }
   section.topo .pop-top { display: flex; align-items: baseline; gap: 9px; margin-bottom: 10px; }
   section.topo .pop-top b { font-size: 13px; color: var(--tink); }
   section.topo .pop-top .sub { font-size: 11.5px; color: var(--tmuted); }
   section.topo .pop-top button { margin-left: auto; align-self: center; }
-  /* Two questions the panel does not ask, because the card already answered them: the channel is the
-     card you opened it from, and the market is that channel's own (scan-intake and queue-intake *are* the
-     German pipeline, partner-feed the French one). Manual is the exception — an agent uploads in
-     the market they work in, so there the question is real. The form's own send button goes too:
-     the run button on the card is what sends. */
-  section.topo .pop label:has([name="channel"]) { display: none; }
-  section.topo .pop:not(.manual) label:has([name="market"]) { display: none; }
-  section.topo .pop form button { display: none; }
+  /* A channel's form has no send button of its own up here: the triangle on the card is what sends,
+     and `save` is what keeps. The state panel's forms are the other way round — there is no card
+     button that means "add this record", so their own button is the only one. */
+  section.topo .pop:not(.state) form button { display: none; }
+
+  /* What a system holds. A table per declared collection, and the raw file under them. */
+  section.topo .pop .coll { margin-bottom: 13px; }
+  section.topo .pop .coll > .top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; }
+  section.topo .pop .coll > .top b { font-size: 12px; color: var(--tink); }
+  section.topo .pop .coll > .top .n { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+  section.topo .pop .coll > .top button { margin-left: auto; }
+  section.topo .pop table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px; color: var(--ink); }
+  section.topo .pop th {
+    text-align: left;
+    font-weight: 500;
+    color: var(--muted);
+    font-size: 9.5px;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    padding: 0 8px 4px 0;
+  }
+  section.topo .pop td { padding: 3px 8px 3px 0; border-top: 1px solid var(--line); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  section.topo .pop td.act { width: 18px; padding-right: 0; text-align: right; }
+  /* Visible on the row you are pointing at, so a table of forty rows is not forty delete buttons. */
+  section.topo .pop td.act button { opacity: 0; padding: 0 5px; }
+  section.topo .pop tr:hover td.act button { opacity: 1; }
+  section.topo .pop .empty { color: var(--muted); font-size: 11.5px; padding: 2px 0 6px; }
+  section.topo .pop .tools { display: flex; flex-wrap: wrap; gap: 7px; border-top: 1px solid var(--line); padding-top: 10px; }
+  section.topo .pop .adder { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 6px; }
 
   /* The graph itself. Geometry is computed in the script; everything that is a *state* is here. */
   .topo .node { cursor: pointer; }
@@ -929,6 +951,8 @@
   const POWER = '<path class="ic" d="M0 -6.4V-2"/><path class="ic" d="M-4.2 -3.6A5.6 5.6 0 1 0 4.2 -3.6"/>';
   const CLOCK = '<circle class="ic" r="5.4"/><path class="ic" d="M0 -3V0.3H2.7"/>';
   const PLAY = '<path class="ic" d="M-2.6 -4.6L4.2 0L-2.6 4.6Z"/>';
+  // A stack of records — what the system holds, as opposed to what it answers.
+  const STACK = '<path class="ic" d="M-5 -3.4H5"/><path class="ic" d="M-5 0H5"/><path class="ic" d="M-5 3.4H5"/>';
   const SLIDERS = '<path class="ic" d="M-5.4 -2.6H5.4"/><path class="ic" d="M-5.4 2.6H5.4"/>' +
     '<circle class="ic" cx="-1.8" cy="-2.6" r="1.9"/><circle class="ic" cx="2.4" cy="2.6" r="1.9"/>';
   const button = (kind, x, y, glyph, hint) =>
@@ -1002,10 +1026,14 @@
       '<rect class="card" width="' + SV.w + '" height="' + SV.h + '" rx="11"/>' +
       '<circle class="led" cx="16" cy="28" r="4.5"/>' +
       '<text class="nm" x="30" y="24">' + s.name + '</text>' +
-      '<text class="tel" x="' + (SV.w - 68) + '" y="24" text-anchor="end" id="count-' + s.key + '"></text>' +
+      '<text class="tel" x="' + (SV.w - 96) + '" y="24" text-anchor="end" id="count-' + s.key + '"></text>' +
       '<text class="tel" x="30" y="40" id="tel-' + s.key + '">' + s.sub + '</text>' +
       '<title>' + s.key + ' — ' + ENDPOINTS[s.key].length + ' endpoint' + (ENDPOINTS[s.key].length === 1 ? '' : 's') +
-      '. Click to see them; the power button takes the whole system down, the clock makes it slow.</title>' +
+      '. Click to see them; the first button opens what it holds, the power button takes the whole ' +
+      'system down, the clock makes it slow.</title>' +
+      // What it holds, before the two ways to break it: a system is a world first and a failure
+      // second, and the card said nothing at all about the world until now.
+      button('state', SV.w - 80, SV.h / 2, STACK, s.name + ': what it holds') +
       button('power', SV.w - 52, SV.h / 2, POWER, s.name + ': down / live') +
       button('slow', SV.w - 24, SV.h / 2, CLOCK, s.name + ': slow / live') +
       '</g>').join('') +
@@ -1754,10 +1782,26 @@
 
   const pop = document.getElementById('topo-pop');
   const popBody = document.getElementById('pop-body');
+  const saveButton = document.getElementById('pop-save');
   const channelNode = (key) => svg.querySelector('[data-ch="' + key + '"]');
   const formFor = (key) => (CHANNEL_OF[key]?.adhoc ? document.getElementById('f-custom') : forms.get(key));
+  /**
+   * The panel is one element and two things it can be showing: a channel's form, beside the card that
+   * sends it, or a system's world, beside the card that holds it. `popMode` is which, because closing
+   * them is different work — a form has to go back to the shelf and a world has nothing to put back.
+   */
+  let popMode = null;
   let popKey = null;
   let running = false; // a submit the run button asked for, rather than one the panel should keep
+
+  /** Whichever card the panel is currently attached to. */
+  const popNode = () => (popMode === 'state' ? svg.querySelector('[data-svc="' + popKey + '"]') : channelNode(popKey));
+
+  /** Close whatever is open. Every caller means this rather than "close a channel". */
+  function closePop() {
+    if (popMode === 'state') return closeState();
+    return closeChannel();
+  }
 
   /**
    * The ad-hoc card's second line: the call it will make.
@@ -1788,15 +1832,15 @@
    * down. That is why the panel does not ask which channel: the card said.
    */
   function openChannel(key) {
-    if (popKey === key) return closeChannel();
-    closeChannel();
+    if (popMode === 'channel' && popKey === key) return closeChannel();
+    closePop();
     const channel = CHANNEL_OF[key];
     const form = formFor(key);
     if (!form) return undefined;
     popBody.appendChild(form);
     document.getElementById('pop-title').textContent = channel.name;
     document.getElementById('pop-sub').textContent = channel.adhoc ? 'any method · any path' : channel.sub;
-    pop.classList.toggle('manual', form.childElementCount > 1);
+    popMode = 'channel';
     popKey = key;
     channelNode(key).classList.add('open');
     pop.hidden = false;
@@ -1806,10 +1850,11 @@
 
   /** Back to the shelf, with whatever was typed into it still in it. */
   function closeChannel() {
-    if (!popKey) return;
+    if (popMode !== 'channel') return;
     const form = formFor(popKey);
     if (form) shelf.append(form);
-    channelNode(popKey).classList.remove('open');
+    channelNode(popKey)?.classList.remove('open');
+    popMode = null;
     popKey = null;
     pop.hidden = true;
     paintCustom();
@@ -1832,16 +1877,18 @@
       running = false;
     }
     if (sends === before) return; // refused before it left — the reason is in the response panel
-    if (popKey) closeChannel();
+    closePop();
     flashChannel(key);
   }
 
   /** Beside the card it belongs to, and inside the frame — which moves, because opening a system
    *  widens it. Cheap enough to redo on every frame of that. */
   function positionPop() {
-    if (!popKey) return;
+    if (!popMode) return;
+    const node = popNode();
+    if (!node) return;
     const stage = pop.parentElement.getBoundingClientRect();
-    const card = channelNode(popKey).getBoundingClientRect();
+    const card = node.getBoundingClientRect();
     const left = Math.min(card.right - stage.left + 16, stage.width - pop.offsetWidth - 10);
     const top = Math.min(card.top - stage.top - 6, stage.height - pop.offsetHeight - 10);
     pop.style.left = Math.max(10, left) + 'px';
@@ -1856,20 +1903,254 @@
     setTimeout(() => node.classList.remove('busy'), 700);
   }
 
+
+  // ---- what a system holds ----------------------------------------------------------------------
+  //
+  // A system's card answered one question — *did it answer?* — and opening it answered a second:
+  // *which call?* Neither says anything about the **world** the system is standing in, which is the
+  // thing you actually spend a session editing: who is in the roster, what an account holds, who
+  // compliance has flagged.
+  //
+  // That used to be a card per product below the map, hand-written per thing you might want to add,
+  // which worked for one product and generalised nowhere. This is the same question asked of any
+  // configured service: the collections its config declares, drawn as tables with an `add` form, and
+  // the raw file underneath for the parts nobody declared.
+
+  const stateOfService = (key) => CONFIG.services.find((service) => service.key === key);
+
+  function openState(key) {
+    if (popMode === 'state' && popKey === key) return closePop();
+    closePop();
+    const service = stateOfService(key);
+    if (!service) return undefined;
+    popMode = 'state';
+    popKey = key;
+    pop.classList.add('state');
+    saveButton.hidden = true;
+    document.getElementById('pop-title').textContent = service.name;
+    document.getElementById('pop-sub').textContent = 'what it holds';
+    popBody.replaceChildren(el('p', 'empty', 'reading ' + key + '…'));
+    pop.hidden = false;
+    positionPop();
+    paintState(service);
+    return undefined;
+  }
+
+  function closeState() {
+    pop.classList.remove('state');
+    saveButton.hidden = false;
+    popMode = null;
+    popKey = null;
+    pop.hidden = true;
+  }
+
+  /** Everything the panel shows, rebuilt from the server after every change. Re-reading rather than
+   *  patching the table in place: a record the config derives an id for is not necessarily the
+   *  record you typed, and showing what was *stored* is the only honest answer. */
+  async function paintState(service) {
+    const body = el('div');
+
+    for (const collection of service.collections) {
+      const section = el('div', 'coll');
+      const top = el('div', 'top');
+      const count = el('span', 'n', '…');
+      top.append(el('b', null, collection.label), count);
+      section.append(top);
+      body.append(section);
+
+      let data;
+      try {
+        data = await fetch('/__admin/state/' + service.key + '/' + collection.key).then((r) => r.json());
+      } catch {
+        section.append(el('p', 'empty', 'could not be read'));
+        continue;
+      }
+      count.textContent = data.count + (data.count === 1 ? ' record' : ' records') + (collection.readOnly ? ' · read-only' : '');
+
+      if (!collection.readOnly && collection.fields.length) {
+        const add = el('button', 'tbtn', '+ add');
+        add.type = 'button';
+        add.addEventListener('click', () => showAdder(service, collection, section, add));
+        top.append(add);
+      }
+      section.append(recordTable(service, collection, data));
+    }
+
+    if (!service.collections.length) {
+      body.append(
+        el('p', 'empty', 'No collections are declared for ' + service.name + '. Name the parts of its state that are records in the designer and they appear here as tables.'),
+      );
+    }
+
+    body.append(await stateTools(service));
+    popBody.replaceChildren(body);
+    positionPop();
+  }
+
+  function recordTable(service, collection, data) {
+    if (!data.records.length) return el('p', 'empty', 'nothing here yet');
+
+    // A record that is not an object — a list of names, a list of labels — *is* its own id, so the
+    // table is one column. Printing the id and then the value would be the same thing twice.
+    const bare = data.records.every((record) => record.value === null || typeof record.value !== 'object');
+    const columns = bare ? [] : data.columns;
+
+    const table = el('table');
+    const head = el('tr');
+    head.append(el('th', null, data.id));
+    columns.forEach((column) => head.append(el('th', null, column)));
+    head.append(el('th', 'act', ''));
+    table.append(head);
+
+    for (const record of data.records) {
+      const row = el('tr');
+      const id = el('td', null, bare ? String(record.value ?? '') : String(record.id));
+      id.title = id.textContent;
+      row.append(id);
+      for (const column of columns) {
+        const raw = record.value && typeof record.value === 'object' ? record.value[column] : record.value;
+        const cell = el('td', null, raw === null || raw === undefined ? '' : typeof raw === 'object' ? JSON.stringify(raw) : String(raw));
+        cell.title = cell.textContent;
+        row.append(cell);
+      }
+      const act = el('td', 'act');
+      if (!collection.readOnly) {
+        const drop = el('button', 'tbtn', '×');
+        drop.type = 'button';
+        drop.title = 'remove this record';
+        drop.addEventListener('click', async () => {
+          await send('DELETE', '/__admin/state/' + service.key + '/' + collection.key + '/' + encodeURIComponent(record.id));
+          paintState(service);
+        });
+        act.append(drop);
+      }
+      row.append(act);
+      table.append(row);
+    }
+    return table;
+  }
+
+  /** The add form, built from the collection's fields by the same `control` the channel forms use.
+   *  One vocabulary for "ask somebody for these values", wherever the values are going. */
+  function showAdder(service, collection, section, trigger) {
+    const existing = section.querySelector('.adder');
+    if (existing) {
+      existing.remove();
+      trigger.textContent = '+ add';
+      return;
+    }
+    trigger.textContent = 'cancel';
+
+    const form = el('form', 'adder');
+    form.setAttribute('novalidate', '');
+    const row = el('div', 'row');
+    const wide = el('div', 'row');
+    wide.style.marginTop = '8px';
+    for (const field of collection.fields) {
+      const { wrap, wide: isWide } = control(field);
+      if (isWide) {
+        wrap.style.flex = '1';
+        wide.append(wrap);
+      } else row.append(wrap);
+    }
+    row.append(el('button', null, 'Add'));
+    form.append(row);
+    if (wide.childElementCount) form.append(wide);
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const values = {};
+      for (const element of form.elements) {
+        if (!element.name) continue;
+        values[element.name] = element.type === 'checkbox' ? element.checked : element.value;
+      }
+      await send('POST', '/__admin/state/' + service.key + '/' + collection.key, values);
+      paintState(service);
+    });
+    section.append(form);
+    positionPop();
+  }
+
+  /**
+   * The file itself, and the two things you do to a whole world rather than to one record.
+   *
+   * A collection is a *view* of the state, never a replacement for it: the parts nobody declared are
+   * still there and still yours, so the raw JSON stays one click away rather than being hidden behind
+   * the tidier thing.
+   */
+  async function stateTools(service) {
+    const tools = el('div', 'tools');
+
+    const raw = el('button', 'tbtn', 'raw JSON');
+    raw.type = 'button';
+    raw.addEventListener('click', async () => {
+      const open = popBody.querySelector('.rawstate');
+      if (open) return open.remove();
+      const state = await fetch('/__admin/state/' + service.key).then((r) => r.json());
+      const box = el('form', 'adder rawstate');
+      box.setAttribute('novalidate', '');
+      const area = el('textarea');
+      area.rows = 12;
+      area.value = JSON.stringify(state, null, 2);
+      const note = el('span', 'empty', 'data/' + service.key + '.json — the whole world, as it is on disk');
+      const row = el('div', 'row');
+      row.style.marginTop = '8px';
+      row.append(el('button', null, 'Save'));
+      box.append(note, area, row);
+      box.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        let parsed;
+        try {
+          parsed = JSON.parse(area.value);
+        } catch (e) {
+          note.textContent = e.message;
+          return;
+        }
+        await send('PUT', '/__admin/state/' + service.key, parsed);
+        paintState(service);
+      });
+      popBody.append(box);
+      positionPop();
+      return undefined;
+    });
+
+    const reset = el('button', 'tbtn', 'reset to seed');
+    reset.type = 'button';
+    reset.title = 'throw this world away and start from the seed in the config';
+    reset.addEventListener('click', async () => {
+      await send('POST', '/__admin/reset/' + service.key, {});
+      paintState(service);
+    });
+
+    const take = el('button', 'tbtn', 'take as seed');
+    take.type = 'button';
+    take.title = 'keep this world: it becomes what a reset goes back to';
+    take.addEventListener('click', async () => {
+      const state = await fetch('/__admin/state/' + service.key).then((r) => r.json());
+      await send('PUT', '/__admin/config/services/' + service.key + '/seed?apply=false', state);
+    });
+
+    tools.append(raw, reset, take);
+    return tools;
+  }
+
   paintCustom();
   const customForm = document.getElementById('f-custom');
   if (customForm) {
     customForm.addEventListener('input', paintCustom);
     customForm.addEventListener('change', paintCustom);
   }
-  document.getElementById('pop-save').addEventListener('click', closeChannel);
+  saveButton.addEventListener('click', closeChannel);
   window.addEventListener('resize', positionPop);
   // Submitting the form while it is up here means *keep this*, not *send it* — so the event is
   // stopped in the capture phase, before it reaches the handler that would have sent it, unless the
   // run button is the one asking. Saving is therefore also what Enter in a field does, which is
   // where a form that sends on Enter would otherwise have sent one nobody asked for.
   pop.addEventListener('submit', (event) => {
-    if (running) return;
+    // Only a *channel* form means "keep this" when it is submitted up here. The state panel's forms
+    // are the opposite: their button is the only thing that adds a record, and swallowing it here
+    // left `Add` doing nothing at all.
+    if (popMode === 'state' || running) return;
     event.preventDefault();
     event.stopPropagation();
     closeChannel();
@@ -1893,6 +2174,9 @@
     const service = event.target.closest('[data-svc]');
     if (service) {
       const key = service.dataset.svc;
+      // The world first: a click on the stack is not one of the two ways to break a system, so it is
+      // answered before the fault buttons get a look.
+      if (event.target.closest('[data-act]')?.dataset.act === 'state') return openState(key);
       const next = wants(event);
       if (!next) return openSystem(openKey === key ? null : key);
       return setService(key, stateOf(key).state === next ? 'live' : next);
@@ -1919,7 +2203,7 @@
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    if (popKey) return closeChannel();
+    if (popMode) return closePop();
     if (openKey) openSystem(null);
   });
 

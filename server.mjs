@@ -40,6 +40,7 @@ import { adminRoutes as configRoutes } from './configure.mjs';
 
 import { bootPacks, loadPacks, packsUsedBy } from './lib/behaviors.mjs';
 import { channelRoutes } from './lib/channels.mjs';
+import { collectionRoutes } from './lib/collections.mjs';
 import { config, configFile, onChange } from './lib/config.mjs';
 import { buildBehaviorAdmin, buildServices } from './lib/engine.mjs';
 import { empty, html, json, readBody, text, writeResult } from './lib/http.mjs';
@@ -67,7 +68,7 @@ let adminRoutes = [];
 
 function rebuild(live = config()) {
   services = buildServices(live);
-  adminRoutes = [...coreAdmin, ...channelRoutes(config), ...configRoutes, ...buildBehaviorAdmin(live)];
+  adminRoutes = [...coreAdmin, ...channelRoutes(config), ...collectionRoutes(config), ...configRoutes, ...buildBehaviorAdmin(live)];
   // A service that has left the config keeps its file but loses its cached state object, so a later
   // service reusing the key does not inherit a world it never asked for.
   const configured = new Set(live.services.map((service) => service.key));

@@ -133,8 +133,11 @@ them rolls straight past that.
 
 **Clicking a system fans out the calls we make on it**, each on its own wire to the right: what it is,
 who in the app makes it, how many times and what the last one answered — click one for that call in
-full, idempotency key included. The power button breaks a call, or the whole system if you press the
-one on its card; the clock makes it slow; `down` and `slow` in the bar decide *how* (a `504` behaves
+full, idempotency key included. **The first button on the card opens what it *holds*** rather than
+what it answers: a table per declared collection with an `add` form, the raw state file under them,
+and `reset to seed` / `take as seed` beside that. A system is a world first and a failure second, and
+the card said nothing at all about the world until that button. The power button breaks a call, or the
+whole system if you press the one on its card; the clock makes it slow; `down` and `slow` in the bar decide *how* (a `504` behaves
 nothing like the `422` an app accepts as an answer, and 3s versus 8s straddles its own read timeout).
 Clicking again brings it back — worth doing while traffic is flowing, because the call you just broke
 visibly dies short of the node. `Esc` closes the system again.
@@ -241,6 +244,49 @@ next to it, so `vim` and save is a working edit loop.
   `respond` is what happens when none of them do. This is where the interesting branches live — not
   found, would not fit, already exists.
 - **`latencyMs`** on the endpoint, or `delayMs` on one answer, makes it slow without a fault rule.
+
+### The records inside a service
+
+A service's world is a JSON file, and a file is an honest place to keep one and a miserable place to
+*add a customer to*. Name the parts of it that are records and the console draws a table with an
+`add` form over each, and four routes appear that nobody had to write:
+
+```json
+"collections": [
+  {
+    "key": "customers",
+    "label": "Roster",
+    "at": "customers",
+    "shape": "list",
+    "id": "customerId",
+    "newId": "{{ derived('directory', values.lastName, values.firstName ?? '') }}",
+    "columns": ["lastName", "firstName", "city"],
+    "fields": [ ... the same shape a channel's form uses ... ]
+  }
+]
+```
+
+```
+GET|POST   /__admin/state/{service}/{collection}
+PUT|DELETE /__admin/state/{service}/{collection}/{id}
+```
+
+- **`shape`** is the difference between the two ways a set of records gets written down. A `list` is
+  an array whose records carry their own id in a field; a `map` is an object *keyed* by the id, with
+  the record as the value. Neither can be inferred from an empty seed — `[]` and `{}` are what a
+  world starts as — and guessing wrong puts the first record somewhere the endpoints do not read.
+- **`newId`** is worth writing. A derived id is the same on every run, so a reference to a record
+  survives a reset and adding the same person twice replaces them rather than making a twin; a random
+  one does neither.
+- **`value`** shapes the record when it is not simply the form's answers. Compliance labels are a
+  *list of strings* keyed by customer, which no amount of `fields` describes:
+  `"value": "{{ map(split(values.labels, \",\"), trim(it)) }}"`.
+- **`readOnly`** is for the collections the app writes and you only read — holds, payments, fees. A
+  table to look at, with no `add` form, which is the point of it.
+
+**A collection is a view of the state, never a replacement for it.** The parts nobody declared are
+still there and still yours: `GET|PUT /__admin/state/{service}` is the whole file, and the map's panel
+keeps `raw JSON` one click from the tables.
 
 ### The expression language
 
@@ -434,6 +480,7 @@ lib/engine.mjs        what answers a configured endpoint: rules, templates, muta
 lib/expr.mjs          the expression language
 lib/functions.mjs     what an expression can call
 lib/channels.mjs      deliveries *into* the core, and the raw call
+lib/collections.mjs   the records inside a service's state, and the routes over them
 lib/transports.mjs    one way to send down a configured Kafka, AMQP or HTTP transport
 lib/                  the store, HTTP, the request log, money, Kafka, AMQP, Postgres, PDF
 services/             the MyService pack's handwritten systems, reached through behaviors/myservice.mjs
@@ -460,6 +507,8 @@ cards that post to them.
 | | |
 |---|---|
 | `GET /__admin/state` · `GET|PUT /__admin/state/{system}` | read / replace state |
+| `GET|POST /__admin/state/{system}/{collection}` | [the records in one part of it](#the-records-inside-a-service), and adding one |
+| `PUT|DELETE /__admin/state/{system}/{collection}/{id}` | one record |
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to the seed that service carries in the config |
 | `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, last 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery goes in, not when it comes back, so what the app does answering it can never be logged first; until it answers the row reads `"status": null`, which is a delivery still inside the app |
 | `GET /__admin/stats` | the numbers alone: `in`, `out`, and both per system, from counters the log's window cannot roll past |
