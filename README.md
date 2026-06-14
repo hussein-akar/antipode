@@ -58,12 +58,16 @@ call, or the whole system if you press the one on its card; the clock makes it s
 `slow` in the bar decide *how* (a `504` behaves nothing like the `422` the app accepts as an answer,
 and 3s versus 8s straddles its own read timeout). Clicking again brings it back — worth doing while
 traffic is flowing, because the call you just broke visibly dies short of the node. `Esc` closes the
-system again. **Clicking a channel opens what it sends** — the form for that channel, beside its
-card: the three axes, the count, the overrides, the agent's own steps for a manual upload, or the
-deposit's type and amount for the Balances feed. It is not a copy of the form in the cards below, it is
-that form, moved up onto the map and put back when the panel closes, so the dozen options a
-simulated document has are stated once rather than twice; change the channel inside it and the panel
-walks over to that channel's card. Below that, the id fields offer the
+system again. **A channel carries the same two buttons**: the sliders open **what it sends**, the
+triangle **sends it**. The panel is the form for that channel, beside its card — the three axes, the
+count, the overrides, the agent's own steps for a manual upload, or the deposit's type and amount for
+the Balances feed — and `save` keeps it and closes; the triangle is what delivers, down that card's own
+transport, with whatever was last saved (on a fresh page, the defaults that reach a decided
+claim). It is not a copy of the form in the cards below, it is that form, moved up onto the map
+and put back when the panel closes, so the dozen options a simulated document has are stated once
+rather than twice. What it configures is the **document**; the card you press is the **transport** —
+which is why the panel does not ask for the channel (the card said) or the market (the channel says,
+except on a manual upload, where an agent chooses). Below that, the id fields offer the
 customers and accounts that exist, URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the
 form you are in. It is `jarfish.html`, served from disk on each request, so editing it needs no
 restart.

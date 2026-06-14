@@ -223,6 +223,14 @@
   section.topo .pop-top b { font-size: 13px; color: var(--tink); }
   section.topo .pop-top .sub { font-size: 11.5px; color: var(--tmuted); }
   section.topo .pop-top button { margin-left: auto; align-self: center; }
+  /* Two questions the panel does not ask, because the card already answered them: the channel is the
+     card you opened it from, and the market is that channel's own (scan-orders and queue-orders *are* the
+     German pipeline, partner-feed the French one). Manual is the exception — an agent uploads in
+     the market they work in, so there the question is real. The form's own send button goes too:
+     the run button on the card is what sends. */
+  section.topo .pop label:has([name="channel"]) { display: none; }
+  section.topo .pop:not(.manual) label:has([name="market"]) { display: none; }
+  section.topo .pop form button { display: none; }
 
   /* The graph itself. Geometry is computed in the script; everything that is a *state* is here. */
   .topo .node { cursor: pointer; }
@@ -328,8 +336,8 @@
     <h2>Live topology</h2>
     <p class="hint" id="topo-hint">
       Click a system to fan out <b>the calls we make on it</b> — the power button breaks one (or the
-      whole system), the clock slows it, in whichever way the two pickers say. Click a channel for
-      the form that says what it sends.
+      whole system), the clock slows it, in whichever way the two pickers say. On a channel the
+      sliders say <b>what it sends</b>, and the triangle sends it.
     </p>
     <div class="right">
       <!-- What the two switches *mean*. Held here rather than on each node because it is one
@@ -382,7 +390,7 @@
       <div class="pop-top">
         <b id="pop-title"></b>
         <span class="sub" id="pop-sub"></span>
-        <button class="tbtn" type="button" id="pop-close">close</button>
+        <button class="tbtn" type="button" id="pop-save" title="keep these and close — the run button on the card is what sends">save</button>
       </div>
       <div id="pop-body"></div>
     </div>
@@ -577,7 +585,6 @@
           <label class="w-sm">count <input class="w-sm" name="count" type="number" min="1" max="5000" value="1"></label>
           <label class="w-md">seed <input class="w-md" name="seed" placeholder="(random)"></label>
           <label class="w-md">order amount <input class="w-md" name="amount" placeholder="(random)"></label>
-          <label>dry run <input name="dryRun" type="checkbox"></label>
           <button>Deliver</button>
         </div>
         <!-- Manual is the only channel with a human in it, and these are that human's steps — so
@@ -667,7 +674,6 @@
         <div class="row" style="margin-top:10px">
           <label class="w-md">valueDate <input class="w-md" name="valueDate" placeholder="(now)"></label>
           <label>credit Stock <input name="credit" type="checkbox" checked></label>
-          <label>dry run <input name="dryRun" type="checkbox"></label>
           <button>Publish</button>
         </div>
       </form>
@@ -922,7 +928,6 @@
         labels: v.labels,
         count: Number(v.count || 1),
         seed: v.seed,
-        dryRun: v.dryRun === 'on',
         overrides: Object.keys(overrides).length ? overrides : undefined,
         // Absent whenever the market select is locked to the channel's own — the server derives
         // the same value there, and `random` may roll a manual document, so it travels there too.
@@ -947,7 +952,6 @@
       // Only worth sending when it is the non-default, and only a deposit credits anything:
       // false = publish without the money, so the reservation has nothing new to work with.
       credit: v.type === 'DEPOSIT' && v.credit !== 'on' ? false : undefined,
-      dryRun: v.dryRun === 'on' ? true : undefined,
     }),
   }));
 
@@ -1271,7 +1275,7 @@
     });
   }
 
-  const CH = { x: 24, w: 190, h: 52, top: 68, gap: 20 };
+  const CH = { x: 24, w: 214, h: 52, top: 68, gap: 20 };
   const SV = { x: 766, w: 250, h: 56, top: 30, gap: 16 };
   const CORE = { x: 420, y: 163, w: 200, h: 150 };
   const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: 112 };
@@ -1295,6 +1299,8 @@
   const POWER = '<path class="ic" d="M0 -6.4V-2"/><path class="ic" d="M-4.2 -3.6A5.6 5.6 0 1 0 4.2 -3.6"/>';
   const CLOCK = '<circle class="ic" r="5.4"/><path class="ic" d="M0 -3V0.3H2.7"/>';
   const PLAY = '<path class="ic" d="M-2.6 -4.6L4.2 0L-2.6 4.6Z"/>';
+  const SLIDERS = '<path class="ic" d="M-5.4 -2.6H5.4"/><path class="ic" d="M-5.4 2.6H5.4"/>' +
+    '<circle class="ic" cx="-1.8" cy="-2.6" r="1.9"/><circle class="ic" cx="2.4" cy="2.6" r="1.9"/>';
   const button = (kind, x, y, glyph, hint) =>
     '<g class="btn ' + kind + '" data-act="' + kind + '" transform="translate(' + x + ',' + y + ')">' +
     '<circle r="12"/>' + glyph + '<title>' + hint + '</title></g>';
@@ -1324,14 +1330,16 @@
     SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), SV.x, svY(i) + SV.h / 2) + '"/>').join('') +
     '</g>' +
 
-    // The channels: a card, a count, and the one button that opens what it sends.
+    // The channels: a card, a count, and the same two buttons the systems have — one that opens
+    // what gets sent, one that sends it.
     CHANNELS.map((c, i) =>
       '<g class="node ch" data-ch="' + c.key + '" transform="translate(' + CH.x + ',' + chY(i) + ')">' +
       '<rect class="card" width="' + CH.w + '" height="' + CH.h + '" rx="11"/>' +
       '<text class="nm" x="16" y="22">' + c.name + '</text>' +
       '<text class="sb" x="16" y="38">' + c.sub + '</text>' +
-      '<text class="tel" x="' + (CH.w - 44) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
-      button('play', CH.w - 24, CH.h / 2, PLAY, 'what ' + c.name + ' sends') +
+      '<text class="tel" x="' + (CH.w - 68) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
+      button('config', CH.w - 52, CH.h / 2, SLIDERS, 'what ' + c.name + ' sends') +
+      button('play', CH.w - 24, CH.h / 2, PLAY, 'send one through ' + c.name) +
       '</g>').join('') +
 
     // MyService: not a mock, so it has no controls — only what the log says is passing through it,
@@ -1833,8 +1841,10 @@
   const pop = document.getElementById('topo-pop');
   const popBody = document.getElementById('pop-body');
   const channelNode = (key) => svg.querySelector('[data-ch="' + key + '"]');
+  const formFor = (key) => document.getElementById(key === 'deposit' ? 'f-op' : 'f-doc');
   let popKey = null;
   let popHome = null; // the paragraph standing in for the form while it is up here
+  let running = false; // a submit the run button asked for, rather than one the panel should keep
 
   /**
    * Open a channel's form on the map — the *same* form as the one in the cards below, moved here
@@ -1842,51 +1852,37 @@
    * dozen options a simulated document has are stated once in this file, and two statements of them
    * is two things to keep true. The card below keeps its prose and its reference, and says where
    * its form went.
+   *
+   * What it configures is the **document**; the card you press is the **transport** it goes down.
+   * That is why the panel does not ask which channel (the card said) or which market (the channel
+   * says, except for a manual upload, where an agent chooses).
    */
   function openChannel(key) {
     if (popKey === key) return closeChannel();
     closeChannel();
-    const form = document.getElementById(key === 'deposit' ? 'f-op' : 'f-doc');
+    const channel = CHANNELS.find((entry) => entry.key === key);
+    const form = formFor(key);
     const stub = document.createElement('p');
     stub.className = 'hint';
+    stub.textContent = 'This form is up on the map, on ' + channel.name + ' — closing it there brings it back.';
     popHome = { form, stub };
     form.replaceWith(stub);
     popBody.appendChild(form);
-    // The channel is the card you opened, not a field you then have to set.
+    // Setting it here is what locks the market and shows the agent's own steps — the same change
+    // the select would have raised, from the card instead of from the field.
     if (form.elements.channel) {
       form.elements.channel.value = key;
       form.elements.channel.dispatchEvent(new Event('change'));
     }
-    pop.hidden = false;
-    anchorPop(key);
-    return undefined;
-  }
-
-  const titlePop = (name, sub) => {
-    document.getElementById('pop-title').textContent = name;
-    document.getElementById('pop-sub').textContent = sub;
-  };
-
-  /** Put the panel beside one channel's card and light it. */
-  function anchorPop(key) {
-    const channel = CHANNELS.find((entry) => entry.key === key);
-    if (popKey) channelNode(popKey).classList.remove('open');
+    document.getElementById('pop-title').textContent = channel.name;
+    document.getElementById('pop-sub').textContent = channel.sub;
+    pop.classList.toggle('manual', key === 'manual');
     popKey = key;
     channelNode(key).classList.add('open');
-    titlePop(channel.name, channel.sub);
-    popHome.stub.textContent = 'This form is up on the map, on ' + channel.name + ' — closing it there brings it back.';
+    pop.hidden = false;
     positionPop();
+    return undefined;
   }
-
-  // Changing the channel inside the panel walks the panel over to that channel's card, because the
-  // card it stands beside is the transport it will send down. `random` has no card of its own, so
-  // it stays where it is and says so instead.
-  pop.addEventListener('change', (event) => {
-    if (!popKey || event.target.name !== 'channel') return;
-    const chosen = CHANNELS.find((entry) => entry.key === event.target.value);
-    if (chosen) anchorPop(chosen.key);
-    else titlePop('Random channel', 'one of the four, per document');
-  });
 
   function closeChannel() {
     if (!popKey) return;
@@ -1895,6 +1891,31 @@
     popHome = null;
     popKey = null;
     pop.hidden = true;
+  }
+
+  /**
+   * Send one, down this card's transport, with whatever the panel last held — which on a fresh page
+   * is the form's own defaults, the ones that reach a registered, decided order.
+   *
+   * The form is submitted rather than read: the values become a request in exactly one place
+   * (`wire`), whether the submit came from this button or from the card below.
+   */
+  function runChannel(key) {
+    const form = formFor(key);
+    if (form.elements.channel) {
+      form.elements.channel.value = key;
+      form.elements.channel.dispatchEvent(new Event('change'));
+    }
+    const before = sends;
+    running = true;
+    try {
+      form.requestSubmit();
+    } finally {
+      running = false;
+    }
+    if (sends === before) return; // refused before it left — the reason is in the response panel
+    if (popKey) closeChannel();
+    flashChannel(key);
   }
 
   /** Beside the card it belongs to, and inside the frame — which moves, because opening a system
@@ -1909,7 +1930,7 @@
     pop.style.top = Math.max(10, top) + 'px';
   }
 
-  /** The card, as its form goes: the beam is the next tick's job, drawn from the log like every
+  /** The card, as its document goes: the beam is the next tick's job, drawn from the log like every
    *  other call, so a document sent from here and one sent from curl arrive the same way. */
   function flashChannel(key) {
     const node = channelNode(key);
@@ -1917,19 +1938,18 @@
     setTimeout(() => node.classList.remove('busy'), 700);
   }
 
-  document.getElementById('pop-close').addEventListener('click', closeChannel);
+  document.getElementById('pop-save').addEventListener('click', closeChannel);
   window.addEventListener('resize', positionPop);
-  // The form's own handler runs between these two and may decide not to send at all (overrides that
-  // are not JSON). So: the count on the way in, the count on the way out, and only a send that
-  // happened closes the panel — a refusal leaves it open, over its own explanation.
-  let popSends = 0;
-  pop.addEventListener('submit', () => { popSends = sends; }, true);
-  pop.addEventListener('submit', () => {
-    if (sends === popSends) return;
-    const key = popKey;
+  // Submitting the form while it is up here means *keep this*, not *send it* — so the event is
+  // stopped in the capture phase, before it reaches the handler that would have sent it, unless the
+  // run button is the one asking. Saving is therefore also what Enter in a field does, which is
+  // where a form that sends on Enter would otherwise have sent one nobody asked for.
+  pop.addEventListener('submit', (event) => {
+    if (running) return;
+    event.preventDefault();
+    event.stopPropagation();
     closeChannel();
-    flashChannel(key);
-  });
+  }, true);
 
   /** Which state a button asks for — the two switches are named for the thing, the states for what
    *  it does to the calls. A click on neither is a click on the card itself. */
@@ -1954,7 +1974,11 @@
       return setService(key, stateOf(key).state === next ? 'live' : next);
     }
     const channel = event.target.closest('[data-ch]');
-    if (channel) return openChannel(channel.dataset.ch);
+    if (channel) {
+      const act = event.target.closest('[data-act]')?.dataset.act;
+      // The card and the sliders both mean "show me what would go"; only the triangle sends.
+      return act === 'play' ? runChannel(channel.dataset.ch) : openChannel(channel.dataset.ch);
+    }
     return undefined;
   });
 
