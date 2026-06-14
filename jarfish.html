@@ -1460,14 +1460,14 @@
    */
   const BUS = { x: 600, y: 452 };
   /** One open system's calls, in a column of their own to the right of it. */
-  const KID = { x: 1060, w: 290, h: 58, gap: 14 };
+  const KID = { x: 1104, w: 290, h: 58, gap: 14 };
   /**
    * The camera. Opening a system *widens* the frame to make room for its calls rather than panning
    * across to them: panning pushed the channels off the left edge, and the channels are the buttons
    * you press to make the traffic you came to watch — unreachable on any screen too narrow to have
    * scrolled the page sideways to them. Widening costs a few percent of scale and loses nothing.
    */
-  const VIEW = { closed: [0, 0, 1040, 470], open: [0, 0, 1380, 470] };
+  const VIEW = { closed: [0, 0, 1040, 470], open: [0, 0, 1424, 470] };
 
   // `loose` is the gap that says the last card is not one of the five above it.
   const chY = (i) => CH.top + i * (CH.h + CH.gap) + (i < WIRED.length ? 0 : CH.loose);
@@ -1507,7 +1507,7 @@
     '<rect x="-400" y="-40" width="2000" height="560" fill="url(#topo-grid)"/>' +
     '<text class="lane" x="24" y="16">channels that call us</text>' +
     '<text class="lane" x="1016" y="16" text-anchor="end">systems we call</text>' +
-    '<text class="lane" id="topo-lane-kids" x="1060" y="16" opacity="0">the calls we make on it</text>' +
+    '<text class="lane" id="topo-lane-kids" x="' + KID.x + '" y="16" opacity="0">the calls we make on it</text>' +
 
     // Wires first, so the cards sit on top of where they land.
     '<g id="topo-wires">' +
@@ -1734,6 +1734,29 @@
   const worse = { ok: 0, warn: 1, bad: 2 };
   const edgeIdFor = (service, inbound) => (inbound ? 'edge-in-' : 'edge-out-') + service;
 
+  /** Above this many down one wire in one tick, the count is drawn instead of the calls. */
+  const BURST = 5;
+
+  /**
+   * `n` calls down one wire — as themselves, or as their number.
+   *
+   * Five and under stay individual dots, unlabelled: a few trailing down a wire *is* what a few
+   * calls look like, it is already countable by eye, and each one keeps its own flight time, which
+   * is its own latency — the thing a merged dot has to average away. Past five they overlap into a
+   * smear nobody could count anyway, and then the number is the only form the fact survives in.
+   *
+   * `members` is the detail for the calls we were actually shown; anything counted beyond it falls
+   * back to the group's own outcome, which is all a counter can tell us about it.
+   */
+  function spray(edgeId, outcome, took, n, members) {
+    if (n > BURST) return topoPulse(edgeId, outcome, took, n);
+    for (let i = 0; i < n; i += 1) {
+      const member = members?.[i];
+      setTimeout(() => topoPulse(edgeId, member?.outcome ?? outcome, member?.took ?? took), i * 110);
+    }
+    return undefined;
+  }
+
   /**
    * A tick: the numbers from the counters, the detail from the rows, and one beam per wire.
    *
@@ -1743,10 +1766,10 @@
    * call the app made answering them. **Detail comes from the rows**, which is all it is for: what
    * the last call was, which endpoint it hit, how long it took.
    *
-   * And the beams are grouped rather than one-per-row. Forty-three identical dots down one wire is
-   * not forty-three things happening, it is one thing happening forty-three times, and it reads to
-   * anyone watching as a glitch. One dot, drawn bigger and carrying `×43`, is the same fact said
-   * once. Whatever the row window could not show us is added back to the wire it belonged to, so
+   * And the beams are grouped per wire, though only a *big* group is drawn as one dot: forty-three
+   * identical dots is not forty-three things happening, it is one thing happening forty-three
+   * times, and it reads to anyone watching as a glitch. Three is just three, and stays three. See
+   * `spray`. Whatever the row window could not show us is added back to the wire it belonged to, so
    * the beam is always as big as the number beside it.
    */
   function applyLog(entries, stats) {
@@ -1767,9 +1790,10 @@
 
     const groups = new Map();
     const rows = new Map(); // service|direction -> how many of them we were actually shown
-    const add = (edgeId, outcome, took, n) => {
-      const group = groups.get(edgeId) ?? { n: 0, outcome: 'ok', took: 0, endpoints: new Map() };
+    const add = (edgeId, outcome, took, n, member) => {
+      const group = groups.get(edgeId) ?? { n: 0, outcome: 'ok', took: 0, members: [], endpoints: new Map() };
       group.n += n;
+      if (member) group.members.push(member);
       if (worse[outcome] > worse[group.outcome]) group.outcome = outcome;
       group.took = Math.max(group.took, took || 0);
       groups.set(edgeId, group);
@@ -1793,7 +1817,10 @@
       // Ours, and aimed somewhere, means the beam runs under the core on the custom card's own
       // wire — the app never made this call and the picture should not say it did.
       const ours = !inbound && orderCustom(entry) && customAimed();
-      const group = add(ours ? 'edge-custom' : edgeIdFor(entry.service, inbound), outcome, entry.tookMs, 1);
+      const group = add(ours ? 'edge-custom' : edgeIdFor(entry.service, inbound), outcome, entry.tookMs, 1, {
+        outcome,
+        took: entry.tookMs,
+      });
       group.inbound = inbound;
       group.service = entry.service;
       // Kept per endpoint, not one per group: two calls on one system in one tick share a beam but
@@ -1825,14 +1852,14 @@
       for (const [edgeId, group] of groups) {
         const flight = flightMs(group.took);
         setTimeout(() => {
-          topoPulse(edgeId, group.outcome, group.took, group.n);
+          spray(edgeId, group.outcome, group.took, group.n, group.members);
           // Where the beam goes when a system is open: on down the wire of the call it was for. Not
           // for a 5xx — that dot bursts halfway, and a card lighting up behind it would say the call
           // arrived after the picture just said it never did.
           if (openKey === group.service) {
             for (const kid of group.endpoints.values()) {
               setTimeout(() => {
-                topoPulse('kid-wire-' + kid.endpoint.index, group.outcome, 120, kid.n);
+                spray('kid-wire-' + kid.endpoint.index, group.outcome, 120, kid.n);
                 setTimeout(() => flashKid(kid.endpoint, group.outcome), flightMs(120) * 0.9);
               }, flight * 0.95);
             }

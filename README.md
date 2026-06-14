@@ -51,10 +51,11 @@ middle, the channels that call it on the left, the six systems it calls on the r
 lamp. Every call travels its wire as it happens, at the speed it actually took, so a slow system is
 something you watch rather than read — and it travels **in both directions**, because a document
 pushed through Scan intake is traffic too: the core counts `in` and `out` separately, and `reset counts`
-zeroes them. **A burst is one dot, not a hail of them**: several calls down the same wire in the same
-tick arrive as a single larger dot carrying `×43`, because forty-three identical dots is not
-forty-three things happening, it is one thing happening forty-three times, and it reads as a glitch
-to anyone watching. The numbers beside the cards come from the server's own counters rather than
+zeroes them. **A burst is one dot, not a hail of them**: more than five calls down the same wire in
+the same tick arrive as a single larger dot carrying `×43`, because forty-three identical dots is
+not forty-three things happening, it is one thing happening forty-three times, and it reads as a
+glitch to anyone watching. Five and under stay separate and unlabelled — a few dots trailing down a
+wire *is* what a few calls look like, each keeping its own flight time, which is its own latency. The numbers beside the cards come from the server's own counters rather than
 from counting rows, so `count=100` says `×100` — the log holds the last 500 calls, and a hundred
 documents plus everything the app does about them rolls straight past that. **Clicking a system fans out the calls we make on it**, each on
 its own wire to the right: what it is, who in the app makes it, how many times and what the last one
