@@ -257,10 +257,11 @@
   .topo .btn:hover .ic { stroke: var(--tink); }
   .topo .btn.play .ic { fill: var(--beam); stroke: none; }
   .topo .ch.busy .card { stroke: var(--beam); }
-  /* In the lane but not of it: no wire leaves this card, because where it lands is what you typed. */
-  .topo .ch.loose .card { stroke-dasharray: 5 4; }
-  .topo .edge.loose { stroke-dasharray: 5 4; }
-  .topo .ch.loose .sb { font-family: var(--mono); font-size: 9px; }
+  /* In the lane, with the same destination as the rest of it, but no shape of its own: dashed,
+     because what goes down this wire is whatever was typed rather than a delivery with a form. */
+  .topo .ch.adhoc .card { stroke-dasharray: 5 4; }
+  .topo .edge.adhoc { stroke-dasharray: 5 4; }
+  .topo .ch.adhoc .sb { font-family: var(--mono); font-size: 9px; }
   .topo .core .card { fill: rgba(92, 184, 255, 0.06); stroke: rgba(92, 184, 255, 0.35); }
   .topo .core.hit .card { stroke: var(--beam); filter: url(#topo-glow); }
   .topo .core .ttl { font-size: 15px; font-weight: 700; letter-spacing: 0.14em; fill: #dceafd; }
@@ -346,7 +347,7 @@
       Click a system to fan out <b>the calls we make on it</b> — the power button breaks one (or the
       whole system), the clock slows it, in whichever way the two pickers say. On a channel the
       sliders say <b>what it sends</b>, and the triangle sends it — including on <b>Custom call</b>,
-      where what it sends is any method and any path you like.
+      where what it sends is any method and any path on the app you like.
     </p>
     <div class="right">
       <!-- What the two switches *mean*. Held here rather than on each node because it is one
@@ -778,37 +779,42 @@
     <section>
       <h2>Custom call</h2>
       <p class="hint">
-        The escape hatch: any method, any path on this server, with the body and headers you type.
-        Everything else on this page is a form for one call it already knows about — this is for the
-        ones it does not, and for the ones you want to make <em>wrong</em> on purpose: a reservation with no
-        amount, a search with a body the app would never send, the same
-        <code>Idempotency-Key</code> twice.
+        The escape hatch: any method, any path <strong>on MyService</strong>, with the query, headers
+        and body you type. Every other form in this lane is one delivery this console already knows
+        how to make — this is for the ones it does not model, and for the ones you want to make
+        <em>wrong</em> on purpose: a submit carrying a body no real client would send, the same
+        <code>Idempotency-Key</code> twice, a task started by somebody who never took it.
       </p>
       <p class="hint">
-        It is a call like any other, so it is <strong>logged and drawn like any other</strong>: hit
-        <code>/api/reservations</code> and Reservations's wire lights up exactly as it does for the app. Paths
-        are relative to this server (<code>:8090</code>); an absolute URL is allowed but only reaches
-        an origin that permits it — MyService's own <code>/api/**</code> allows the SPA's origin
-        alone (<code>myservice.web.cors.allowed-origins</code>), not this one.
+        It goes <strong>to the app, never to the systems on the right</strong>. Those are what
+        MyService calls; reaching one from here would be testing this mock rather than the system it
+        exists to stand around, and everything that arrives at MyService should arrive the way
+        something outside it would send it. That is also why this server makes the call rather than
+        the page — the app allows the SPA's origin alone for <code>/api/**</code>
+        (<code>myservice.web.cors.allowed-origins</code>), and a console on <code>:8090</code> is not
+        it. So it is a delivery like any other: <strong>logged, counted, and drawn</strong> down this
+        card's wire into the core, with whatever the app calls in answer lighting the right-hand side
+        on its own.
       </p>
       <form id="f-custom">
         <div class="row">
           <label>method
             <select name="method">
+              <!-- The default is a real, harmless call to a running app, so the very first press of
+                   the run button reaches the core and comes back with the agent worklist. -->
               <option>GET</option>
-              <!-- The default is a real call to a real system, so the very first press of the run
-                   button lights Directory's wire and shows what this card is for. -->
-              <option selected>POST</option>
+              <option>POST</option>
               <option>PUT</option>
               <option>PATCH</option>
               <option>DELETE</option>
             </select>
           </label>
           <label style="flex:1;min-width:220px">path
-            <input name="path" placeholder="/api/customers/search" value="/api/customers/search">
+            <input name="path" list="dl-app-paths" placeholder="/api/tasks" value="/api/tasks">
           </label>
           <button>Send</button>
         </div>
+        <p class="hint" id="custom-app">reading what the app publishes…</p>
         <div class="row" style="margin-top:10px">
           <label style="flex:1" title="one name=value per line; encoded and appended to the path, keeping anything already typed there">query (one name=value per line, encoded onto the path)
             <textarea name="query" rows="2" placeholder="limit=20"></textarea>
@@ -821,15 +827,18 @@
         </div>
         <div class="row" style="margin-top:10px">
           <label style="flex:1">body
-            <textarea name="body" rows="3" placeholder='{"lastName":"Muller"}'>{"lastName":"Muller"}</textarea>
+            <textarea name="body" rows="3" placeholder='{"agent":"ops-anna"}'></textarea>
           </label>
         </div>
         <p class="hint" id="custom-note" hidden>A GET carries no body, so this one is left off.</p>
       </form>
       <p class="hint">
-        Sent as JSON when it parses as JSON, as text when it does not — which is how to send the
-        malformed body a real client one day will. <code>GET /__admin</code> lists every route this
-        server has, if you are looking for one.
+        The body goes out <strong>byte for byte</strong>, JSON or not — which is how to send the
+        malformed one a real client will send us one day. <code>Content-Type</code> is
+        <code>application/json</code> unless you type another. The path picker is
+        <code>GET /__admin/call</code>, which is the app's own <code>/v3/api-docs</code> read live;
+        everything under <code>/internal</code> is deliberately left out of that spec, and is still
+        callable by typing it.
       </p>
     </section>
 
@@ -888,6 +897,7 @@
 <!-- Ids the app has actually touched, filled in by refreshIds(). A datalist rather than a <select>
      because both are true: picking from what exists is the common case, and pasting an id from psql
      has to keep working. -->
+<datalist id="dl-app-paths"></datalist>
 <datalist id="dl-customers"></datalist>
 <datalist id="dl-accounts"></datalist>
 <datalist id="dl-accounts-all"></datalist>
@@ -904,20 +914,22 @@
   let sends = 0;
 
   /**
-   * Every request this page makes, in one place.
-   *
-   * `body` is an object to be sent as JSON, or a **string** to be sent exactly as typed — the
-   * custom-call card needs the second, because a body that is not valid JSON is a thing a real
-   * client will one day send us and a thing this server should be watched handling. `headers` is
+   * Every request this page makes, in one place. `body` is an object, sent as JSON; `headers` is
    * merged last, so a hand-typed `Content-Type` wins over the one assumed here.
+   *
+   * `label` is for the one caller whose request is not the request being made: a custom call is
+   * posted to `/__admin/call` and *performed* against the app, and a line reading `POST
+   * /__admin/call` would name the envelope rather than the call inside it. (The typed-exactly-as-is
+   * body that card can send travels inside that envelope as a string, and is written out by the
+   * server — this page has no reason to send anything but JSON.)
    */
-  async function send(method, path, body, headers) {
+  async function send(method, path, body, headers, label) {
     sends += 1;
-    reqEl.textContent = method + ' ' + path;
+    reqEl.textContent = label ?? method + ' ' + path;
     statusEl.textContent = '';
     statusEl.className = '';
     outEl.textContent = 'sending…';
-    const payload = typeof body === 'string' ? body : body ? JSON.stringify(body) : undefined;
+    const payload = body ? JSON.stringify(body) : undefined;
     try {
       const response = await fetch(path, {
         method,
@@ -969,7 +981,7 @@
       event.preventDefault();
       const values = Object.fromEntries(new FormData(form, event.submitter));
       const request = build(values, form);
-      if (request) send(request.method || 'POST', request.path, request.body, request.headers);
+      if (request) send(request.method || 'POST', request.path, request.body, request.headers, request.label);
     });
   }
 
@@ -1036,13 +1048,21 @@
    *
    * `query` and `headers` are line-per-entry rather than JSON because they are typed far more often
    * than they are pasted, and a missing brace in a header list is a worse error message than a
-   * missing colon. The body goes out as typed: parsed and re-serialised when it is JSON, sent
-   * verbatim when it is not, since "what does this server do with a broken body" is a question this
-   * card exists to ask.
+   * missing colon. The body travels as a string and is sent as one, byte for byte, since "what does
+   * this endpoint do with a broken body" is a question this card exists to ask.
+   *
+   * It is posted to `/__admin/call` rather than fetched from here, and that is not a workaround:
+   * the app allows the SPA's origin alone for `/api/**`, and a call made from a browser tab would
+   * be traffic nothing on this map ever saw. Through that route it is one delivery like any other.
    */
   wire('f-custom', (v) => {
-    const path = (v.path ?? '').trim();
-    if (!path) return fail('a path is required', 'Something like /api/reservations — GET /__admin lists them all.');
+    const typed = (v.path ?? '').trim();
+    if (!typed.startsWith('/')) {
+      return fail(
+        typed ? 'a path on the app, starting with /' : 'a path is required',
+        'Something like /api/tasks — the picker beside the field is every path the app publishes.',
+      );
+    }
     const pairs = lines(v.query).map((line) => {
       const at = line.indexOf('=');
       return at < 0 ? [line, ''] : [line.slice(0, at).trim(), line.slice(at + 1).trim()];
@@ -1054,34 +1074,22 @@
       headers[line.slice(0, at).trim()] = line.slice(at + 1).trim();
     }
     const query = new URLSearchParams(pairs).toString();
+    // Whatever is already in the path stays: `?a=1` typed there and `b=2` listed below are both the
+    // caller saying it, and dropping either would be this page editing the call.
+    const path = query ? typed + (typed.includes('?') ? '&' : '?') + query : typed;
     const body = (v.body ?? '').trim();
-    // What the server will log this as: no origin, no query — the pathname it matched a route on.
-    customSends.push({
-      method: v.method,
-      path: path.split('?')[0].replace(/^https?:\/\/[^/]+/, ''),
-      until: Date.now() + 12000,
-    });
     return {
-      method: v.method,
-      // Whatever is already in the path stays: `?a=1` typed there and `b=2` listed below are both
-      // the caller saying it, and dropping either would be this page editing the call.
-      path: query ? path + (path.includes('?') ? '&' : '?') + query : path,
-      // Not `clean`: an empty object or an empty string is a body somebody meant to send.
-      body: body ? tryJson(body) : undefined,
-      headers: Object.keys(headers).length ? headers : undefined,
+      path: '/__admin/call',
+      body: {
+        method: v.method,
+        path,
+        // An empty box is no body at all; anything typed is sent as typed, `{}` included.
+        ...(body ? { body } : {}),
+        ...(Object.keys(headers).length ? { headers } : {}),
+      },
+      label: v.method + ' ' + appBase + path,
     };
   });
-
-  /**
-   * Calls the custom card has just made, so the map can tell them apart from the app's.
-   *
-   * The request log cannot: a reservation placed from this page and one placed by MyService are the same
-   * row, which is exactly the point of playing the world honestly. But *who made it* is a real
-   * difference and the map draws it — the app's call runs core → system, ours runs along the custom
-   * card's own wire, under the core, because the app never saw it. Matched on method and path, then
-   * spent, and expiring on their own so a call that never lands leaves nothing behind.
-   */
-  const customSends = [];
 
   /** A refusal that never left the browser, reported where a server's refusal would have been. */
   function fail(what, detail) {
@@ -1092,17 +1100,10 @@
   }
 
   const lines = (value) => (value ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
-  /** JSON if it is JSON, the string itself if it is not — the caller sends either one. */
-  const tryJson = (value) => {
-    try {
-      return JSON.parse(value);
-    } catch {
-      return value;
-    }
-  };
 
-  // A GET with a body is a `fetch` that throws before it reaches anyone, so the field steps aside
-  // and says why — disabled, so it is left out of the request rather than quietly ignored in it.
+  // A GET with a body is a request that throws before it reaches anyone — one hop further along now
+  // that the server makes the call, but no more sendable for that — so the field steps aside and
+  // says why: disabled, so it is left out of the request rather than quietly ignored in it.
   const customMethod = document.querySelector('#f-custom [name="method"]');
   const customBody = document.querySelector('#f-custom [name="body"]');
   const customNote = document.getElementById('custom-note');
@@ -1114,6 +1115,49 @@
   };
   customMethod.addEventListener('change', showCustomBody);
   showCustomBody();
+
+  /**
+   * What the app publishes, offered in the path field.
+   *
+   * From `GET /__admin/call`, which reads the app's own `/v3/api-docs`. A list typed out here would
+   * be a second copy of a contract that changes with every controller, and it would be wrong inside
+   * a week; this one cannot be, because it is that contract. One option per path — the methods it
+   * answers are the label, since the method is its own field — and when the app is not running
+   * there is no list and the line under the field says so, which is the first thing worth knowing
+   * about a card that can only call the app.
+   */
+  let appBase = '';
+  let appCalls = 0;
+  const appHint = document.getElementById('custom-app');
+  const customPath = document.querySelector('#f-custom [name="path"]');
+
+  async function refreshAppPaths() {
+    try {
+      const response = await fetch('/__admin/call');
+      const { app, paths, note } = await response.json();
+      appBase = app ?? '';
+      appCalls = paths.length;
+      const byPath = new Map();
+      for (const entry of paths) {
+        const shown = byPath.get(entry.path) ?? { methods: [], summary: entry.summary };
+        shown.methods.push(entry.method);
+        byPath.set(entry.path, shown);
+      }
+      fill('dl-app-paths', [...byPath].map(([path, shown]) => [path, shown.methods.join('/') + (shown.summary ? ' · ' + shown.summary : '')]));
+      appHint.textContent = paths.length
+        ? paths.length + ' calls on ' + app + ', read from its own /v3/api-docs'
+        : note ?? 'the app published nothing';
+    } catch (e) {
+      appHint.textContent = 'could not read what the app publishes: ' + e.message;
+    }
+  }
+
+  // Asked again when the field is used and the list is still empty: the app is often started after
+  // this page, and a picker that stayed empty for the rest of the session would be its own bug.
+  customPath.addEventListener('focus', () => {
+    if (!appCalls) refreshAppPaths();
+  });
+  refreshAppPaths();
 
   wire('f-customer', (v) => ({
     path: '/__admin/customers',
@@ -1329,13 +1373,15 @@
   const XLINK = 'http://www.w3.org/1999/xlink';
 
   /**
-   * Left: the four document channels plus Stock's movement feed. A click *fires* one.
+   * Left: the four document channels, Stock's movement feed, and the custom call. A click
+   * *fires* one.
    *
-   * And under them the custom call, which is `loose` — in this lane because it is a button that
-   * makes traffic, but with **no wire into the core and no count of its own**, because it has no
-   * fixed destination. Whatever path you type is where its beam lands: `POST /api/reservations` lights
-   * Reservations's wire on the right, from the log, exactly as the app's own call does. A wire drawn
-   * from this card would be a wire that never pulses.
+   * The last is `adhoc` — dashed, because it is the one thing in this lane with no shape of its
+   * own: the five above know what a delivery down them looks like, and this one sends whatever is
+   * typed. What it does **not** have is a different destination. Every card here ends at the core,
+   * because everything in this lane is something arriving at MyService, and a console that could
+   * call the systems on the right directly would be demonstrating this mock rather than the system.
+   * Its second line is therefore not a description but the call itself.
    */
   const CHANNELS = [
     { key: 'scan-orders', name: 'Scan intake', sub: 'REST multipart' },
@@ -1343,10 +1389,8 @@
     { key: 'partner-feed', name: 'Partner feed', sub: 'RabbitMQ · FR tax' },
     { key: 'manual', name: 'Agent upload', sub: 'REST · the eight calls' },
     { key: 'deposit', name: 'Stock feed', sub: 'Kafka · account operations' },
-    { key: 'custom', name: 'Custom call', sub: 'any method · any path', loose: true },
+    { key: 'custom', name: 'Custom call', sub: 'any method · any path', adhoc: true },
   ];
-  /** The ones with a destination — the wires, the anchors on the core, and the counts are theirs. */
-  const WIRED = CHANNELS.filter((channel) => !channel.loose);
 
   /** Right: the six systems this server plays. A click takes one *down*. */
   const SERVICES = [
@@ -1446,19 +1490,10 @@
     });
   }
 
-  const CH = { x: 24, w: 214, h: 52, top: 58, gap: 15, loose: 16 };
+  const CH = { x: 24, w: 214, h: 52, top: 58, gap: 15, adhoc: 16 };
   const SV = { x: 766, w: 250, h: 56, top: 30, gap: 16 };
   const CORE = { x: 420, y: 163, w: 200, h: 150 };
   const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: 112 };
-  /**
-   * The custom card's wire, and the waypoint it is routed through.
-   *
-   * It does **not** go to the core, because that is not where a custom call goes: it is our own
-   * request straight to the system, and the app never sees it. So the wire runs *under* MyService
-   * and comes up the right — a shape that says bypassed rather than through. Two cubics through
-   * `BUS`, which keeps it clear of the core whatever height its target sits at.
-   */
-  const BUS = { x: 600, y: 452 };
   /** One open system's calls, in a column of their own to the right of it. */
   const KID = { x: 1104, w: 290, h: 58, gap: 14 };
   /**
@@ -1469,16 +1504,12 @@
    */
   const VIEW = { closed: [0, 0, 1040, 470], open: [0, 0, 1424, 470] };
 
-  // `loose` is the gap that says the last card is not one of the five above it.
-  const chY = (i) => CH.top + i * (CH.h + CH.gap) + (i < WIRED.length ? 0 : CH.loose);
+  // `adhoc` is the extra gap that says the last card is not one of the five above it.
+  const chY = (i) => CH.top + i * (CH.h + CH.gap) + (CHANNELS[i].adhoc ? CH.adhoc : 0);
   const svY = (i) => SV.top + i * (SV.h + SV.gap);
-  const inAnchor = (i) => CORE.y + 28 + i * ((CORE.h - 56) / (WIRED.length - 1));
+  const inAnchor = (i) => CORE.y + 28 + i * ((CORE.h - 56) / (CHANNELS.length - 1));
   const outAnchor = (i) => CORE.y + 25 + i * ((CORE.h - 50) / (SERVICES.length - 1));
   const curve = (x1, y1, x2, y2) => 'M' + x1 + ' ' + y1 + 'C' + (x1 + 78) + ' ' + y1 + ',' + (x2 - 78) + ' ' + y2 + ',' + x2 + ' ' + y2;
-  const busCurve = (y1, y2) =>
-    'M' + (CH.x + CH.w) + ' ' + y1 +
-    'C' + (CH.x + CH.w + 162) + ' ' + y1 + ',' + (BUS.x - 130) + ' ' + BUS.y + ',' + BUS.x + ' ' + BUS.y +
-    'C' + (BUS.x + 90) + ' ' + BUS.y + ',' + (SV.x - 60) + ' ' + y2 + ',' + SV.x + ' ' + y2;
   const round = (value) => Math.round(value * 10) / 10;
 
   const POWER = '<path class="ic" d="M0 -6.4V-2"/><path class="ic" d="M-4.2 -3.6A5.6 5.6 0 1 0 4.2 -3.6"/>';
@@ -1511,24 +1542,24 @@
 
     // Wires first, so the cards sit on top of where they land.
     '<g id="topo-wires">' +
-    WIRED.map((c, i) => '<path class="edge" id="edge-in-' + c.key + '" d="' + curve(CH.x + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)) + '"/>').join('') +
-    // Aimed by what is typed in the custom card, and hidden while that is aimed at nothing.
-    '<path class="edge loose" id="edge-custom" d="" opacity="0"/>' +
+    CHANNELS.map((c, i) =>
+      '<path class="edge' + (c.adhoc ? ' adhoc' : '') + '" id="edge-in-' + c.key + '" d="' +
+      curve(CH.x + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)) + '"/>').join('') +
     SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), SV.x, svY(i) + SV.h / 2) + '"/>').join('') +
     '</g>' +
 
     // The channels: a card, a count, and the same two buttons the systems have — one that opens
     // what gets sent, one that sends it.
     CHANNELS.map((c, i) =>
-      '<g class="node ch' + (c.loose ? ' loose' : '') + '" data-ch="' + c.key + '" transform="translate(' + CH.x + ',' + chY(i) + ')">' +
+      '<g class="node ch' + (c.adhoc ? ' adhoc' : '') + '" data-ch="' + c.key + '" transform="translate(' + CH.x + ',' + chY(i) + ')">' +
       '<rect class="card" width="' + CH.w + '" height="' + CH.h + '" rx="11"/>' +
       '<text class="nm" x="16" y="22">' + c.name + '</text>' +
       // The custom card's second line is not a description but its *current* call, since that is
       // the one thing about it nothing else on the page can tell you.
       '<text class="sb" x="16" y="38" id="sub-' + c.key + '">' + c.sub + '</text>' +
-      (c.loose ? '' : '<text class="tel" x="' + (CH.w - 68) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>') +
-      button('config', CH.w - 52, CH.h / 2, SLIDERS, c.loose ? 'the call this makes' : 'what ' + c.name + ' sends') +
-      button('play', CH.w - 24, CH.h / 2, PLAY, c.loose ? 'make it' : 'send one through ' + c.name) +
+      '<text class="tel" x="' + (CH.w - 68) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
+      button('config', CH.w - 52, CH.h / 2, SLIDERS, c.adhoc ? 'the call this makes' : 'what ' + c.name + ' sends') +
+      button('play', CH.w - 24, CH.h / 2, PLAY, c.adhoc ? 'make it' : 'send one through ' + c.name) +
       '</g>').join('') +
 
     // MyService: not a mock, so it has no controls — only what the log says is passing through it,
@@ -1718,19 +1749,6 @@
   const endpointFor = (entry) =>
     (ENDPOINTS[entry.service] ?? []).find((endpoint) => endpoint.method === entry.method && endpoint.re.test(entry.path));
 
-  /** Ours, if one of the custom card's outstanding calls is this one — and then it is spent. */
-  function orderCustom(entry) {
-    const now = Date.now();
-    for (let i = customSends.length - 1; i >= 0; i -= 1) if (customSends[i].until <= now) customSends.splice(i, 1);
-    const at = customSends.findIndex((mark) => mark.method === entry.method && mark.path === entry.path);
-    if (at < 0) return false;
-    customSends.splice(at, 1);
-    return true;
-  }
-
-  /** Only while it is pointed somewhere: a wire that is not on the picture cannot carry a beam. */
-  const customAimed = () => document.getElementById('edge-custom').getAttribute('opacity') !== '0';
-
   const worse = { ok: 0, warn: 1, bad: 2 };
   const edgeIdFor = (service, inbound) => (inbound ? 'edge-in-' : 'edge-out-') + service;
 
@@ -1814,10 +1832,7 @@
         stat.last = entry;
         endpointStats.set(endpoint.id, stat);
       }
-      // Ours, and aimed somewhere, means the beam runs under the core on the custom card's own
-      // wire — the app never made this call and the picture should not say it did.
-      const ours = !inbound && orderCustom(entry) && customAimed();
-      const group = add(ours ? 'edge-custom' : edgeIdFor(entry.service, inbound), outcome, entry.tookMs, 1, {
+      const group = add(edgeIdFor(entry.service, inbound), outcome, entry.tookMs, 1, {
         outcome,
         took: entry.tookMs,
       });
@@ -1880,7 +1895,7 @@
   function paintTelemetry() {
     inCount.textContent = totals.in;
     outCount.textContent = totals.out;
-    for (const channel of WIRED) {
+    for (const channel of CHANNELS) {
       const count = countOf(channel.key);
       document.getElementById('count-' + channel.key).textContent = count ? '×' + count : '';
     }
@@ -2220,38 +2235,17 @@
 
   const valuesFor = (key) => savedValues.get(key) ?? shipped.get(formFor(key).id);
 
-  /** Redraw the custom wire at the system it now points to, or take it away. */
-  function aimCustom(service) {
-    const wire = document.getElementById('edge-custom');
-    const index = SERVICES.findIndex((entry) => entry.key === service);
-    wire.setAttribute('opacity', index < 0 ? '0' : '1');
-    if (index < 0) return;
-    wire.setAttribute('d', busCurve(chY(CHANNELS.length - 1) + CH.h / 2, svY(index) + SV.h / 2));
-  }
-
   /**
-   * Which system answers this call — the one whose route matches, or none.
+   * The custom card's second line: the call it will make.
    *
-   * `ENDPOINTS` is the same list `services/<system>.mjs` implements, so "no match here" is "this
-   * server would 404 that", which is worth seeing *before* pressing send: the wire goes out. A
-   * `/__admin` path never matches on purpose — that is a call to this server about the world, not
-   * a call to anything in it, and there is no node on the map for it to land on.
+   * Read from the panel while the form is up there and from the card's saved set otherwise, so the
+   * line always describes what *this card's* triangle would send — the two are different the moment
+   * another card's form is on the map.
    */
-  function customTarget(values) {
-    const path = (values.path ?? '').trim().split('?')[0].replace(/^https?:\/\/[^/]+/, '');
-    if (!path || path.startsWith('/__admin')) return null;
-    for (const [service, endpoints] of Object.entries(ENDPOINTS)) {
-      if (endpoints.some((endpoint) => endpoint.method === values.method && endpoint.re.test(path))) return service;
-    }
-    return null;
-  }
-
-  /** What the custom card is currently pointed at — its own second line, since it has no fixed one. */
   function paintCustom() {
     const form = document.getElementById('f-custom');
     const label = document.getElementById('sub-custom');
     const values = popKey === 'custom' ? snapshot(form) : valuesFor('custom');
-    aimCustom(customTarget(values));
     const text = values.method + ' ' + ((values.path ?? '').trim() || '(no path)');
     label.textContent = text;
     let shown = text;

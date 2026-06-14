@@ -54,7 +54,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { publishToQueue } from './lib/amqp.mjs';
-import { json, reference, text } from './lib/http.mjs';
+import { json, passthrough, reference, text } from './lib/http.mjs';
 import { produce } from './lib/kafka.mjs';
 import { decimal, encodeJson, toCents, toDecimal } from './lib/money.mjs';
 import { DE_CITIES, FIRST_NAMES, FR_CITIES, LAST_NAMES, randomPerson } from './lib/people.mjs';
@@ -1268,6 +1268,89 @@ async function accountOperation({ body, query, params }) {
   });
 }
 
+/**
+ * The fifth channel: one arbitrary call to MyService, made from here.
+ *
+ * The four above are *modelled* — each knows what a delivery down it looks like, and the console
+ * has a form for it. This one knows nothing about what it carries: it sends the method, path,
+ * headers and body it is handed. Two reasons it is a route here rather than a `fetch` in the page:
+ *
+ *  - the browser cannot make that call. The app allows the SPA's origin alone for `/api/**`
+ *    (`myservice.web.cors.allowed-origins`), and a console served from this port is not it.
+ *  - a call made from a browser tab is not traffic on this map. Coming through here it is one
+ *    delivery like any other — logged, counted, and drawn down the custom card's wire into the core.
+ *
+ * It deliberately cannot reach the systems on the right. A call straight to Reservations would be
+ * testing this mock rather than the system it exists to stand around, and everything that arrives
+ * at MyService should arrive the way something outside it would send it.
+ *
+ * The app's own status, bytes and content type come back as this route's, so a use case answering
+ * 422 reads as a 422 here rather than as a 200 wrapping one. A 502 is ours, and means the call
+ * never left.
+ */
+async function call({ body, query }) {
+  const spec = { ...(body && !body.__unparseable ? body : {}), ...query };
+  const method = String(spec.method || 'GET').toUpperCase();
+  const path = String(spec.path ?? '');
+  if (!path.startsWith('/')) {
+    return text(400, 'POST /__admin/call needs a path on the app, starting with a slash — {"path":"/api/tasks"}.\nGET /__admin/call lists every path it publishes.');
+  }
+  const headers = { ...(spec.headers ?? {}) };
+  // As typed, when it is a string: "what does this endpoint do with a malformed body" is a question
+  // worth asking of a real API, and re-serialising it here would answer a different one.
+  const payload =
+    spec.body === undefined || spec.body === null || spec.body === ''
+      ? undefined
+      : typeof spec.body === 'string'
+        ? spec.body
+        : encodeJson(spec.body);
+  if (payload !== undefined && !Object.keys(headers).some((name) => name.toLowerCase() === 'content-type')) {
+    headers['Content-Type'] = 'application/json';
+  }
+  try {
+    const response = await fetch(appUrl + path, { method, headers, body: payload });
+    const raw = await response.text();
+    return {
+      ...passthrough(response.status, raw, (response.headers.get('content-type') ?? 'text/plain').split(';')[0]),
+      // Read by the request log: it arrived, whatever the app then said about it — and the log
+      // records *this* rather than the envelope it came in, because this is what was delivered.
+      delivered: { method, path },
+    };
+  } catch (e) {
+    return text(502, `${method} ${appUrlForHumans}${path} failed: ${e.message} — is the app running with --spring.profiles.active=local?`);
+  }
+}
+
+/**
+ * Every path the app publishes, from the app's own spec.
+ *
+ * So the custom call has something to offer rather than expecting the caller to remember 56 routes,
+ * and so that list can never be a second copy of the truth: it is `/v3/api-docs`, read live. What
+ * the spec leaves out is left out here too — everything under `/internal` is deliberately not in it
+ * (`springdoc.paths-to-exclude`), and it is still callable, just not listed.
+ */
+async function appRoutes() {
+  const failure = (note) => json(502, { app: appUrlForHumans, paths: [], note });
+  try {
+    const response = await fetch(`${appUrl}/v3/api-docs`);
+    const raw = await response.text();
+    if (!response.ok) return failure(`the app answered ${response.status} for /v3/api-docs`);
+    const spec = JSON.parse(raw);
+    const paths = Object.entries(spec.paths ?? {})
+      .flatMap(([path, operations]) =>
+        Object.entries(operations).map(([method, operation]) => ({
+          method: method.toUpperCase(),
+          path,
+          summary: operation.summary ?? '',
+        })),
+      )
+      .sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+    return json(200, { app: appUrlForHumans, paths });
+  } catch (e) {
+    return failure(`${appUrlForHumans} is not answering: ${e.message}`);
+  }
+}
+
 const help = () =>
   text(
     200,
@@ -1336,6 +1419,21 @@ const help = () =>
       '  dryRun      true — build the records, send nothing, change nothing',
       '',
       '  -> ' + accountOperationsTopic,
+      '',
+      'And the one that is not a simulation at all — any call you like, on the app itself, made from',
+      'here because a browser cannot make it (the app allows the SPA\'s origin alone for /api/**):',
+      '',
+      '  POST /__admin/call    {"method":"POST","path":"/api/tasks/{id}/start","body":{"agent":"ops"}}',
+      '  GET  /__admin/call    every path the app publishes, read live from its own /v3/api-docs',
+      '',
+      '  method   default GET',
+      '  path     required, and on the app (' + appUrlForHumans + ') — the systems this server plays',
+      '           are not reachable this way on purpose: everything arriving at MyService should',
+      '           arrive the way something outside it would send it',
+      '  headers  {"Idempotency-Key":"..."} — Content-Type defaults to application/json with a body',
+      '  body     an object, or a string sent byte for byte, including one that is not JSON at all',
+      '',
+      "  The app's own status and body come back as this call's. A 502 is ours: it never left.",
     ].join('\n'),
   );
 
@@ -1346,4 +1444,7 @@ export const adminRoutes = [
   // The other inbound feed. `hold-release` is a path form of `type`, the way the three channel paths
   // above are a path form of `channel`.
   { method: 'POST', pattern: /^\/__admin\/simulate\/(deposits?|hold-release)$/, handler: accountOperation },
+  // The generic one. Not under /simulate/, because it simulates nothing: it is the call itself.
+  { method: 'POST', pattern: /^\/__admin\/call$/, handler: call },
+  { method: 'GET', pattern: /^\/__admin\/call$/, handler: appRoutes },
 ];

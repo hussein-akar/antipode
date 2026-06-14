@@ -77,19 +77,18 @@ documents leaves Scan intake at one. What it configures is the **document**; the
 **transport** — which is why the panel does not ask for the channel (the card said) or the market
 (the channel says, except on a manual upload, where an agent chooses).
 
-**The last card in that lane is `Custom call`** — dashed, because it is in the lane without being of
-it: any method, any path on this server, with the query, headers and body you type. Its second line
-is not a description but the call itself, and its wire is aimed by that: type a path and it swings to
-whichever system answers it, running *under* MyService and up the right-hand side, because that is
-what a custom call does — it goes straight to the system and the app never sees it. A path nothing
-here answers takes the wire away, which is worth seeing before you press send. The beam runs on that
-wire rather than the app's, so a demo can tell "we called Holds" from "MyService called
-Holds" — the request log cannot, and should not. It is the escape hatch: every other form here is one
-call this console already knows about, and this is for the ones it does not, or for the ones you want
-to make *wrong* on purpose — a hold with no amount, the same `Idempotency-Key` twice, a body that is
-not JSON at all (typed as it is, sent as it is). Paths are relative to `:8090`; an absolute URL is
-allowed but only reaches an origin that permits it, which MyService's own `/api/**` does for the
-SPA's origin alone. Below that, the id fields offer the
+**The last card in that lane is `Custom call`** — dashed, because it is the one card with no shape of
+its own: any method, any path **on MyService**, with the query, headers and body you type. Its second
+line is not a description but the call itself. What it does *not* have is a different destination —
+every card in this lane ends at the core, because everything in this lane is something arriving at
+the app, and it is [`POST /__admin/call`](#calling-the-app--post-__admincall) that makes it, so the
+beam, the count and the log row are the same kind of fact as Scan intake's. It is the escape hatch: every
+other form here is one delivery this console already knows how to make, and this is for the ones it
+does not model, or for the ones you want to make *wrong* on purpose — a submit carrying a body no
+real client would send, the same `Idempotency-Key` twice, a task started by somebody who never took
+it. The path field offers every path the app publishes, read from the app's own `/v3/api-docs`.
+Whatever the app calls in answer lights the right-hand side on its own, which is the whole picture in
+one press. Below that, the id fields offer the
 customers and accounts that exist, URLs in a response are clickable, and `⌘/Ctrl+Enter` fires the
 form you are in. It is `jarfish.html`, served from disk on each request, so editing it needs no
 restart.
@@ -113,7 +112,7 @@ cd orb && node server.mjs                       # or: ORB_PORT=8091 node server.
 | `ORB_RABBIT_URL` | `http://rabbitmq:15672` | use `http://localhost:15672` outside Docker |
 | `ORB_RABBIT_USER` / `ORB_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
 | `ORB_KAFKA_BROKER` | `kafka:9092` | simulation only; `localhost:9092` outside Docker |
-| `ORB_APP_URL` | `http://host.docker.internal:8080` | simulation only; where Scan intake posts |
+| `ORB_APP_URL` | `http://host.docker.internal:8080` | where Scan intake posts, and where `POST /__admin/call` calls |
 | `ORB_S3_CONNECT` | `host.docker.internal:9000` in compose | where to reach the object storage the app's presigned URLs name; unset, the URL's own host |
 | `ORB_QUEUE_INTAKE_TOPIC` / `ORB_FRENCH_QUEUE` / `ORB_ACCOUNT_OPERATIONS_TOPIC` | the `application.yaml` defaults | simulation only |
 
@@ -525,6 +524,44 @@ curl -X POST 'localhost:8090/__admin/simulate/deposit?amount=0.40'
 curl -X POST 'localhost:8090/__admin/simulate/deposit?amount=5000.00&credit=false'
 ```
 
+## Calling the app — `POST /__admin/call`
+
+The two sections above simulate a **modelled** delivery: each one knows what a document or an account
+operation looks like on the wire, and asks you only for the parts that vary. This one models nothing.
+It sends the method, path, headers and body you hand it, at MyService, and answers with the app's own
+status, bytes and content type — a use case that says 422 reads as a 422 here, not as a 200 wrapping
+one. A `502` is this server's, and means the call never left.
+
+```bash
+curl -X POST localhost:8090/__admin/call \
+  -H 'Content-Type: application/json' \
+  -d '{"method":"POST","path":"/api/tasks/<id>/start","body":{"agent":"ops-anna"}}'
+```
+
+| field | |
+|---|---|
+| `method` | default `GET` |
+| `path` | required, and on the app (`ORB_APP_URL`) — starting with `/` |
+| `headers` | `{"Idempotency-Key":"..."}`. `Content-Type` defaults to `application/json` when there is a body |
+| `body` | an object, or **a string sent byte for byte** — including one that is not JSON at all, which is how to ask an endpoint what it does with the malformed body a real client will send it one day |
+
+Two reasons it is a route here rather than a `fetch` in the console: the browser cannot make that
+call — the app allows the SPA's origin alone for `/api/**`
+(`myservice.web.cors.allowed-origins`) — and a call made from a browser tab is not traffic anything
+on the map ever saw. Coming through here it is one delivery like the rest: logged (as *the call it
+made*, not as the envelope it arrived in), counted, and drawn down the custom card's wire into the
+core.
+
+It deliberately **cannot reach the systems on the right**. Those are what MyService calls; a console
+that called Holds directly would be exercising this mock rather than the system it exists to
+stand around, and everything arriving at MyService should arrive the way something outside it would
+send it.
+
+`GET /__admin/call` answers with every path the app publishes, read live from its own
+`/v3/api-docs` — which is what Jarfish's path picker offers, so it can never be a second copy of a
+contract that changes with every controller. Everything under `/internal` is deliberately left out of
+that spec, and is still callable by typing it.
+
 ## Aging the world — `rewind.sh`
 
 The one thing no admin endpoint can fake is **time**: the waiting period (`registeredAt` + 1 month
@@ -617,6 +654,8 @@ it — recreate the stack for a clean slate.
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
 | `GET /__admin/simulate` · `POST /__admin/simulate/{claims\|scan-intake\|queue-intake\|partner-feed}` | [publish a document into the app](#simulating-inbound-documents) |
 | `POST /__admin/simulate/{deposit\|hold-release}` | [credit an account and announce it on Balances's feed](#simulating-account-operations) |
+| `POST /__admin/call` | [any call at all, on the app](#calling-the-app--post-__admincall), made from here because a browser cannot make it — its status and bytes come back as this call's |
+| `GET /__admin/call` | every path the app publishes, read live from its own `/v3/api-docs` |
 | `GET /` · `GET /__admin/jarfish` | Jarfish, the console — every endpoint here as a form |
 | `POST /__admin/rewind` | `{"days":35}`, optionally `customerId` or `orderId` — [age the world](#aging-the-world--rewindsh) without leaving the browser |
 | `GET|POST /__admin/customers` · `GET /__admin/customers/{id}` | [the world](#building-a-world): read it, add to it |

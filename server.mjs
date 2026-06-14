@@ -328,16 +328,31 @@ function record({ service, method, pathname, idempotencyKey, body, result, respo
 function recordInbound({ pathname, method, result, responseBody, started }) {
   const channels = deliveredChannels(pathname, result, responseBody ? tryParse(responseBody) : null);
   const took = Date.now() - started;
+  // A proxied custom call *is* the call it made, so the row names that rather than the envelope it
+  // arrived in: three of them would otherwise read as three identical `POST /__admin/call`s.
+  const made = result.delivered ?? null;
   channels.forEach((channel) =>
-    push({ service: channel, direction: 'in', method, path: pathname, status: result.status, tookMs: took, started }),
+    push({
+      service: channel,
+      direction: 'in',
+      method: made?.method ?? method,
+      path: made?.path ?? pathname,
+      status: result.status,
+      tookMs: took,
+      started,
+    }),
   );
 }
 
 const SIMULATED_DOCUMENTS = /^\/__admin\/simulate\/(claims?|scan-intake|queue-intake|partner-feed|manual)$/;
 const SIMULATED_FEED = /^\/__admin\/simulate\/(deposits?|hold-release)$/;
+const PROXIED_CALL = /^\/__admin\/call$/;
 
 /** Which channels this admin call actually pushed something through — none, for the rest of them. */
 function deliveredChannels(pathname, result, parsed) {
+  // The custom call is a delivery too, and `delivered` is the only thing that says so: its status
+  // is the app's, so a 502 from the app and a 502 from a call that never left look identical here.
+  if (PROXIED_CALL.test(pathname)) return result.delivered ? ['custom'] : [];
   if (SIMULATED_FEED.test(pathname)) {
     // Each record is its own Kafka delivery, with its own offset and so its own idempotency key.
     return result.status < 400 ? new Array(Number(parsed?.count) || 1).fill('deposit') : [];
