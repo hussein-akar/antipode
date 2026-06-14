@@ -46,6 +46,16 @@ const port = Number(process.env.ORB_PORT || 8090);
 const requestLogLimit = Number(process.env.ORB_REQUEST_LOG_LIMIT || 500);
 const requestLog = [];
 let sequence = 0;
+/**
+ * Counts that outlive the log's window.
+ *
+ * The log is the last 500 calls, which is the right size for *reading*. It is the wrong thing to
+ * count from: 100 documents through one channel is 100 deliveries plus every call the app makes
+ * answering them, so the burst rolls the log clean past its own beginning and a reader adding up
+ * rows reports the tail of it as the whole. These are incremented once per call and never trimmed,
+ * so `×100` is `×100` however fast it happened. `DELETE /__admin/requests` is the reset for both.
+ */
+const counters = { in: 0, out: 0, services: {} };
 
 const faults = () => storeFor('faults');
 
@@ -91,15 +101,31 @@ const adminRoutes = [
     method: 'GET',
     pattern: /^\/__admin\/requests$/,
     handler: ({ query }) => {
-      const filtered = query.service ? requestLog.filter((entry) => entry.service === query.service) : requestLog;
+      // `since` is for a reader that is *following* the log rather than looking at it: give me
+      // everything after the last one I saw. Polling for "the newest 60" quietly loses whatever
+      // arrived beyond 60 between two polls, which is exactly what a burst is.
+      const since = Number(query.since || 0);
+      const filtered = requestLog.filter(
+        (entry) => entry.seq > since && (!query.service || entry.service === query.service),
+      );
       return json(200, filtered.slice(-Number(query.limit || 50)));
     },
+  },
+  // The numbers alone, for a reader that wants them exact: the log answers *what* was called and
+  // this answers *how many*, and only the second one survives the burst that rolls the first.
+  {
+    method: 'GET',
+    pattern: /^\/__admin\/stats$/,
+    handler: () => json(200, { seq: sequence, ...counters }),
   },
   {
     method: 'DELETE',
     pattern: /^\/__admin\/requests$/,
     handler: () => {
       requestLog.length = 0;
+      counters.in = 0;
+      counters.out = 0;
+      counters.services = {};
       return empty(204);
     },
   },
@@ -329,6 +355,9 @@ function deliveredChannels(pathname, result, parsed) {
 function push({ started, ...entry }) {
   requestLog.push({ seq: (sequence += 1), at: new Date(started).toISOString(), ...entry });
   if (requestLog.length > requestLogLimit) requestLog.splice(0, requestLog.length - requestLogLimit);
+  const bucket = counters.services[entry.service] ?? (counters.services[entry.service] = { in: 0, out: 0 });
+  bucket[entry.direction] += 1;
+  counters[entry.direction] += 1;
 }
 
 const tryParse = (value) => {

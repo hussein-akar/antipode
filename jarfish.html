@@ -259,6 +259,7 @@
   .topo .ch.busy .card { stroke: var(--beam); }
   /* In the lane but not of it: no wire leaves this card, because where it lands is what you typed. */
   .topo .ch.loose .card { stroke-dasharray: 5 4; }
+  .topo .edge.loose { stroke-dasharray: 5 4; }
   .topo .ch.loose .sb { font-family: var(--mono); font-size: 9px; }
   .topo .core .card { fill: rgba(92, 184, 255, 0.06); stroke: rgba(92, 184, 255, 0.35); }
   .topo .core.hit .card { stroke: var(--beam); filter: url(#topo-glow); }
@@ -266,6 +267,10 @@
   .topo .bar-tick { fill: rgba(92, 184, 255, 0.55); }
   .topo .pulse { fill: var(--beam); filter: url(#topo-glow); }
   .topo .pulse.bad { fill: var(--down); }
+  /* A burst carries its own size. The label is punched out of the dot rather than written beside
+     it, so a wire with several going down it is still one thing to follow. */
+  .topo .pulse.many text { font-family: var(--mono); font-size: 8.5px; font-weight: 700; fill: #06121d; filter: none; }
+  .topo .pulse.many.bad text, .topo .pulse.many.warn text { fill: #1a0b0e; }
   .topo .pulse.warn { fill: var(--slow); }
   .topo .burst { fill: none; stroke: var(--down); stroke-width: 1.6; }
   .topo .lane { font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; fill: rgba(127, 147, 168, 0.75); }
@@ -1050,6 +1055,12 @@
     }
     const query = new URLSearchParams(pairs).toString();
     const body = (v.body ?? '').trim();
+    // What the server will log this as: no origin, no query — the pathname it matched a route on.
+    customSends.push({
+      method: v.method,
+      path: path.split('?')[0].replace(/^https?:\/\/[^/]+/, ''),
+      until: Date.now() + 12000,
+    });
     return {
       method: v.method,
       // Whatever is already in the path stays: `?a=1` typed there and `b=2` listed below are both
@@ -1060,6 +1071,17 @@
       headers: Object.keys(headers).length ? headers : undefined,
     };
   });
+
+  /**
+   * Calls the custom card has just made, so the map can tell them apart from the app's.
+   *
+   * The request log cannot: a reservation placed from this page and one placed by MyService are the same
+   * row, which is exactly the point of playing the world honestly. But *who made it* is a real
+   * difference and the map draws it — the app's call runs core → system, ours runs along the custom
+   * card's own wire, under the core, because the app never saw it. Matched on method and path, then
+   * spent, and expiring on their own so a call that never lands leaves nothing behind.
+   */
+  const customSends = [];
 
   /** A refusal that never left the browser, reported where a server's refusal would have been. */
   function fail(what, detail) {
@@ -1428,6 +1450,15 @@
   const SV = { x: 766, w: 250, h: 56, top: 30, gap: 16 };
   const CORE = { x: 420, y: 163, w: 200, h: 150 };
   const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: 112 };
+  /**
+   * The custom card's wire, and the waypoint it is routed through.
+   *
+   * It does **not** go to the core, because that is not where a custom call goes: it is our own
+   * request straight to the system, and the app never sees it. So the wire runs *under* MyService
+   * and comes up the right — a shape that says bypassed rather than through. Two cubics through
+   * `BUS`, which keeps it clear of the core whatever height its target sits at.
+   */
+  const BUS = { x: 600, y: 452 };
   /** One open system's calls, in a column of their own to the right of it. */
   const KID = { x: 1060, w: 290, h: 58, gap: 14 };
   /**
@@ -1444,6 +1475,10 @@
   const inAnchor = (i) => CORE.y + 28 + i * ((CORE.h - 56) / (WIRED.length - 1));
   const outAnchor = (i) => CORE.y + 25 + i * ((CORE.h - 50) / (SERVICES.length - 1));
   const curve = (x1, y1, x2, y2) => 'M' + x1 + ' ' + y1 + 'C' + (x1 + 78) + ' ' + y1 + ',' + (x2 - 78) + ' ' + y2 + ',' + x2 + ' ' + y2;
+  const busCurve = (y1, y2) =>
+    'M' + (CH.x + CH.w) + ' ' + y1 +
+    'C' + (CH.x + CH.w + 162) + ' ' + y1 + ',' + (BUS.x - 130) + ' ' + BUS.y + ',' + BUS.x + ' ' + BUS.y +
+    'C' + (BUS.x + 90) + ' ' + BUS.y + ',' + (SV.x - 60) + ' ' + y2 + ',' + SV.x + ' ' + y2;
   const round = (value) => Math.round(value * 10) / 10;
 
   const POWER = '<path class="ic" d="M0 -6.4V-2"/><path class="ic" d="M-4.2 -3.6A5.6 5.6 0 1 0 4.2 -3.6"/>';
@@ -1477,6 +1512,8 @@
     // Wires first, so the cards sit on top of where they land.
     '<g id="topo-wires">' +
     WIRED.map((c, i) => '<path class="edge" id="edge-in-' + c.key + '" d="' + curve(CH.x + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)) + '"/>').join('') +
+    // Aimed by what is typed in the custom card, and hidden while that is aimed at nothing.
+    '<path class="edge loose" id="edge-custom" d="" opacity="0"/>' +
     SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), SV.x, svY(i) + SV.h / 2) + '"/>').join('') +
     '</g>' +
 
@@ -1635,7 +1672,9 @@
   let rules = [];
   let polling = true;
   let watermark = 0; // the last log entry adopted, by sequence number
-  const calls = new Map();
+  let counts = {}; // service -> { in, out }, straight from the server's counters
+  let seen = {}; // the same, as of the previous tick — the difference is what to draw
+  let lastSeq = -1;
   const totals = { in: 0, out: 0 };
   const lastCall = new Map();
   const endpointStats = new Map(); // endpoint id -> { count, last }
@@ -1679,24 +1718,70 @@
   const endpointFor = (entry) =>
     (ENDPOINTS[entry.service] ?? []).find((endpoint) => endpoint.method === entry.method && endpoint.re.test(entry.path));
 
-  function applyLog(entries) {
-    // A log that has gone backwards is a server that restarted (or a `DELETE /__admin/requests`
-    // from somewhere else): its numbering starts again, and holding the old high-water mark would
-    // ignore every call from here on.
-    const newest = entries.length ? entries[entries.length - 1].seq : watermark;
-    if (newest < watermark) {
+  /** Ours, if one of the custom card's outstanding calls is this one — and then it is spent. */
+  function orderCustom(entry) {
+    const now = Date.now();
+    for (let i = customSends.length - 1; i >= 0; i -= 1) if (customSends[i].until <= now) customSends.splice(i, 1);
+    const at = customSends.findIndex((mark) => mark.method === entry.method && mark.path === entry.path);
+    if (at < 0) return false;
+    customSends.splice(at, 1);
+    return true;
+  }
+
+  /** Only while it is pointed somewhere: a wire that is not on the picture cannot carry a beam. */
+  const customAimed = () => document.getElementById('edge-custom').getAttribute('opacity') !== '0';
+
+  const worse = { ok: 0, warn: 1, bad: 2 };
+  const edgeIdFor = (service, inbound) => (inbound ? 'edge-in-' : 'edge-out-') + service;
+
+  /**
+   * A tick: the numbers from the counters, the detail from the rows, and one beam per wire.
+   *
+   * The two halves are separate on purpose. **Counts come from the server's counters**, which no
+   * window can roll past — asking the log for "the newest 60" and adding them up reported 57 of a
+   * hundred documents, because the other forty-three arrived between two polls along with every
+   * call the app made answering them. **Detail comes from the rows**, which is all it is for: what
+   * the last call was, which endpoint it hit, how long it took.
+   *
+   * And the beams are grouped rather than one-per-row. Forty-three identical dots down one wire is
+   * not forty-three things happening, it is one thing happening forty-three times, and it reads to
+   * anyone watching as a glitch. One dot, drawn bigger and carrying `×43`, is the same fact said
+   * once. Whatever the row window could not show us is added back to the wire it belonged to, so
+   * the beam is always as big as the number beside it.
+   */
+  function applyLog(entries, stats) {
+    // Numbering that has gone backwards is a server that restarted (or a `DELETE /__admin/requests`
+    // from somewhere else): holding the old high-water mark would ignore every call from here on.
+    if (stats.seq < watermark) {
       watermark = 0;
       primed = false;
+      seen = {};
     }
-    const fresh = entries.filter((entry) => entry.seq > watermark);
-    if (!fresh.length) return;
-    watermark = fresh[fresh.length - 1].seq;
-    for (const entry of fresh) beats.push(Date.parse(entry.at) || Date.now());
-    fresh.forEach((entry, i) => {
+    if (entries.length) watermark = entries[entries.length - 1].seq;
+    if (!entries.length && stats.seq === lastSeq) return;
+    lastSeq = stats.seq;
+
+    totals.in = stats.in;
+    totals.out = stats.out;
+    counts = stats.services;
+
+    const groups = new Map();
+    const rows = new Map(); // service|direction -> how many of them we were actually shown
+    const add = (edgeId, outcome, took, n) => {
+      const group = groups.get(edgeId) ?? { n: 0, outcome: 'ok', took: 0, endpoints: new Map() };
+      group.n += n;
+      if (worse[outcome] > worse[group.outcome]) group.outcome = outcome;
+      group.took = Math.max(group.took, took || 0);
+      groups.set(edgeId, group);
+      return group;
+    };
+
+    for (const entry of entries) {
       const outcome = outcomeOf(entry);
       const inbound = entry.direction === 'in';
-      totals[inbound ? 'in' : 'out'] += 1;
-      calls.set(entry.service, (calls.get(entry.service) ?? 0) + 1);
+      const bucket = entry.service + '|' + entry.direction;
+      rows.set(bucket, (rows.get(bucket) ?? 0) + 1);
+      beats.push(Date.parse(entry.at) || Date.now());
       if (!inbound) lastCall.set(entry.service, entry);
       const endpoint = inbound ? null : endpointFor(entry);
       if (endpoint) {
@@ -1705,37 +1790,75 @@
         stat.last = entry;
         endpointStats.set(endpoint.id, stat);
       }
-      // The first tick after a reload inherits a log that is history: adopt it, do not replay it.
-      if (!primed) return;
-      const flight = flightMs(entry.tookMs);
-      setTimeout(() => {
-        topoPulse(inbound ? 'edge-in-' + entry.service : 'edge-out-' + entry.service, outcome, entry.tookMs);
-        // Where the beam goes when a system is open: on down the wire of the call it was for. Not
-        // for a 5xx — that dot bursts halfway, and a card lighting up behind it would say the call
-        // arrived after the picture just said it never did.
-        if (endpoint && openKey === entry.service && outcome !== 'bad') {
-          setTimeout(() => {
-            topoPulse('kid-wire-' + endpoint.index, outcome, 120);
-            setTimeout(() => flashKid(endpoint, outcome), flightMs(120) * 0.9);
-          }, flight * 0.95);
-        }
-        if (inbound) setTimeout(() => flash(core), flight * 0.9);
-      }, Math.min(i, 9) * 70);
-    });
+      // Ours, and aimed somewhere, means the beam runs under the core on the custom card's own
+      // wire — the app never made this call and the picture should not say it did.
+      const ours = !inbound && orderCustom(entry) && customAimed();
+      const group = add(ours ? 'edge-custom' : edgeIdFor(entry.service, inbound), outcome, entry.tookMs, 1);
+      group.inbound = inbound;
+      group.service = entry.service;
+      // Kept per endpoint, not one per group: two calls on one system in one tick share a beam but
+      // are still two different questions once that system is open.
+      if (endpoint && outcome !== 'bad') {
+        const kid = group.endpoints.get(endpoint.id) ?? { endpoint, n: 0 };
+        kid.n += 1;
+        group.endpoints.set(endpoint.id, kid);
+      }
+    }
+
+    // The burst that outran the window. It has no rows, so it has no detail — only a size.
+    for (const [service, bucket] of Object.entries(counts)) {
+      for (const direction of ['in', 'out']) {
+        const missed = bucket[direction] - (seen[service]?.[direction] ?? 0) - (rows.get(service + '|' + direction) ?? 0);
+        if (missed <= 0) continue;
+        const inbound = direction === 'in';
+        const group = add(edgeIdFor(service, inbound), 'ok', 0, missed);
+        group.inbound = inbound;
+        group.service = service;
+        for (let i = 0; i < missed; i += 1) beats.push(Date.now());
+      }
+    }
+    seen = Object.fromEntries(Object.entries(counts).map(([key, bucket]) => [key, { ...bucket }]));
+
+    // The first tick after a reload inherits a log that is history: adopt it, do not replay it.
+    if (primed) {
+      let i = 0;
+      for (const [edgeId, group] of groups) {
+        const flight = flightMs(group.took);
+        setTimeout(() => {
+          topoPulse(edgeId, group.outcome, group.took, group.n);
+          // Where the beam goes when a system is open: on down the wire of the call it was for. Not
+          // for a 5xx — that dot bursts halfway, and a card lighting up behind it would say the call
+          // arrived after the picture just said it never did.
+          if (openKey === group.service) {
+            for (const kid of group.endpoints.values()) {
+              setTimeout(() => {
+                topoPulse('kid-wire-' + kid.endpoint.index, group.outcome, 120, kid.n);
+                setTimeout(() => flashKid(kid.endpoint, group.outcome), flightMs(120) * 0.9);
+              }, flight * 0.95);
+            }
+          }
+          if (group.inbound) setTimeout(() => flash(core), flight * 0.9);
+        }, Math.min(i, 9) * 70);
+        i += 1;
+      }
+    }
     paintTelemetry();
     primed = true;
   }
+
+  /** A key is a channel or a system, never both, so the two directions add up to its one number. */
+  const countOf = (key) => (counts[key]?.in ?? 0) + (counts[key]?.out ?? 0);
 
   /** Every number the log put on the picture — redrawn whole, since a system opens without a call. */
   function paintTelemetry() {
     inCount.textContent = totals.in;
     outCount.textContent = totals.out;
     for (const channel of WIRED) {
-      const count = calls.get(channel.key) ?? 0;
+      const count = countOf(channel.key);
       document.getElementById('count-' + channel.key).textContent = count ? '×' + count : '';
     }
     for (const service of SERVICES) {
-      const count = calls.get(service.key) ?? 0;
+      const count = countOf(service.key);
       document.getElementById('count-' + service.key).textContent = count ? '×' + count : '';
       const tel = document.getElementById('tel-' + service.key);
       const last = lastCall.get(service.key);
@@ -1850,15 +1973,35 @@
     return element;
   }
 
-  function topoPulse(edgeId, outcome, took) {
+  /**
+   * One call down a wire — or, with `count` above one, the several that went down it together.
+   *
+   * A burst is drawn as *one* dot, grown with the log of its size and carrying the number, rather
+   * than as that many identical dots. The second reads as a stutter to anyone watching, and it
+   * cannot say how many anyway once they overlap; this says it in the one place the eye is already
+   * following. Growth is logarithmic and capped, so ×10 and ×1000 are both legibly a lot without
+   * either of them swallowing the card it is heading for.
+   */
+  function topoPulse(edgeId, outcome, took, count = 1) {
     const path = document.getElementById(edgeId);
     if (!path || reducedMotion || !polling) return;
     // A call that never arrived stops where it died; one that was refused still made it there.
     const stop = outcome === 'bad' ? 0.58 : 1;
     const flight = flightMs(took);
-    const dot = document.createElementNS(SVGNS, 'circle');
-    dot.setAttribute('r', '3.4');
-    dot.setAttribute('class', 'pulse' + (outcome === 'ok' ? '' : ' ' + outcome));
+    const many = count > 1;
+    const dot = document.createElementNS(SVGNS, many ? 'g' : 'circle');
+    dot.setAttribute('class', 'pulse' + (outcome === 'ok' ? '' : ' ' + outcome) + (many ? ' many' : ''));
+    if (many) {
+      const disc = document.createElementNS(SVGNS, 'circle');
+      disc.setAttribute('r', String(Math.min(14, 5.4 + Math.log2(count) * 2.1)));
+      const label = document.createElementNS(SVGNS, 'text');
+      label.setAttribute('y', '2.9');
+      label.setAttribute('text-anchor', 'middle');
+      label.textContent = '×' + count;
+      dot.append(disc, label);
+    } else {
+      dot.setAttribute('r', '3.4');
+    }
     const motion = begin(document.createElementNS(SVGNS, 'animateMotion'));
     motion.setAttribute('dur', flight + 'ms');
     motion.setAttribute('fill', 'reservation');
@@ -2050,11 +2193,38 @@
 
   const valuesFor = (key) => savedValues.get(key) ?? shipped.get(formFor(key).id);
 
+  /** Redraw the custom wire at the system it now points to, or take it away. */
+  function aimCustom(service) {
+    const wire = document.getElementById('edge-custom');
+    const index = SERVICES.findIndex((entry) => entry.key === service);
+    wire.setAttribute('opacity', index < 0 ? '0' : '1');
+    if (index < 0) return;
+    wire.setAttribute('d', busCurve(chY(CHANNELS.length - 1) + CH.h / 2, svY(index) + SV.h / 2));
+  }
+
+  /**
+   * Which system answers this call — the one whose route matches, or none.
+   *
+   * `ENDPOINTS` is the same list `services/<system>.mjs` implements, so "no match here" is "this
+   * server would 404 that", which is worth seeing *before* pressing send: the wire goes out. A
+   * `/__admin` path never matches on purpose — that is a call to this server about the world, not
+   * a call to anything in it, and there is no node on the map for it to land on.
+   */
+  function customTarget(values) {
+    const path = (values.path ?? '').trim().split('?')[0].replace(/^https?:\/\/[^/]+/, '');
+    if (!path || path.startsWith('/__admin')) return null;
+    for (const [service, endpoints] of Object.entries(ENDPOINTS)) {
+      if (endpoints.some((endpoint) => endpoint.method === values.method && endpoint.re.test(path))) return service;
+    }
+    return null;
+  }
+
   /** What the custom card is currently pointed at — its own second line, since it has no fixed one. */
   function paintCustom() {
     const form = document.getElementById('f-custom');
     const label = document.getElementById('sub-custom');
     const values = popKey === 'custom' ? snapshot(form) : valuesFor('custom');
+    aimCustom(customTarget(values));
     const text = values.method + ' ' + ((values.path ?? '').trim() || '(no path)');
     label.textContent = text;
     let shown = text;
@@ -2239,7 +2409,10 @@
     await send('DELETE', '/__admin/requests');
     totals.in = 0;
     totals.out = 0;
-    calls.clear();
+    counts = {};
+    seen = {};
+    lastSeq = -1;
+    watermark = 0;
     lastCall.clear();
     endpointStats.clear();
     beats.length = 0;
@@ -2262,12 +2435,15 @@
 
   async function topoTick() {
     try {
-      const [faultsResponse, logResponse] = await Promise.all([
+      // `since` rather than a window: everything that has happened since the last tick, however
+      // much that is, capped by what the server still reservations. The counters cover the rest.
+      const [faultsResponse, logResponse, statsResponse] = await Promise.all([
         fetch('/__admin/faults'),
-        fetch('/__admin/requests?limit=60'),
+        fetch('/__admin/requests?since=' + watermark + '&limit=400'),
+        fetch('/__admin/stats'),
       ]);
       if (faultsResponse.ok) applyRules((await faultsResponse.json()).rules ?? []);
-      if (logResponse.ok) applyLog(await logResponse.json());
+      if (logResponse.ok && statsResponse.ok) applyLog(await logResponse.json(), await statsResponse.json());
       drawSpark();
     } catch {
       // The mock server is down or restarting: the map goes quiet rather than throwing every 1.2s.

@@ -51,7 +51,12 @@ middle, the channels that call it on the left, the six systems it calls on the r
 lamp. Every call travels its wire as it happens, at the speed it actually took, so a slow system is
 something you watch rather than read — and it travels **in both directions**, because a document
 pushed through Scan intake is traffic too: the core counts `in` and `out` separately, and `reset counts`
-empties the log they are read from. **Clicking a system fans out the calls we make on it**, each on
+zeroes them. **A burst is one dot, not a hail of them**: several calls down the same wire in the same
+tick arrive as a single larger dot carrying `×43`, because forty-three identical dots is not
+forty-three things happening, it is one thing happening forty-three times, and it reads as a glitch
+to anyone watching. The numbers beside the cards come from the server's own counters rather than
+from counting rows, so `count=100` says `×100` — the log holds the last 500 calls, and a hundred
+documents plus everything the app does about them rolls straight past that. **Clicking a system fans out the calls we make on it**, each on
 its own wire to the right: what it is, who in the app makes it, how many times and what the last one
 answered — click one for that call in full, idempotency key included. The power button breaks a
 call, or the whole system if you press the one on its card; the clock makes it slow; `down` and
@@ -72,10 +77,13 @@ documents leaves Scan intake at one. What it configures is the **document**; the
 (the channel says, except on a manual upload, where an agent chooses).
 
 **The last card in that lane is `Custom call`** — dashed, because it is in the lane without being of
-it: any method, any path on this server, with the query, headers and body you type, and so no wire
-into the core, because where it lands is what you typed. Its second line is not a description but the
-call itself, and the call is a call like any other — hit `/api/holds` and Holds's wire on the
-right lights up exactly as it does for the app. It is the escape hatch: every other form here is one
+it: any method, any path on this server, with the query, headers and body you type. Its second line
+is not a description but the call itself, and its wire is aimed by that: type a path and it swings to
+whichever system answers it, running *under* MyService and up the right-hand side, because that is
+what a custom call does — it goes straight to the system and the app never sees it. A path nothing
+here answers takes the wire away, which is worth seeing before you press send. The beam runs on that
+wire rather than the app's, so a demo can tell "we called Holds" from "MyService called
+Holds" — the request log cannot, and should not. It is the escape hatch: every other form here is one
 call this console already knows about, and this is for the ones it does not, or for the ones you want
 to make *wrong* on purpose — a hold with no amount, the same `Idempotency-Key` twice, a body that is
 not JSON at all (typed as it is, sent as it is). Paths are relative to `:8090`; an absolute URL is
@@ -602,8 +610,9 @@ it — recreate the stack for a clean slate.
 |---|---|
 | `GET /__admin/state` · `GET|PUT /__admin/state/{system}` | read / replace state |
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to `seed/` |
-| `GET /__admin/requests?service=&limit=` | every call over the wire in either direction (in memory, last 500) |
-| `DELETE /__admin/requests` | clear the log — which is where Jarfish's counts come from, so it is also the reset |
+| `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, last 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with |
+| `GET /__admin/stats` | the numbers alone: `in`, `out`, and both per system, from counters the log's window cannot roll past |
+| `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind Jarfish's `reset counts` |
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
 | `GET /__admin/simulate` · `POST /__admin/simulate/{claims\|scan-intake\|queue-intake\|partner-feed}` | [publish a document into the app](#simulating-inbound-documents) |
 | `POST /__admin/simulate/{deposit\|hold-release}` | [credit an account and announce it on Balances's feed](#simulating-account-operations) |
