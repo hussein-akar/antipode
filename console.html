@@ -84,6 +84,10 @@
     min-width: 0;
   }
   textarea { font-family: var(--mono); font-size: 12px; width: 100%; }
+  details.more { margin-top: 10px; }
+  details.more > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); user-select: none; }
+  details.more > summary:hover { color: var(--ink); }
+  details.more > .row { margin-top: 8px; }
   /* A field the channel decides for you, rather than one you left alone. */
   select:disabled { color: var(--muted); background: var(--bg); opacity: 1; cursor: not-allowed; }
   input[type="checkbox"] { width: auto; justify-self: start; height: 30px; }
@@ -1812,12 +1816,19 @@
     const wide = el('div', 'row');
     wide.style.marginTop = '10px';
 
+    // Everything a channel *can* be told, folded into two groups: the answers somebody actually
+    // changes, and the ones that only exist so an invented value can be pinned. A form that invents
+    // most of itself grows a lot of the second kind, and putting all thirty on the card would bury
+    // the three that matter.
+    const more = el('div', 'row');
+    const moreWide = el('div', 'row');
+    moreWide.style.marginTop = '10px';
+
     for (const field of channel.fields) {
       const { wrap, wide: isWide } = control(field);
-      if (isWide) {
-        wrap.style.flex = '1';
-        wide.append(wrap);
-      } else row.append(wrap);
+      const into = field.advanced ? (isWide ? moreWide : more) : isWide ? wide : row;
+      if (isWide) wrap.style.flex = '1';
+      into.append(wrap);
     }
     if (!channel.fields.some((field) => field.name === 'count')) {
       const { wrap } = control({ name: 'count', label: 'count', type: 'number', default: 1, width: 'sm', options: [] });
@@ -1825,6 +1836,14 @@
     }
     form.append(row);
     if (wide.childElementCount) form.append(wide);
+    if (more.childElementCount || moreWide.childElementCount) {
+      const box = el('details', 'more');
+      const summary = el('summary', null, (more.childElementCount + moreWide.childElementCount) + ' more, invented unless you set them');
+      box.append(summary);
+      if (more.childElementCount) box.append(more);
+      if (moreWide.childElementCount) box.append(moreWide);
+      form.append(box);
+    }
     // Last, always. It used to sit at the end of the first row, which put "Send" above the overrides
     // box on any channel that had one — a button before the last thing it sends.
     const go = el('div', 'row');

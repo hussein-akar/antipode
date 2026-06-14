@@ -730,6 +730,12 @@
           "type": "{{ values.type }}",
           "orderId": "ORD-{{ pad(1000 + i, 6) }}",
           "customerId": "{{ values.customerId }}",
+          "customer": {
+            "name": "{{ values.customer.fullName }}",
+            "email": "{{ values.customer.email }}",
+            "city": "{{ values.customer.city }}",
+            "country": "{{ values.customer.country }}"
+          },
           "amount": "{{ decimal(values.amount) }}",
           "currency": "{{ values.currency }}",
           "occurredAt": "{{ now() }}"
@@ -758,32 +764,49 @@
             {
               "value": "ORDER_REFUNDED",
               "label": "ORDER_REFUNDED"
+            },
+            {
+              "value": "random",
+              "label": "random"
             }
           ],
-          "default": "ORDER_PLACED",
-          "hint": "",
+          "default": "random",
+          "hint": "blank or `random` picks one",
           "width": "",
-          "showWhen": null
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
         },
         {
           "name": "customerId",
           "label": "customerId",
           "type": "text",
           "options": [],
-          "default": "5c9f1a2e-0000-4000-8000-000000000001",
-          "hint": "",
-          "width": "",
-          "showWhen": null
+          "default": "",
+          "hint": "blank invents one, stable for this seed",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "uuid"
+          }
         },
         {
           "name": "amount",
           "label": "amount",
           "type": "text",
           "options": [],
-          "default": "49.90",
-          "hint": "",
+          "default": "",
+          "hint": "blank invents one between 5 and 500",
           "width": "sm",
-          "showWhen": null
+          "showWhen": null,
+          "invent": {
+            "as": "amount",
+            "args": {
+              "min": 5,
+              "max": 500
+            }
+          }
         },
         {
           "name": "currency",
@@ -794,6 +817,23 @@
           "hint": "",
           "width": "sm",
           "showWhen": null
+        },
+        {
+          "name": "customer",
+          "label": "customer",
+          "type": "json",
+          "options": [],
+          "default": "",
+          "hint": "a whole coherent person, for the fields below",
+          "width": "",
+          "showWhen": null,
+          "advanced": true,
+          "invent": {
+            "as": "person",
+            "args": {
+              "locale": "EN"
+            }
+          }
         }
       ],
       "defaults": {},
@@ -822,7 +862,7 @@
           "type": "{{ values.type }}",
           "customerId": "{{ values.customerId }}",
           "payload": {
-            "sku": "{{ values.sku }}",
+            "sku": "SKU-{{ values.sku }}",
             "quantity": "{{ values.quantity }}"
           },
           "occurredAt": "{{ now() }}"
@@ -847,42 +887,65 @@
             {
               "value": "STOCK_RELEASED",
               "label": "STOCK_RELEASED"
+            },
+            {
+              "value": "random",
+              "label": "random"
             }
           ],
-          "default": "STOCK_RESERVED",
+          "default": "random",
           "hint": "",
           "width": "",
-          "showWhen": null
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
         },
         {
           "name": "customerId",
           "label": "customerId",
           "type": "text",
           "options": [],
-          "default": "5c9f1a2e-0000-4000-8000-000000000001",
-          "hint": "",
-          "width": "",
-          "showWhen": null
+          "default": "",
+          "hint": "blank invents one",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "uuid"
+          }
         },
         {
           "name": "sku",
           "label": "sku",
           "type": "text",
           "options": [],
-          "default": "SKU-1",
-          "hint": "",
+          "default": "",
+          "hint": "blank invents one",
           "width": "sm",
-          "showWhen": null
+          "showWhen": null,
+          "invent": {
+            "as": "alnum",
+            "args": {
+              "length": 6
+            }
+          }
         },
         {
           "name": "quantity",
           "label": "quantity",
           "type": "number",
           "options": [],
-          "default": 1,
+          "default": "",
           "hint": "",
           "width": "sm",
-          "showWhen": null
+          "showWhen": null,
+          "invent": {
+            "as": "int",
+            "args": {
+              "min": 1,
+              "max": 12
+            }
+          }
         }
       ],
       "defaults": {},

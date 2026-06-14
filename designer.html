@@ -286,7 +286,21 @@
   input.mono, select.mono { font-family: var(--mono); font-size: 12px; }
   input[type="checkbox"] { width: auto; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
-  .grid3 { display: grid; grid-template-columns: 80px 1fr 1fr; gap: 0 8px; }
+  /* Fixed where the content is fixed: a method is a word and a latency is a small number, so neither
+     grows to a third of the window just because the row got wider. The path takes the slack. */
+  .grid3 { display: grid; grid-template-columns: 116px minmax(240px, 1fr) 150px; gap: 0 10px; }
+
+  /* A cell with a two-line hint used to make its neighbours' inputs sit at a different height than
+     its own. Sharing the row tracks lines up label with label and input with input, whatever the
+     hints below them do. */
+  .grid2, .grid3 { align-items: start; }
+  @supports (grid-template-rows: subgrid) {
+    .grid2 > label.field, .grid3 > label.field {
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+      row-gap: 3px;
+    }
+  }
   .inline { display: flex; gap: 8px; align-items: center; margin-bottom: 9px; flex-wrap: wrap; }
   .inline label.field { margin: 0; }
 
@@ -329,19 +343,113 @@
   /* ---- drawer ------------------------------------------------------------------------------- */
   .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 40; }
   .scrim[hidden] { display: none; }
+  /**
+   * Docked to the bottom, not the side.
+   *
+   * Everything in here is rows of labelled controls, and a row wants width. A 720px panel on the
+   * right had to stack `method` `path` `latency` into three narrow columns and wrap their hints;
+   * across the full window the same row is legible at a glance. It also keeps the map in view above
+   * rather than hiding the half of the screen you are editing against.
+   */
   .drawer {
     position: fixed;
-    top: 0;
+    left: 0;
     right: 0;
     bottom: 0;
-    width: min(720px, 96vw);
+    height: min(68vh, 720px);
     background: var(--card);
-    border-left: 1px solid var(--line);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -10px 34px rgba(0, 0, 0, .13);
     z-index: 41;
     display: flex;
     flex-direction: column;
   }
   .drawer[hidden] { display: none; }
+  /* A table of fields is as tall as it has rows. Four should not reserve most of the window, and
+     twenty should still stop before they swallow it — so: fit the content, up to a cap.
+     The endpoint editor keeps a fixed height on purpose; its tabs hold different amounts, and a
+     panel that resized itself every time you changed tab would be worse than one that is too tall. */
+  .drawer.wide {
+    height: auto;
+    min-height: 240px;
+    max-height: min(86vh, 980px);
+  }
+
+  /* Drag the top edge when the default height is not the one this endpoint needs. */
+  .drawer > .grip {
+    flex: none;
+    height: 10px;
+    cursor: ns-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--sunk);
+    border-bottom: 1px solid var(--line);
+    touch-action: none;
+  }
+  .drawer > .grip::before {
+    content: '';
+    width: 46px;
+    height: 3px;
+    border-radius: 3px;
+    background: var(--line);
+  }
+  .drawer > .grip:hover::before { background: var(--accent); }
+
+  /* ---- a form's fields, one row each ---------------------------------------------------------
+     The column headings are stated once at the top instead of four labels per field, which is what
+     turned eight fields into a page of scrolling in a 400px rail. */
+  .fieldrows { display: grid; gap: 6px; }
+  .fieldrows > .head,
+  .fieldrows > .row {
+    display: grid;
+    grid-template-columns: 1.1fr 0.85fr 1.1fr 1fr 1.5fr auto;
+    gap: 8px;
+    align-items: center;
+  }
+  .fieldrows > .head {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: .7px;
+    color: var(--muted);
+    padding: 0 9px 2px;
+  }
+  .fieldrows > .row {
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 9px;
+  }
+  .fieldrows > .row:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+  .fieldrows .acts { display: flex; gap: 4px; justify-content: flex-end; }
+  /* `options` only exists for a select, so it takes a second line rather than a column that is
+     empty on every other row. */
+  .fieldrows .extra { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+  .fieldrows .extra > span { font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
+  .fieldrows .flag { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  /* One argument of an inventor: its name, then its input, kept narrow so several fit on the line. */
+  .fieldrows .arg { display: flex; align-items: center; gap: 5px; }
+  .fieldrows .arg > span { font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
+  .fieldrows .arg > input { width: 88px; }
+  .fieldrows .extra > .why { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fieldsum > .item > .inv { font: 10.5px var(--mono); color: var(--accent); }
+
+  /* What the rail shows instead of the editor: enough to recognise the form, not enough to edit. */
+  .fieldsum { display: grid; gap: 4px; }
+  .fieldsum > .item {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .fieldsum > .item:hover { border-color: var(--accent); }
+  .fieldsum > .item code { font: 11px var(--mono); color: var(--muted); flex: 1; }
+  .fieldsum > .item span { font: 10.5px var(--mono); color: var(--muted); }
   .drawer > .head {
     display: flex;
     align-items: center;
@@ -350,10 +458,12 @@
     border-bottom: 1px solid var(--line);
   }
   .drawer > .head b { font-size: 13.5px; flex: 1; }
-  .drawer > .body { flex: 1; overflow: auto; padding: 14px; }
-  .drawer > .foot { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
+  .drawer > .body { flex: 1; overflow: auto; padding: 14px 18px; }
+  .drawer > .foot { display: flex; gap: 8px; align-items: center; padding: 10px 18px; border-top: 1px solid var(--line); }
+  /* A sentence is still a sentence at 1500px, and nobody reads one that wide. */
+  .drawer > .body p { max-width: 92ch; }
 
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: -14px -14px 14px; padding: 0 14px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: -14px -18px 14px; padding: 0 18px; }
   .tabs button {
     background: transparent;
     color: var(--muted);
@@ -496,6 +606,7 @@
 
 <div class="scrim" id="scrim" hidden></div>
 <div class="drawer" id="drawer" hidden>
+  <div class="grip" id="drawer-grip" title="drag to resize"></div>
   <div class="head">
     <b id="drawer-title">Endpoint</b>
     <span class="chip" id="drawer-chip" hidden></span>
@@ -730,7 +841,7 @@
    * exactly where the live map puts it. If these two ever disagreed, arranging the topology would
    * become guesswork — you would be tidying one picture to make a different one look right.
    */
-  const SIZE = { service: { w: 250, h: 56 }, channel: { w: 214, h: 52 } };
+  const SIZE = { service: { w: 280, h: 64 }, channel: { w: 214, h: 52 } };
   const LANE = { channel: { x: 24, top: 58, gap: 15 }, service: { x: 766, top: 30, gap: 16 } };
   const PADDING = 90;
 
@@ -834,7 +945,7 @@
         style: { left: `${core.layout.x}px`, top: `${core.layout.y}px`, width: `${core.layout.w}px`, height: `${core.layout.h}px`, alignItems: 'center', textAlign: 'center' },
         'data-kind': 'core',
         onpointerdown: startDrag,
-        onclick: () => select('core'),
+        onclick: () => { if (!cameFromDrag()) select('core'); },
       },
       h('b', {}, core.name),
       h('span', {}, core.sub || 'the service under test'),
@@ -852,7 +963,7 @@
         'data-kind': 'service',
         'data-key': service.key,
         onpointerdown: startDrag,
-        onclick: () => select('service', service.key),
+        onclick: () => { if (!cameFromDrag()) select('service', service.key); },
         ondblclick: () => addEndpoint(service),
       },
       h('span', { class: 'tag' }, endpoints ? `${endpoints} call${endpoints === 1 ? '' : 's'}` : 'no calls'),
@@ -870,7 +981,7 @@
         'data-kind': 'channel',
         'data-key': channel.key,
         onpointerdown: startDrag,
-        onclick: () => select('channel', channel.key),
+        onclick: () => { if (!cameFromDrag()) select('channel', channel.key); },
       },
       h('span', { class: 'tag' }, channel.kind),
       h('b', {}, channel.name),
@@ -889,6 +1000,18 @@
    * delete the very node the gesture is attached to, taking its pointer capture and its listeners
    * with it, so the card would jump one grid step and then sit still until you pressed again.
    */
+  /**
+   * A pointer-up after a drag is followed by a click, and a click selects.
+   *
+   * That was harmless while selecting only redrew the rail. It is not harmless now that selecting a
+   * channel opens its form: moving a card would put a drawer over the map you were arranging. The
+   * moment of the last real drag is remembered instead of a flag, because the click after a drag
+   * sometimes never arrives — the card is re-rendered out from under it — and a flag nobody clears
+   * would then swallow the next genuine one.
+   */
+  let draggedAt = 0;
+  const cameFromDrag = () => Date.now() - draggedAt < 400;
+
   function startDrag(event) {
     if (event.button !== 0) return;
     const node = event.currentTarget;
@@ -924,7 +1047,10 @@
       node.classList.remove('dragging');
       // The lane zones and the tree were left behind by the drag; one full pass at the end squares
       // everything up and marks the config unsaved.
-      if (from.moved) commit(false);
+      if (from.moved) {
+        draggedAt = Date.now();
+        commit(false);
+      }
     };
     node.addEventListener('pointermove', move);
     node.addEventListener('pointerup', done);
@@ -1159,9 +1285,21 @@
   // The outline, and what is selected
   // ---------------------------------------------------------------------------------------------
 
+  /**
+   * Select a thing — and, for a channel, put its form on the table.
+   *
+   * A channel's fields *are* the channel, from the console's point of view: everything else about it
+   * (where it sends, over what wire) is set once and never looked at again, while the form is what
+   * you come back to. Making that one click away, behind an `edit` button on a summary of the thing
+   * it summarises, put the work one step further from the thing you clicked to do it.
+   */
   function select(kind, key) {
     state.selection = { kind, key };
     renderAll(true);
+    if (kind !== 'channel') return;
+    const channel = find('channel', key);
+    // A channel with no form has nothing to show yet; the rail's `+ field` starts one.
+    if (channel?.fields.length) openFields(channel, FORM_TITLE, undefined, channel.name);
   }
 
   const resolveSelection = () => {
@@ -1506,7 +1644,7 @@
       picker('kind', channel.kind, state.schema.channelKinds, (value) => { channel.kind = value; commit(true); }, { hint: 'the wire it goes down' }),
       picker('generator', channel.generator, generators, (value) => { channel.generator = value; commit(true); }, {
         mono: true,
-        hint: 'a named payload maker from a behaviour pack, for documents no template can build',
+        hint: 'a payload maker from a behaviour pack \u2014 the last resort, for a document that has to read another service, upload a file, or make several calls in order. A body template whose fields invent themselves reaches most of the rest.',
       }),
     );
 
@@ -1548,7 +1686,9 @@
             h('code', {}, 'values'),
             ' and the delivery number in ',
             h('code', {}, 'i'),
-            '. Sending 200 renders 200 different payloads, not one payload 200 times.',
+            '. Sending 200 renders 200 different payloads, not one payload 200 times \u2014 give the fields below an ',
+            h('code', {}, 'invents'),
+            ' and the answers vary too, reproducibly from the run seed.',
           ),
           jsonArea('', channel.request.body, (value) => { channel.request.body = value; commit(false); }, {
             rows: 10,
@@ -1558,7 +1698,7 @@
       );
     }
 
-    parts.push(fieldsBox(channel), removeChannelButton(channel));
+    parts.push(fieldsBox(channel, undefined, undefined, channel.name), removeChannelButton(channel));
     return parts;
   }
 
@@ -1695,7 +1835,7 @@
                 hint: 'optional. Leave blank and the record is the form\'s answers. Set it when the record is not an object of fields — a list of labels, say.',
               }),
               toggle('read-only', collection.readOnly, (value) => { collection.readOnly = value; commit(true); }, 'a table to look at; the app writes it, not you'),
-              collection.readOnly ? null : fieldsBox(collection, 'fields on a record', 'No fields, so nothing can be added through a form. Give it the fields a record has.'),
+              collection.readOnly ? null : fieldsBox(collection, 'fields on a record', 'No fields, so nothing can be added through a form. Give it the fields a record has.', collection.label || collection.key),
             ),
           )
         : [
@@ -1724,46 +1864,219 @@
     );
   }
 
-  function fieldsBox(owner, title, hint) {
+  /** Bare controls, for the row editor: the column heading is stated once, so the cell is the input
+   *  and nothing else. `field()` and `picker()` still carry their own labels everywhere else. */
+  const bareInput = (value, onChange, options = {}) =>
+    h('input', {
+      value: value ?? '',
+      type: options.type ?? 'text',
+      placeholder: options.placeholder ?? null,
+      title: options.title ?? null,
+      class: options.mono ? 'mono' : '',
+      oninput: (event) => onChange(options.type === 'number' ? Number(event.target.value) : event.target.value),
+    });
+
+  const barePicker = (value, choices, onChange) =>
+    h(
+      'select',
+      { onchange: (event) => onChange(event.target.value) },
+      ...choices.map((choice) => {
+        const entry = typeof choice === 'object' ? choice : { value: choice, label: String(choice) };
+        return h('option', { value: String(entry.value), selected: String(value) === String(entry.value) }, entry.label);
+      }),
+    );
+
+  const blankField = (n) => ({ name: 'field' + n, label: 'field', type: 'text', options: [], default: '', hint: '', width: '', showWhen: null, invent: null, advanced: false });
+
+  /**
+   * The second line of a field row: what it fills itself in with when nobody answered it.
+   *
+   * The list of inventors and the arguments each one takes are served by `/__admin/config/schema`,
+   * not written here — adding one to `lib/invent.mjs` should reach this picker without an edit, the
+   * same bargain the function list already makes. Choosing one redraws the row, because a different
+   * inventor has different arguments and so a different set of cells.
+   */
+  function inventRow(entry, redraw) {
+    const catalogue = state.schema.inventors ?? [];
+    if (!catalogue.length) return null;
+    const chosen = catalogue.find((inventor) => inventor.name === entry.invent?.as) ?? null;
+
+    // Numbers written as numbers: `min: 500` in the file rather than `min: "500"`. Every inventor
+    // coerces anyway, but a config is something a person reads.
+    const put = (name, raw) => {
+      const args = entry.invent.args ?? (entry.invent.args = {});
+      if (raw === '') delete args[name];
+      else args[name] = raw.trim() !== '' && !Number.isNaN(Number(raw)) ? Number(raw) : raw;
+      commit(false);
+    };
+
+    return h(
+      'div',
+      { class: 'extra' },
+      h('span', {}, 'invents'),
+      barePicker(
+        entry.invent?.as ?? '',
+        [{ value: '', label: 'nothing \u2014 sends the default as-is' }, ...catalogue.map((inventor) => inventor.name)],
+        (value) => {
+          entry.invent = value ? { as: value, args: entry.invent?.as === value ? entry.invent.args : {} } : null;
+          redraw(false);
+        },
+      ),
+      ...(chosen?.args ?? []).map((arg) =>
+        h(
+          'label',
+          { class: 'arg' },
+          h('span', {}, arg.name),
+          bareInput(entry.invent.args?.[arg.name] ?? '', (value) => put(arg.name, value), { mono: true, placeholder: arg.hint || '', title: arg.hint || '' }),
+        ),
+      ),
+      h(
+        'label',
+        { class: 'flag', title: 'the console folds this away until somebody opens it' },
+        h('input', {
+          type: 'checkbox',
+          checked: entry.advanced === true,
+          onchange: (event) => { entry.advanced = event.target.checked; commit(false); },
+        }),
+        h('span', {}, 'folded'),
+      ),
+      chosen ? h('span', { class: 'why' }, chosen.hint) : null,
+    );
+  }
+
+  const FORM_TITLE = 'the form the console asks';
+
+  /**
+   * In the rail: what the form is, not how to change it.
+   *
+   * The editor used to live here as one tall card per field — four stacked labelled inputs each, in a
+   * 400px column. Six fields was a page of scrolling to compare two names, which is the one thing you
+   * are always doing when you write a form. The rail now names them and the drawer edits them.
+   *
+   * There is no `edit` button on it: selecting a channel opens its form already, and a collection's
+   * rows open theirs. A button whose only job is to reach the thing directly under it is a step you
+   * have to take to get where you already were. `+ field` stays for the empty case, because a form
+   * with nothing in it has no row to click.
+   */
+  function fieldsBox(owner, title, hint, context) {
+    const name = title ?? FORM_TITLE;
+    const open = () => openFields(owner, name, hint, context);
     return listBox(
-      title ?? 'the form the console asks',
+      name,
       owner.fields.length
-        ? owner.fields.map((entry, index) =>
+        ? [
             h(
               'div',
-              { class: 'box', style: { background: 'var(--bg)' } },
-              h(
-                'header',
-                {},
-                h('b', {}, entry.label || entry.name),
-                h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { owner.fields.splice(index - 1, 0, owner.fields.splice(index, 1)[0]); commit(true); } }, 'up'),
-                h('button', { class: 'danger tiny', type: 'button', onclick: () => { owner.fields.splice(index, 1); commit(true); } }, 'remove'),
+              { class: 'fieldsum' },
+              ...owner.fields.map((entry) =>
+                h(
+                  'div',
+                  { class: 'item', onclick: open, title: 'edit this form' },
+                  h('b', {}, entry.label || entry.name),
+                  h('code', {}, entry.name),
+                  h('span', {}, entry.type),
+                  entry.invent ? h('span', { class: 'inv' }, '~ ' + entry.invent.as) : null,
+                ),
               ),
+            ),
+          ]
+        : [h('div', { class: 'empty' }, hint ?? 'No form. The channel sends with whatever defaults the payload names.')],
+      owner.fields.length ? null : open,
+      '+ field',
+    );
+  }
+
+  /**
+   * In the drawer: the same fields as a table, one row each, at a width that fits them.
+   *
+   * Structural edits (add, remove, reorder, a type that changes which cells a row has) redraw the
+   * table. Typing does not — a redraw on every keystroke would take the caret out of the cell.
+   */
+  let fieldsTarget = null;
+
+  function openFields(owner, title, hint, context) {
+    fieldsTarget = { owner, title, hint, context };
+    renderFieldsDrawer();
+    $('drawer').classList.add('wide');
+    $('scrim').hidden = false;
+    $('drawer').hidden = false;
+  }
+
+  function renderFieldsDrawer() {
+    const { owner, title, hint, context } = fieldsTarget;
+    $('drawer-title').textContent = context ? context + ' - ' + title : title;
+    const chip = $('drawer-chip');
+    chip.hidden = false;
+    chip.textContent = owner.fields.length === 1 ? '1 field' : owner.fields.length + ' fields';
+
+    const redraw = (deep) => { commit(deep); renderFieldsDrawer(); };
+    const move = (index, to) => { owner.fields.splice(to, 0, owner.fields.splice(index, 1)[0]); redraw(true); };
+
+    const body = clear($('drawer-body'));
+    if (!owner.fields.length) {
+      body.append(h('div', { class: 'empty' }, hint ?? 'No form yet. Add the fields a record has.'));
+    } else {
+      body.append(
+        h(
+          'div',
+          { class: 'fieldrows' },
+          h(
+            'div',
+            { class: 'head' },
+            h('div', {}, 'name'),
+            h('div', {}, 'type'),
+            h('div', {}, 'label'),
+            h('div', {}, 'default'),
+            h('div', {}, 'hint'),
+            h('div', {}, ''),
+          ),
+          ...owner.fields.map((entry, index) =>
+            h(
+              'div',
+              { class: 'row' },
+              bareInput(entry.name, (value) => { entry.name = value; commit(false); }, { mono: true, title: 'values.' + entry.name }),
+              barePicker(entry.type, state.schema.fieldTypes, (value) => { entry.type = value; redraw(false); }),
+              bareInput(entry.label, (value) => { entry.label = value; commit(false); }),
+              entry.type === 'checkbox'
+                ? h(
+                    'label',
+                    { class: 'flag' },
+                    h('input', { type: 'checkbox', checked: entry.default === true, onchange: (event) => { entry.default = event.target.checked; commit(false); } }),
+                    h('span', {}, 'on'),
+                  )
+                : bareInput(entry.default ?? '', (value) => { entry.default = entry.type === 'number' ? Number(value) : value; commit(false); }, { type: entry.type === 'number' ? 'number' : 'text' }),
+              bareInput(entry.hint ?? '', (value) => { entry.hint = value; commit(false); }, { placeholder: 'shown under the input' }),
               h(
                 'div',
-                { class: 'grid2' },
-                field('name', entry.name, (value) => { entry.name = value; commit(false); }, { mono: true, hint: 'values.' + entry.name }),
-                picker('type', entry.type, state.schema.fieldTypes, (value) => { entry.type = value; commit(true); }),
+                { class: 'acts' },
+                h('button', { class: 'quiet tiny', type: 'button', title: 'move up', disabled: index === 0, onclick: () => move(index, index - 1) }, 'up'),
+                h('button', { class: 'quiet tiny', type: 'button', title: 'move down', disabled: index === owner.fields.length - 1, onclick: () => move(index, index + 1) }, 'down'),
+                h('button', { class: 'danger tiny', type: 'button', onclick: () => { owner.fields.splice(index, 1); redraw(true); } }, 'remove'),
               ),
-              field('label', entry.label, (value) => { entry.label = value; commit(false); }),
               entry.type === 'select'
-                ? field('options', entry.options.map((option) => option.value).join(', '), (value) => {
-                    entry.options = value.split(',').map((option) => ({ value: option.trim(), label: option.trim() })).filter((option) => option.value);
-                    commit(false);
-                  }, { mono: true, hint: 'comma separated' })
+                ? h(
+                    'div',
+                    { class: 'extra' },
+                    h('span', {}, 'options'),
+                    bareInput(entry.options.map((option) => option.value).join(', '), (value) => {
+                      entry.options = value.split(',').map((option) => ({ value: option.trim(), label: option.trim() })).filter((option) => option.value);
+                      commit(false);
+                    }, { mono: true, placeholder: 'comma separated' }),
+                  )
                 : null,
-              entry.type === 'checkbox'
-                ? toggle('default', entry.default === true, (value) => { entry.default = value; commit(false); })
-                : field('default', entry.default ?? '', (value) => { entry.default = entry.type === 'number' ? Number(value) : value; commit(false); }),
-              field('hint', entry.hint ?? '', (value) => { entry.hint = value; commit(false); }),
+              inventRow(entry, redraw),
             ),
-          )
-        : [h('div', { class: 'empty' }, hint ?? 'No form. The channel sends with whatever defaults the payload names.')],
-      () => {
-        owner.fields.push({ name: 'field' + (owner.fields.length + 1), label: 'field', type: 'text', options: [], default: '', hint: '', width: '', showWhen: null });
-        commit(true);
-      },
-      '+ field',
+          ),
+        ),
+      );
+    }
+
+    const foot = clear($('drawer-foot'));
+    foot.append(
+      h('button', { class: 'quiet tiny', type: 'button', onclick: () => { owner.fields.push(blankField(owner.fields.length + 1)); redraw(true); } }, '+ field'),
+      h('span', { style: { flex: 1 } }),
+      h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'changes are kept when you close; save writes them to disk'),
+      h('button', { type: 'button', onclick: closeDrawer }, 'done'),
     );
   }
 
@@ -1775,6 +2088,8 @@
 
   function openEndpoint(service, endpoint) {
     drawerTab = 'answer';
+    fieldsTarget = null;
+    $('drawer').classList.remove('wide');
     renderDrawer(service, endpoint);
     $('scrim').hidden = false;
     $('drawer').hidden = false;
@@ -1783,8 +2098,36 @@
   function closeDrawer() {
     $('scrim').hidden = true;
     $('drawer').hidden = true;
+    $('drawer').classList.remove('wide');
+    // Drop any dragged height, so the next thing opened gets the height it asks for rather than
+    // whatever the last endpoint happened to be resized to.
+    $('drawer').style.height = '';
+    fieldsTarget = null;
     renderAll(true);
   }
+
+  /** The top edge, dragged. Same shape as a card drag on the map: capture the pointer, work in
+   *  deltas, and let go on up or cancel. */
+  $('drawer-grip').addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    const grip = event.currentTarget;
+    const drawer = $('drawer');
+    const from = { y: event.clientY, height: drawer.getBoundingClientRect().height };
+    grip.setPointerCapture(event.pointerId);
+
+    const move = (moveEvent) => {
+      const wanted = from.height - (moveEvent.clientY - from.y);
+      drawer.style.height = `${Math.max(180, Math.min(window.innerHeight - 56, wanted))}px`;
+    };
+    const done = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', done);
+      grip.removeEventListener('pointercancel', done);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', done);
+    grip.addEventListener('pointercancel', done);
+  });
 
   function renderDrawer(service, endpoint) {
     $('drawer-title').textContent = service.name + ' - ' + endpoint.method + ' ' + endpoint.path;

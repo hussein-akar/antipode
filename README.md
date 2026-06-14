@@ -362,14 +362,22 @@ nothing to rebuild after an edit, and one npm dependency ends all three — the 
 `lib/kafka.mjs` keeps by speaking the wire protocol by hand. What a mock world needs is a name that
 does not make you think, not four thousand of them.
 
-A **body template** also understands three directives, for the shapes interpolation alone cannot
+A **body template** also understands five directives, for the shapes interpolation alone cannot
 reach:
 
 ```json
 { "$if": "{{ state.strict }}", "$then": { "matches": [] }, "$else": { "matches": "{{ state.customers }}" } }
 { "$map": "{{ state.accounts }}", "$as": "account", "$do": { "id": "{{ account.id }}" } }
+{ "$let": { "who": "{{ pick(state.customers) }}" }, "$in": { "name": "{{ who.lastName }}" } }
+{ "$merge": [ { "amount": null }, "{{ values.overrides }}" ] }
 { "$raw": { "left": "{{ exactly as written }}" } }
 ```
+
+`$let` names something **once** — five leaves that each said `pick(state.customers)` would pick five
+different customers. `$merge` folds objects together, later wins, all the way down: shallow would be
+the wrong depth for the thing it exists for, since an override of `{"customer":{"lastName":"X"}}`
+means *that one name*, not a customer with only a last name. A part that is not an object is skipped,
+so an unanswered `overrides` field does not erase the document it was going to amend.
 
 …and a key ending in `?` is **dropped** when its value renders empty, which is how an optional field
 stays absent rather than becoming an explicit `null` the app then has to read.
@@ -444,6 +452,52 @@ so that is two hundred different messages rather than one message sent two hundr
 idempotency guard would accept and no listener would show you anything interesting about.
 `{"dryRun": true}` renders them and sends nothing.
 
+A channel's expressions also see `services` — every service's state, read-only — so a delivery can
+name somebody who genuinely exists rather than dead-ending on the first lookup the app makes.
+
+#### Fields that fill themselves in
+
+Rendering per delivery is only half of it. A template that says `{{ values.amount }}` sends the same
+amount two hundred times if `values.amount` is a literal default, so a field can declare what a good
+answer *looks like* instead of what it is:
+
+```json
+"fields": [
+  { "name": "subjectName", "invent": "fullName", "locale": "DE" },
+  { "name": "iban",       "invent": "iban",     "locale": "DE" },
+  { "name": "amount",     "invent": "amount",   "min": 500, "max": 25000 },
+  { "name": "subject",     "invent": "record",   "of": "directory.customers" }
+]
+```
+
+`invent` names one of the inventors in `lib/invent.mjs`; anything else on the field is an argument to
+it. A field invents only when it was **not answered** — the sender's value wins, then a non-empty
+`default`, then invention — with one addition: the literal answer `random` re-triggers it, so a
+select offering `complete | incomplete | random` keeps meaning what it always meant.
+
+Every value comes from a seed built out of the run's seed, the field's name and the delivery's index.
+Two fields of one document do not collide, delivery 7 differs from delivery 8, and the same seed
+invents the same values again — `deliver` mints one when you did not give one and **always returns
+it**, so a run you have already watched go past is one `{"seed": "…"}` away from happening again.
+
+Two things sit outside that on purpose. `date` and `instant` are anchored to *now*, so "eleven days
+ago" is eleven days before the replay rather than before the original — a delivery date that drifted
+into last month would stop exercising the gate it was written for. And `{{ uuid() }}` or `{{ now() }}`
+called from the *body* is not invention at all: those are the expression functions, documented as
+unstable, with `derived()` as the one to reach for when an id has to hold still.
+
+The inventors are the `lib/fake.mjs` corpus — `person`, `party`, `firstName`, `email`, `iban`, `bic`,
+`address`, `city`, `company`, `birthDate`, `words`, `sentence` — plus the structural ones a form needs:
+`uuid`, `derived`, `ref`, `digits`, `letters`, `alnum`, `int`, `amount`, `date`, `instant`, `oneOf`,
+`bool`, `maybe`, and `record`, which draws one entry already in a service's state. `person` and
+`party` return whole coherent objects, so `{{ values.subject.city }}` and `{{ values.subject.zipCode }}`
+agree with each other. `GET /__admin/config/schema` lists them all with their arguments, which is
+where the designer's picker comes from.
+
+A field marked `"advanced": true` is folded behind a disclosure in the console. That is what most
+invented fields are: a knob that exists so a value *can* be pinned, not one anybody sets on the way
+past — and a form of thirty controls buries the three that matter.
+
 A `kafka` or `amqp` channel names a **transport**, and so does an `emit`:
 
 ```json
@@ -469,8 +523,13 @@ named handlers, and an endpoint can name one:
 
 The endpoint's *topology* still comes from the config — its path, its latency, where it sits on the
 map, which faults hit it, what the console says about it. Only the answer comes from code. A pack may
-also publish **generators** (a channel's payload maker, for documents no template can build) and
-admin routes of its own, which are mounted only for a config that actually uses that pack.
+also publish **generators** — a channel's payload maker — and admin routes of its own, which are
+mounted only for a config that actually uses that pack.
+
+A generator is now the *last* resort rather than the first. A body template whose fields invent
+themselves reaches everything a generator used to be reached for except one thing: **acting**.
+Uploading a file to a presigned URL, making eight calls in order, writing a compliance label into
+another service before delivering — those are programs, and this is where programs go.
 
 ```js
 export const key = 'mine';

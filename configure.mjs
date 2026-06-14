@@ -19,6 +19,7 @@
 import { json, text } from './lib/http.mjs';
 import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
 import { catalogue } from './lib/behaviors.mjs';
+import { inventorCatalogue } from './lib/invent.mjs';
 import { render, run } from './lib/expr.mjs';
 import { standardFunctions } from './lib/functions.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
@@ -89,6 +90,10 @@ const schema = () =>
       { op: 'decimalSubtract', hint: 'take an amount off, in minor units' },
     ],
     fieldTypes: ['text', 'number', 'select', 'checkbox', 'textarea', 'json'],
+    // What a form field can fill itself in with, and the arguments each one takes. Served for the
+    // same reason `functions` is: the designer draws its picker from this, so adding an inventor to
+    // lib/invent.mjs cannot leave the editor a version behind.
+    inventors: inventorCatalogue(),
     paramShapes: [
       { shape: 'any', hint: 'anything up to the next slash — {id}' },
       { shape: 'uuid', hint: '36 hex-and-dashes — {id:uuid}' },
@@ -106,6 +111,15 @@ const schema = () =>
       { name: 'services', hint: "another service's state — services.balances.accounts" },
       { name: 'core', hint: 'the service under test: core.name, core.baseUrl' },
       { name: 'attempt', hint: 'how many times this idempotency key has been seen' },
+    ],
+    channelScope: [
+      { name: 'values', hint: 'the form answers, invented where they were left blank — values.amount' },
+      { name: 'i', hint: 'the delivery number, from 0 — and `n` from 1' },
+      { name: 'count', hint: 'how many deliveries this send is making' },
+      { name: 'seed', hint: 'the run seed, so a payload can carry the thing that reproduces it' },
+      { name: 'services', hint: "a service's state — services.directory.customers" },
+      { name: 'core', hint: 'the service under test: core.name, core.baseUrl' },
+      { name: 'channel', hint: 'channel.key, channel.name' },
     ],
     functions: Object.keys(standardFunctions).sort(),
     behaviors: catalogue(),
