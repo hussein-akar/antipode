@@ -652,35 +652,35 @@
     return `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`;
   };
 
-  function renderCanvas() {
-    const world = $('world');
+  /** How much room everything needs, plus space to breathe past the furthest card. */
+  function worldBox() {
     const config = state.config;
-    [...world.querySelectorAll('.node, .lane-label, .lane-drop')].forEach((node) => node.remove());
-
     const core = config.core;
-    const width = Math.max(1440, ...config.services.map((service) => service.layout.x + SIZE.service.w), core.layout.x + core.layout.w) + PADDING;
-    const height = Math.max(
-      520,
-      ...config.services.map((service) => service.layout.y + SIZE.service.h),
-      ...config.channels.map((channel) => channel.layout.y + SIZE.channel.h),
-      core.layout.y + core.layout.h,
-    ) + PADDING;
+    return {
+      width: Math.max(1440, ...config.services.map((service) => service.layout.x + SIZE.service.w), core.layout.x + core.layout.w) + PADDING,
+      height: Math.max(
+        520,
+        ...config.services.map((service) => service.layout.y + SIZE.service.h),
+        ...config.channels.map((channel) => channel.layout.y + SIZE.channel.h),
+        core.layout.y + core.layout.h,
+      ) + PADDING,
+    };
+  }
 
+  function sizeWorld({ width, height }) {
+    const world = $('world');
     world.style.width = `${width}px`;
     world.style.height = `${height}px`;
     world.style.transform = `scale(${state.zoom})`;
     $('world-wrap').style.height = `${height * state.zoom + 32}px`;
     $('world-wrap').style.width = `${width * state.zoom + 32}px`;
+  }
 
-    // Two drop zones so a dragged card lands in the lane it was aimed at, rather than wherever the
-    // pointer happened to be: which side of the core something is on *is* what it is.
-    world.append(
-      h('div', { class: 'lane-drop', id: 'drop-channel', 'data-lane': 'channel', style: { left: '0px', top: '30px', width: `${core.layout.x - 24}px`, height: `${height - 60}px` } }),
-      h('div', { class: 'lane-drop', id: 'drop-service', 'data-lane': 'service', style: { left: `${core.layout.x + core.layout.w + 24}px`, top: '30px', width: `${width - core.layout.x - core.layout.w - 48}px`, height: `${height - 60}px` } }),
-      h('div', { class: 'lane-label', style: { left: '26px', top: '12px' } }, 'what calls it'),
-      h('div', { class: 'lane-label', style: { left: `${core.layout.x + core.layout.w + 26}px`, top: '12px' } }, 'what it calls'),
-    );
-
+  /** The wires on their own, because a drag redraws them on every pointer move while the cards stay
+   *  exactly where they are. */
+  function renderWires({ width, height }) {
+    const config = state.config;
+    const core = config.core;
     const wires = $('wires');
     wires.setAttribute('viewBox', `0 0 ${width} ${height}`);
     wires.style.width = `${width}px`;
@@ -709,6 +709,27 @@
         !service.enabled,
       );
     });
+  }
+
+  function renderCanvas() {
+    const world = $('world');
+    const config = state.config;
+    [...world.querySelectorAll('.node, .lane-label, .lane-drop')].forEach((node) => node.remove());
+
+    const core = config.core;
+    const { width, height } = worldBox();
+    sizeWorld({ width, height });
+
+    // Two drop zones so a dragged card lands in the lane it was aimed at, rather than wherever the
+    // pointer happened to be: which side of the core something is on *is* what it is.
+    world.append(
+      h('div', { class: 'lane-drop', id: 'drop-channel', 'data-lane': 'channel', style: { left: '0px', top: '30px', width: `${core.layout.x - 24}px`, height: `${height - 60}px` } }),
+      h('div', { class: 'lane-drop', id: 'drop-service', 'data-lane': 'service', style: { left: `${core.layout.x + core.layout.w + 24}px`, top: '30px', width: `${width - core.layout.x - core.layout.w - 48}px`, height: `${height - 60}px` } }),
+      h('div', { class: 'lane-label', style: { left: '26px', top: '12px' } }, 'what calls it'),
+      h('div', { class: 'lane-label', style: { left: `${core.layout.x + core.layout.w + 26}px`, top: '12px' } }, 'what it calls'),
+    );
+
+    renderWires({ width, height });
 
     world.append(coreNode(core));
     config.channels.forEach((channel) => world.append(channelNode(channel)));
@@ -776,6 +797,10 @@
    * The world is CSS-scaled, so a pointer that moved 100 screen pixels at 70% zoom moved about 143 of
    * the numbers that go in the file. Dividing by the zoom is the whole of it — but forgetting to is
    * the sort of bug that only shows up once somebody zooms out, and then makes every card drift.
+   *
+   * A drag moves the held card and redraws the wires, and nothing else. Redrawing the whole map would
+   * delete the very node the gesture is attached to, taking its pointer capture and its listeners
+   * with it, so the card would jump one grid step and then sit still until you pressed again.
    */
   function startDrag(event) {
     if (event.button !== 0) return;
@@ -798,17 +823,25 @@
       // nobody wants to nudge them straight by hand.
       layout.x = Math.max(0, Math.round((from.left + dx) / 4) * 4);
       layout.y = Math.max(0, Math.round((from.top + dy) / 4) * 4);
-      renderCanvas();
+      node.style.left = `${layout.x}px`;
+      node.style.top = `${layout.y}px`;
+      const box = worldBox();
+      sizeWorld(box);
+      renderWires(box);
     };
 
-    const up = () => {
+    const done = () => {
       node.removeEventListener('pointermove', move);
-      node.removeEventListener('pointerup', up);
+      node.removeEventListener('pointerup', done);
+      node.removeEventListener('pointercancel', done);
       node.classList.remove('dragging');
+      // The lane zones and the tree were left behind by the drag; one full pass at the end squares
+      // everything up and marks the config unsaved.
       if (from.moved) commit(false);
     };
     node.addEventListener('pointermove', move);
-    node.addEventListener('pointerup', up);
+    node.addEventListener('pointerup', done);
+    node.addEventListener('pointercancel', done);
   }
 
   const find = (kind, key) => (kind === 'service' ? state.config.services : state.config.channels).find((entry) => entry.key === key);
@@ -1288,6 +1321,8 @@
         ),
       ]),
 
+      collectionsBox(service),
+
       listBox('backed by code', [
         h(
           'p',
@@ -1501,11 +1536,112 @@
    * the payload template as `values`. This is what turns "a topic you can publish to" into a control
    * somebody can actually use without reading the config.
    */
-  function fieldsBox(channel) {
+
+  /**
+   * The parts of a service's state that are records.
+   *
+   * A seed is a JSON blob and a blob is a fine way to *hold* a world and a miserable way to add a
+   * customer to one. Naming a collection — where it lives in the state, what identifies a record,
+   * what fields one has — is what turns `data/directory.json` into a table with an `add` form on the
+   * console's map, and gives `POST /__admin/state/directory/customers` to anyone scripting against it.
+   * Nothing else has to be written for either.
+   */
+  function collectionsBox(service) {
+    const shapes = [
+      { value: 'list', label: 'list — an array whose records carry their own id' },
+      { value: 'map', label: 'map — an object keyed by the id, record as the value' },
+    ];
+
     return listBox(
-      'the form the console asks',
-      channel.fields.length
-        ? channel.fields.map((entry, index) =>
+      'collections',
+      service.collections.length
+        ? service.collections.map((collection, index) =>
+            h(
+              'div',
+              { class: 'box', style: { background: 'var(--bg)' } },
+              h(
+                'header',
+                {},
+                h('b', {}, collection.label || collection.key),
+                h('span', { class: 'muted', style: { fontSize: '10.5px' } }, collection.shape),
+                h('button', {
+                  class: 'danger tiny',
+                  type: 'button',
+                  onclick: () => { service.collections.splice(index, 1); commit(true); },
+                }, 'remove'),
+              ),
+              h(
+                'div',
+                { class: 'grid2' },
+                field('label', collection.label, (value) => { collection.label = value; commit(false); }, { hint: 'the heading on the table' }),
+                field('key', collection.key, (value) => { collection.key = slug(value, collection.key); commit(false); }, {
+                  mono: true,
+                  hint: '/__admin/state/' + service.key + '/' + collection.key,
+                }),
+              ),
+              field('where in the state', collection.at, (value) => { collection.at = value; commit(false); }, {
+                mono: true,
+                hint: 'a dotted path into this service\'s own state — customers, or regions.de.customers',
+              }),
+              picker('shape', collection.shape, shapes, (value) => { collection.shape = value; commit(true); }, {
+                hint: 'neither can be guessed from an empty seed, and guessing wrong puts the first record where nothing reads it',
+              }),
+              h(
+                'div',
+                { class: 'grid2' },
+                field('id field', collection.id, (value) => { collection.id = value; commit(false); }, {
+                  mono: true,
+                  hint: collection.shape === 'map' ? 'what to call the key in the form' : 'the field that identifies a record',
+                }),
+                field('columns', collection.columns.join(', '), (value) => {
+                  collection.columns = value.split(',').map((column) => column.trim()).filter(Boolean);
+                  commit(false);
+                }, { mono: true, hint: 'what the table shows; blank uses the fields' }),
+              ),
+              expression('mint an id with', collection.newId ?? '', (value) => { collection.newId = value || null; commit(false); }, {
+                service: service.key,
+                placeholder: 'derived("' + service.key + '", values.lastName)',
+                hint: 'used when a record is added without one. A derived id is the same on every run; a random one is not.',
+              }),
+              jsonArea('the record itself', collection.value, (value) => { collection.value = value; commit(false); }, {
+                rows: 2,
+                hint: 'optional. Leave blank and the record is the form\'s answers. Set it when the record is not an object of fields — a list of labels, say.',
+              }),
+              toggle('read-only', collection.readOnly, (value) => { collection.readOnly = value; commit(true); }, 'a table to look at; the app writes it, not you'),
+              collection.readOnly ? null : fieldsBox(collection, 'fields on a record', 'No fields, so nothing can be added through a form. Give it the fields a record has.'),
+            ),
+          )
+        : [
+            h(
+              'div',
+              { class: 'empty' },
+              'None. The state is editable as raw JSON on the map either way — a collection is what makes part of it a table with an add form.',
+            ),
+          ],
+      () => {
+        service.collections.push({
+          key: freeKey(service.collections, 'records'),
+          label: 'Records',
+          at: '',
+          shape: 'list',
+          id: 'id',
+          newId: null,
+          value: null,
+          columns: [],
+          fields: [],
+          readOnly: false,
+        });
+        commit(true);
+      },
+      '+ collection',
+    );
+  }
+
+  function fieldsBox(owner, title, hint) {
+    return listBox(
+      title ?? 'the form the console asks',
+      owner.fields.length
+        ? owner.fields.map((entry, index) =>
             h(
               'div',
               { class: 'box', style: { background: 'var(--bg)' } },
@@ -1513,8 +1649,8 @@
                 'header',
                 {},
                 h('b', {}, entry.label || entry.name),
-                h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { channel.fields.splice(index - 1, 0, channel.fields.splice(index, 1)[0]); commit(true); } }, 'up'),
-                h('button', { class: 'danger tiny', type: 'button', onclick: () => { channel.fields.splice(index, 1); commit(true); } }, 'remove'),
+                h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { owner.fields.splice(index - 1, 0, owner.fields.splice(index, 1)[0]); commit(true); } }, 'up'),
+                h('button', { class: 'danger tiny', type: 'button', onclick: () => { owner.fields.splice(index, 1); commit(true); } }, 'remove'),
               ),
               h(
                 'div',
@@ -1535,9 +1671,9 @@
               field('hint', entry.hint ?? '', (value) => { entry.hint = value; commit(false); }),
             ),
           )
-        : [h('div', { class: 'empty' }, 'No form. The channel sends with whatever defaults the payload names.')],
+        : [h('div', { class: 'empty' }, hint ?? 'No form. The channel sends with whatever defaults the payload names.')],
       () => {
-        channel.fields.push({ name: 'field' + (channel.fields.length + 1), label: 'field', type: 'text', options: [], default: '', hint: '', width: '', showWhen: null });
+        owner.fields.push({ name: 'field' + (owner.fields.length + 1), label: 'field', type: 'text', options: [], default: '', hint: '', width: '', showWhen: null });
         commit(true);
       },
       '+ field',
