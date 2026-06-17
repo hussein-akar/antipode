@@ -17,32 +17,73 @@
 -->
 <title>Antipode designer</title>
 <style>
+  /**
+   * One palette, stated twice.
+   *
+   * The names are roles rather than colours — `--line` is "the edge of a thing", not "light grey" —
+   * so the dark set below is a substitution and not a second stylesheet. Two hues carry meaning and
+   * are worth learning: `--in` is everything that calls the service, `--out` is everything it calls.
+   * They appear only in small doses (a dot, a rule down the side of a card), because the map is read
+   * by position first and colour second.
+   */
   :root {
     color-scheme: light dark;
-    --bg: #f6f7f9;
+    --bg: #eef1f5;
     --card: #fff;
-    --sunk: #eef0f3;
-    --ink: #16191d;
-    --muted: #666f7a;
-    --line: #dfe3e8;
-    --accent: #2f6fdb;
-    --ok: #1f8a4c;
-    --bad: #c03030;
-    --warn: #b7791f;
+    --sunk: #f4f6f9;
+    --field: #fff;
+    --ink: #12161c;
+    --ink-2: #39434f;
+    --muted: #646e7c;
+    --faint: #98a2b0;
+    --line: #e1e6ec;
+    --line-soft: #edf0f4;
+    --accent: #3663e0;
+    --accent-ink: #2a4fc0;
+    --accent-wash: color-mix(in srgb, var(--accent) 8%, transparent);
+    --on-accent: #fff;
+    --ring: color-mix(in srgb, var(--accent) 24%, transparent);
+    --in: #0d8b83;
+    --out: #6a5ad4;
+    --ok: #157f4a;
+    --bad: #c5342f;
+    --warn: #96660d;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --r-xs: 5px;
+    --r-sm: 7px;
+    --r: 9px;
+    --r-lg: 12px;
+    --r-xl: 16px;
+    --sh-1: 0 1px 2px rgba(16, 24, 40, .05), 0 1px 1px rgba(16, 24, 40, .04);
+    --sh-2: 0 2px 4px rgba(16, 24, 40, .05), 0 8px 20px -8px rgba(16, 24, 40, .16);
+    --sh-3: 0 -2px 6px rgba(16, 24, 40, .04), 0 -18px 48px -14px rgba(16, 24, 40, .3);
+    --rail-w: 240px;
+    --insp-w: 408px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #14171b;
-      --card: #1c2027;
-      --sunk: #171a20;
-      --ink: #e7eaee;
-      --muted: #98a2ae;
-      --line: #2c323b;
-      --accent: #6ea8ff;
-      --ok: #57c785;
-      --bad: #ff8080;
-      --warn: #e0b355;
+      --bg: #0f1216;
+      --card: #171b21;
+      --sunk: #12161b;
+      --field: #12161b;
+      --ink: #e8ebef;
+      --ink-2: #c3cad3;
+      --muted: #939ead;
+      --faint: #6c7684;
+      --line: #272d36;
+      --line-soft: #20262e;
+      --accent: #6f9bff;
+      --accent-ink: #96b6ff;
+      --on-accent: #0f1216;
+      --ring: color-mix(in srgb, var(--accent) 30%, transparent);
+      --in: #2fbcae;
+      --out: #a390f5;
+      --ok: #52c887;
+      --bad: #ff8b83;
+      --warn: #e0b25a;
+      --sh-1: 0 1px 2px rgba(0, 0, 0, .3);
+      --sh-2: 0 2px 4px rgba(0, 0, 0, .3), 0 8px 22px -8px rgba(0, 0, 0, .55);
+      --sh-3: 0 -18px 48px -14px rgba(0, 0, 0, .7);
     }
   }
   * { box-sizing: border-box; }
@@ -51,62 +92,101 @@
     margin: 0;
     background: var(--bg);
     color: var(--ink);
-    font: 13.5px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    font: 13.5px/1.55 -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
+  /* Thin, and out of the way until the pointer is on it: three panes side by side means three
+     scrollbars, and the default ones take a visible slice out of each. */
+  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--ink) 16%, transparent);
+    background-clip: content-box;
+    border: 3px solid transparent;
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ink) 30%, transparent); background-clip: content-box; }
+  ::-webkit-scrollbar-corner { background: transparent; }
 
   /* ---- header ------------------------------------------------------------------------------ */
   header {
     display: flex;
     align-items: center;
     gap: 7px;
-    padding: 10px 18px;
+    padding: 0 14px;
+    height: 54px;
     border-bottom: 1px solid var(--line);
     background: var(--card);
     flex: none;
+    position: relative;
+    z-index: 30;
   }
-  header h1 { font-size: 14px; margin: 0 5px 0 0; letter-spacing: .2px; white-space: nowrap; }
+  /* The core service, drawn: a ring with everything else around it. Small enough to be a mark and
+     not a picture. */
+  header .mark {
+    width: 23px;
+    height: 23px;
+    border-radius: 7px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(150deg, var(--accent), color-mix(in srgb, var(--out) 65%, var(--accent)));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 1px 3px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  header .mark::after {
+    content: '';
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, .94);
+  }
+  header h1 { font-size: 14px; margin: 0 6px 0 3px; letter-spacing: -.01em; font-weight: 650; white-space: nowrap; }
   header h1 span { color: var(--muted); font-weight: 400; }
   header .spacer { flex: 1; }
 
   /* Buttons that belong together sit together, with a hairline where the grouping changes: what you
      do to the document as a whole, then what you do to the changes on this page. */
   header .group { display: flex; align-items: center; gap: 6px; }
-  header .rule { width: 1px; height: 18px; background: var(--line); margin: 0 5px; flex: none; }
+  header .rule { width: 1px; height: 20px; background: var(--line); margin: 0 4px; flex: none; }
 
   /* Presets, import, export and history are four ways of picking up a whole world at once — rare,
      and none of them a thing you press by accident. One button that opens them keeps the bar for
      what you actually do here, which is save. */
   header .menu { position: relative; display: flex; }
-  header .menu i { font-style: normal; font-size: 10px; opacity: .8; }
+  header .menu i { font-style: normal; font-size: 9px; opacity: .7; margin-left: 1px; }
+  header .menu > button[aria-expanded="true"] { background: var(--sunk); border-color: color-mix(in srgb, var(--ink) 15%, var(--line)); color: var(--ink); }
   header .sheet {
     position: absolute;
-    top: calc(100% + 7px);
+    top: calc(100% + 8px);
     right: 0;
     z-index: 50;
-    width: 264px;
-    padding: 5px;
+    width: 272px;
+    padding: 6px;
     background: var(--card);
     border: 1px solid var(--line);
-    border-radius: 9px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, .16);
+    border-radius: var(--r-lg);
+    box-shadow: var(--sh-2);
+    animation: drop .13s ease;
   }
+  @keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
   header .sheet[hidden] { display: none; }
   header .sheet button {
     display: block;
     width: 100%;
     text-align: left;
     background: transparent;
+    border-color: transparent;
     color: var(--ink);
-    font-weight: 500;
-    padding: 7px 9px;
-    border-radius: 6px;
+    font-weight: 600;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
   }
-  header .sheet button:hover { background: var(--sunk); filter: none; }
+  header .sheet button:hover { background: var(--sunk); color: var(--ink); }
   header .sheet button small { display: block; color: var(--muted); font-weight: 400; font-size: 11.5px; margin-top: 1px; }
-  header .sheet hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
+  header .sheet hr { border: 0; border-top: 1px solid var(--line-soft); margin: 6px 4px; }
 
   /* This one leaves the page, so it is not a button and does not sit flush against the edge. */
   header .leave {
@@ -114,177 +194,403 @@
     align-items: center;
     gap: 6px;
     font-size: 12.5px;
-    font-weight: 500;
+    font-weight: 600;
     color: var(--muted);
     text-decoration: none;
     border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 6px 11px;
+    border-radius: var(--r-sm);
+    padding: 7px 12px;
     white-space: nowrap;
+    transition: color .12s ease, border-color .12s ease, background .12s ease;
   }
-  header .leave:hover { color: var(--accent); border-color: var(--accent); background: var(--sunk); }
+  header .leave:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
   header .leave i { font-style: normal; transition: transform .14s ease; }
   header .leave:hover i { transform: translateX(2px); }
+
   .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-family: var(--mono);
     font-size: 11.5px;
     color: var(--muted);
     background: var(--sunk);
     border: 1px solid var(--line);
     border-radius: 20px;
-    padding: 2px 10px;
+    padding: 3px 11px;
     white-space: nowrap;
   }
-  .chip.dirty { color: var(--warn); border-color: var(--warn); }
-  .chip.bad { color: var(--bad); border-color: var(--bad); }
-  .chip.ok { color: var(--ok); border-color: var(--ok); }
+  /* A state chip says one word and a colour. The dot is what carries the colour at a glance, so the
+     word can stay the muted size everything else in the bar is. */
+  .chip.ok::before, .chip.dirty::before, .chip.bad::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+  }
+  .chip.dirty { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+  .chip.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+  .chip.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); border-color: color-mix(in srgb, var(--ok) 28%, transparent); }
   /* The verdict on this config is a chip rather than a button you press, because it is true
      continuously — but it opens the detail, so it is still something you can click. */
-  button.chip { font-family: var(--mono); font-weight: 400; padding: 3px 10px; }
-  button.chip:hover { filter: none; border-color: currentColor; }
+  button.chip { font-family: var(--mono); font-weight: 500; cursor: pointer; }
+  button.chip:hover { border-color: currentColor; background: color-mix(in srgb, currentColor 13%, transparent); }
 
   button {
     font: inherit;
     font-weight: 600;
     font-size: 12.5px;
-    color: #fff;
+    color: var(--on-accent);
     background: var(--accent);
-    border: 0;
-    border-radius: 6px;
-    padding: 6px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--r-sm);
+    padding: 6px 13px;
     cursor: pointer;
+    transition: background .12s ease, border-color .12s ease, color .12s ease, box-shadow .12s ease;
   }
-  button:hover { filter: brightness(1.08); }
-  button:disabled { opacity: .45; cursor: not-allowed; filter: none; }
-  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); font-weight: 500; }
-  button.quiet { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
-  button.danger { background: transparent; color: var(--bad); border: 1px solid var(--line); font-weight: 500; }
-  button.tiny { padding: 2px 8px; font-size: 11.5px; font-weight: 500; }
+  button:hover { background: var(--accent-ink); }
+  button:active { transform: translateY(.5px); }
+  button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+  /* Grey, not a faded blue. A save button that still looks like the primary action while it refuses
+     to do anything is the same lie the pale-blue one told. */
+  button:disabled { color: var(--faint); background: var(--sunk); border-color: var(--line); cursor: not-allowed; }
+  button.ghost { background: var(--card); color: var(--accent); border-color: var(--line); }
+  button.ghost:hover { background: var(--accent-wash); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); }
+  button.quiet { background: var(--card); color: var(--ink-2); border-color: var(--line); }
+  button.quiet:hover { background: var(--sunk); color: var(--ink); border-color: color-mix(in srgb, var(--ink) 15%, var(--line)); }
+  button.danger { background: var(--card); color: var(--bad); border-color: var(--line); }
+  button.danger:hover { background: color-mix(in srgb, var(--bad) 9%, var(--card)); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); color: var(--bad); }
+  button.tiny { padding: 4px 9px; font-size: 11.5px; }
+  button.ghost:disabled, button.quiet:disabled, button.danger:disabled {
+    color: var(--faint);
+    background: var(--sunk);
+    border-color: var(--line);
+  }
   a { color: var(--accent); }
 
-  /* ---- three columns ------------------------------------------------------------------------ */
-  main { flex: 1; display: grid; grid-template-columns: 232px minmax(0, 1fr) 400px; min-height: 0; }
+  /* ---- three columns, and the handle between two of them ------------------------------------- */
+  main { flex: 1; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr) 7px var(--insp-w); min-height: 0; }
   main > * { min-width: 0; min-height: 0; overflow: auto; }
-  .rail { border-right: 1px solid var(--line); background: var(--card); padding: 12px; }
-  .inspector { border-left: 1px solid var(--line); background: var(--card); padding: 12px 14px; }
+  .rail { border-right: 1px solid var(--line); background: var(--card); padding: 14px 12px 24px; }
+
+  /* The map is as wide as the topology is; the panel is as wide as the sentence being edited. Which
+     of those matters is a different answer at 1280px than at 1900px, and it changes while you work —
+     so it is a thing you drag rather than a number chosen here. */
+  .splitter { position: relative; overflow: visible; cursor: col-resize; background: transparent; }
+  .splitter::before {
+    content: '';
+    position: absolute;
+    inset: 0 3px;
+    background: var(--line);
+    transition: background .12s ease;
+  }
+  .splitter:hover::before, .splitter.holding::before { background: var(--accent); }
+  /* A seven-pixel column is a seven-pixel target. The line stays that thin; what catches the
+     pointer reaches a few pixels into each neighbour, where nothing else is. */
+  .splitter::after { content: ''; position: absolute; inset: 0 -4px; }
+  body.resizing { cursor: col-resize; user-select: none; }
+
+  .inspector { background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
 
   h2.section {
-    font-size: 11px;
+    font-size: 10.5px;
     text-transform: uppercase;
-    letter-spacing: .8px;
-    color: var(--muted);
-    margin: 16px 0 7px;
-    font-weight: 600;
+    letter-spacing: .1em;
+    color: var(--faint);
+    margin: 20px 0 8px;
+    font-weight: 700;
   }
   h2.section:first-child { margin-top: 0; }
 
   /* ---- palette ------------------------------------------------------------------------------ */
   .drop {
-    border: 1px dashed var(--line);
-    border-radius: 8px;
-    padding: 9px 11px;
-    margin-bottom: 7px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 9px 10px;
+    margin-bottom: 8px;
     cursor: grab;
-    background: var(--sunk);
+    background: var(--card);
+    box-shadow: var(--sh-1);
+    transition: border-color .12s ease, box-shadow .12s ease, transform .12s ease;
   }
-  .drop:hover { border-color: var(--accent); }
-  .drop b { display: block; font-size: 12.5px; }
-  .drop span { color: var(--muted); font-size: 11.5px; }
+  .drop:hover { border-color: color-mix(in srgb, var(--tint) 55%, var(--line)); box-shadow: var(--sh-2); transform: translateY(-1px); }
+  .drop:active { cursor: grabbing; }
+  .drop .glyph {
+    width: 27px;
+    height: 27px;
+    border-radius: 8px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    color: var(--tint);
+    background: color-mix(in srgb, var(--tint) 12%, transparent);
+  }
+  .drop .txt { display: grid; min-width: 0; }
+  .drop b { font-size: 12.5px; font-weight: 600; }
+  .drop span { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
 
-  .tree { display: grid; gap: 2px; }
+  /* ---- the outline -------------------------------------------------------------------------- */
+  .tree { display: grid; gap: 1px; }
+  .tree .subhead {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin: 9px 0 4px 8px;
+  }
+  .tree .subhead:first-child { margin-top: 2px; }
   .tree button {
     display: flex;
-    align-items: baseline;
-    gap: 7px;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     text-align: left;
     background: transparent;
     color: var(--ink);
     border: 1px solid transparent;
-    border-radius: 6px;
-    padding: 4px 7px;
+    border-radius: var(--r-sm);
+    padding: 5px 8px;
     font-weight: 500;
     font-size: 12.5px;
   }
-  .tree button:hover { background: var(--sunk); }
-  .tree button[aria-current="true"] { border-color: var(--accent); background: var(--sunk); }
-  .tree button small { color: var(--muted); font-weight: 400; font-family: var(--mono); font-size: 11px; margin-left: auto; }
-  .tree button.off { opacity: .5; }
+  .tree button:hover { background: var(--sunk); color: var(--ink); }
+  .tree button[aria-current="true"] {
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    color: var(--accent-ink);
+    font-weight: 650;
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
+  .dot.in { background: var(--in); }
+  .dot.out { background: var(--out); }
+  .dot.core { background: var(--accent); }
+  .dot.plain { background: var(--faint); }
+  .tree button .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree button small { color: var(--muted); font-weight: 400; font-family: var(--mono); font-size: 10.5px; }
+  .tree button.off { opacity: .45; }
+  .tree button.off .name { text-decoration: line-through; text-decoration-color: var(--faint); }
 
   /* ---- canvas ------------------------------------------------------------------------------- */
-  .stage { position: relative; background: var(--bg); overflow: auto; }
+  /* The toolbar is a sibling of the scrolling area rather than something sticky inside it: the map
+     scrolls sideways as well as down, and `position: sticky` only ever held it in one of those. */
+  .stage { display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
   .stage .toolbar {
-    position: sticky;
-    top: 0;
-    z-index: 5;
+    flex: none;
     display: flex;
     gap: 8px;
     align-items: center;
     padding: 8px 12px;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(6px);
+    height: 45px;
+    background: var(--card);
     border-bottom: 1px solid var(--line);
     font-size: 12px;
     color: var(--muted);
   }
+  /* The sentence gives way before the buttons do: a toolbar that grows a second line when the panel
+     is widened moves the whole map down by a row. */
+  .stage .toolbar #canvas-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stage .scroller {
+    flex: 1;
+    overflow: auto;
+    background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 0);
+    background-size: 24px 24px;
+    background-attachment: local;
+  }
+  .seg { display: inline-flex; align-items: stretch; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; color: var(--ink-2); padding: 3px 10px; font-size: 13px; line-height: 1.3; }
+  .seg button:hover { background: var(--sunk); color: var(--ink); }
+  .seg .val {
+    font: 500 11px var(--mono);
+    color: var(--muted);
+    min-width: 48px;
+    padding: 3px 4px;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+
   .world { position: relative; transform-origin: 0 0; }
   .world svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .wires path { fill: none; stroke: var(--line); stroke-width: 1.6; }
-  .wires path.dim { stroke-dasharray: 5 5; }
+  .wires path { fill: none; stroke: color-mix(in srgb, var(--ink) 17%, transparent); stroke-width: 1.6; stroke-linecap: round; transition: stroke .15s ease, stroke-width .15s ease; }
+  .wires path.dim { stroke-dasharray: 4 6; opacity: .75; }
+  /* What the selected card is wired to, said in the one place the answer is a picture. */
+  .wires path.lit { stroke: var(--accent); stroke-width: 2.2; opacity: 1; }
   .wires text { fill: var(--muted); font: 11px var(--mono); }
 
   .node {
     position: absolute;
     background: var(--card);
     border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 8px 11px;
+    border-radius: var(--r-lg);
+    padding: 9px 12px;
     cursor: grab;
     user-select: none;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+    box-shadow: var(--sh-1);
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 1px;
+    gap: 2px;
+    overflow: hidden;
+    transition: box-shadow .14s ease, border-color .14s ease;
   }
-  .node:hover { border-color: var(--accent); }
-  .node.selected { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
-  .node.dragging { cursor: grabbing; z-index: 20; }
+  /* The lane in the colour of the lane, three pixels of it. Position already says which side of the
+     core a card is on; this says it again for the card you are looking straight at. */
+  .node::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--tint, transparent);
+    opacity: .8;
+  }
+  .node[data-kind="channel"] { --tint: var(--in); }
+  .node[data-kind="service"] { --tint: var(--out); }
+  .node:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: var(--sh-2); }
+  .node.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring), var(--sh-2); }
+  .node.dragging { cursor: grabbing; z-index: 20; box-shadow: var(--sh-2); }
   .node.off { opacity: .45; }
   .node.adhoc { border-style: dashed; }
-  .node b { font-size: 13px; font-weight: 600; }
+  .node b { font-size: 13px; font-weight: 650; letter-spacing: -.005em; }
   .node span { font-size: 11px; color: var(--muted); }
   .node .tag {
     position: absolute;
-    top: 6px;
-    right: 9px;
-    font: 10px var(--mono);
+    top: 7px;
+    right: 8px;
+    font: 600 9.5px var(--mono);
+    letter-spacing: .04em;
     color: var(--muted);
+    background: var(--sunk);
+    border-radius: 20px;
+    padding: 2px 7px;
   }
-  .node.core { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, var(--card)), var(--card)); border-color: var(--accent); }
+  .node[data-kind] .tag { color: color-mix(in srgb, var(--tint) 72%, var(--ink)); background: color-mix(in srgb, var(--tint) 11%, transparent); }
+  .node.core {
+    background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 14%, var(--card)), var(--card) 62%);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+    box-shadow: 0 8px 26px -10px color-mix(in srgb, var(--accent) 55%, transparent), var(--sh-1);
+  }
   .node.core b { font-size: 15px; }
   .node.ghost { opacity: .55; border-style: dashed; pointer-events: none; }
-  .lane-label { position: absolute; font: 11px var(--mono); color: var(--muted); }
-  .lane-drop { position: absolute; border: 1px dashed transparent; border-radius: 12px; }
-  .lane-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .lane-label { position: absolute; font: 700 10.5px system-ui; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .lane-drop { position: absolute; border: 1px dashed transparent; border-radius: var(--r-xl); transition: background .12s ease, border-color .12s ease; }
+  .lane-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 
   /* ---- forms -------------------------------------------------------------------------------- */
-  label.field { display: grid; gap: 3px; font-size: 11.5px; color: var(--muted); margin-bottom: 9px; }
-  label.field > span.hint { font-size: 11px; color: var(--muted); opacity: .85; }
+  label.field {
+    display: grid;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .01em;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  label.field > span.hint { font-size: 11px; font-weight: 400; line-height: 1.45; color: var(--muted); }
   input, select, textarea {
     font: inherit;
     font-size: 12.5px;
+    font-weight: 400;
+    letter-spacing: normal;
     color: var(--ink);
-    background: var(--bg);
+    background: var(--field);
     border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 5px 8px;
+    border-radius: var(--r-sm);
+    padding: 6px 9px;
     width: 100%;
     min-width: 0;
+    transition: border-color .12s ease, box-shadow .12s ease;
   }
-  textarea { font-family: var(--mono); font-size: 12px; resize: vertical; }
+  input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--ink) 16%, var(--line)); }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+  input::placeholder, textarea::placeholder { color: var(--faint); }
+  select {
+    appearance: none;
+    cursor: pointer;
+    padding-right: 26px;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1.5 5 5.5 9 1.5' fill='none' stroke='%23646e7c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 9px center;
+  }
+  @media (prefers-color-scheme: dark) {
+    select {
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1.5 5 5.5 9 1.5' fill='none' stroke='%23939ead' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+    }
+  }
+  textarea { font-family: var(--mono); font-size: 12px; line-height: 1.5; resize: vertical; }
   input.mono, select.mono { font-family: var(--mono); font-size: 12px; }
-  input[type="checkbox"] { width: auto; }
+  input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+
+  /* A yes/no that reads as one at a glance, and keeps its explanation on the same line as itself.
+     The bare checkbox it replaces put a two-line hint beside a one-line label and let the row find
+     its own height, which is why `ad hoc` and its sentence never lined up. */
+  .switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--card);
+    cursor: pointer;
+    margin-bottom: 10px;
+  }
+  .switch:hover { border-color: color-mix(in srgb, var(--ink) 15%, var(--line)); }
+  .switch .txt { min-width: 0; }
+  .switch .lbl { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .switch .hint { display: block; font-size: 11px; font-weight: 400; line-height: 1.4; color: var(--muted); margin-top: 1px; }
+  .switch input {
+    appearance: none;
+    flex: none;
+    width: 34px;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--muted) 40%, transparent);
+    position: relative;
+    cursor: pointer;
+    transition: background .15s ease;
+  }
+  .switch input::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+    transition: transform .16s cubic-bezier(.3, 1.4, .5, 1);
+  }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::after { transform: translateX(14px); }
+  .switch input:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+  .switch.mini {
+    flex: none;
+    gap: 8px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+  }
+  .switch.mini:hover { border-color: transparent; }
+  .switch.mini .lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .switch.mini input { width: 30px; height: 18px; }
+  .switch.mini input::after { width: 14px; height: 14px; }
+  .switch.mini input:checked::after { transform: translateX(12px); }
+
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
   /* Fixed where the content is fixed: a method is a word and a latency is a small number, so neither
      grows to a third of the window just because the row got wider. The path takes the slack. */
@@ -298,50 +604,216 @@
     .grid2 > label.field, .grid3 > label.field {
       grid-row: span 3;
       grid-template-rows: subgrid;
-      row-gap: 3px;
+      row-gap: 5px;
     }
   }
   .inline { display: flex; gap: 8px; align-items: center; margin-bottom: 9px; flex-wrap: wrap; }
   .inline label.field { margin: 0; }
 
-  .box { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; background: var(--sunk); }
-  .box header { all: unset; display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
-  .box header b { font-size: 12px; flex: 1; }
-  .empty { color: var(--muted); font-size: 12px; padding: 6px 0 10px; }
+  .box { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 11px; margin-bottom: 8px; background: var(--sunk); }
+  .box header { all: unset; display: flex; align-items: center; gap: 7px; margin-bottom: 8px; }
+  .box header b { font-size: 12px; flex: 1; font-weight: 650; }
+  .empty { color: var(--muted); font-size: 12px; line-height: 1.5; padding: 4px 2px 8px; }
   .rowlist { display: grid; gap: 6px; }
   .rowlist .item {
     display: flex;
     gap: 8px;
     align-items: center;
     border: 1px solid var(--line);
-    border-radius: 7px;
-    padding: 5px 8px;
-    background: var(--bg);
+    border-radius: var(--r-sm);
+    padding: 6px 9px;
+    background: var(--card);
     font-size: 12px;
   }
   .rowlist .item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .method {
-    font: 10.5px var(--mono);
-    font-weight: 700;
-    letter-spacing: .4px;
-    padding: 1px 6px;
-    border-radius: 4px;
+    font: 700 10px var(--mono);
+    letter-spacing: .06em;
+    padding: 3px 6px;
+    border-radius: var(--r-xs);
     background: var(--sunk);
-    border: 1px solid var(--line);
+    border: 1px solid transparent;
     color: var(--muted);
+    flex: none;
   }
-  .method.GET { color: var(--ok); }
-  .method.POST { color: var(--accent); }
-  .method.PUT, .method.PATCH { color: var(--warn); }
-  .method.DELETE { color: var(--bad); }
+  .method.GET { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+  .method.POST { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .method.PUT, .method.PATCH { color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent); }
+  .method.DELETE { color: var(--bad); background: color-mix(in srgb, var(--bad) 11%, transparent); }
   code { font-family: var(--mono); font-size: 11.5px; }
   .muted { color: var(--muted); }
   .bad { color: var(--bad); }
   .warn { color: var(--warn); }
   .ok { color: var(--ok); }
 
+  /* ---- the panel on the right ---------------------------------------------------------------
+     Three bands, and only the middle one scrolls. What is selected stays named at the top however
+     far down its seed state you are, and the one button that destroys the thing stays at the
+     bottom instead of being the reward for scrolling to the end. */
+  .panel-head {
+    flex: none;
+    padding: 12px 16px 13px;
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+  }
+  .panel-head .top { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font: 700 10.5px system-ui;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: var(--muted);
+    flex: 1;
+    min-width: 0;
+  }
+  .eyebrow .dot { width: 7px; height: 7px; }
+  /* The name is the heading and also the field that sets it. Bordered on hover so it is findable,
+     bare the rest of the time so the panel starts with a title rather than another form row. */
+  input.title, input.subtitle {
+    background: transparent;
+    border-color: transparent;
+    padding: 3px 7px;
+    width: calc(100% + 14px);
+    margin-left: -7px;
+    border-radius: var(--r-sm);
+  }
+  input.title { font-size: 18px; font-weight: 650; letter-spacing: -.015em; margin-top: 5px; }
+  input.subtitle { font-size: 12.5px; color: var(--muted); margin-top: 1px; }
+  input.title:hover, input.subtitle:hover { background: var(--sunk); border-color: transparent; }
+  input.title:focus, input.subtitle:focus { background: var(--field); border-color: var(--accent); }
+  .panel-head .title-static { font-size: 18px; font-weight: 650; letter-spacing: -.015em; margin-top: 6px; }
+  .panel-head .subtitle-static { font-size: 12.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .keyline { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .keychip {
+    font: 11px var(--mono);
+    color: var(--muted);
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    border-radius: var(--r-xs);
+    padding: 1px 7px;
+  }
+  .panel-body {
+    flex: 1;
+    overflow: auto;
+    padding: 14px 16px 20px;
+    display: grid;
+    gap: 11px;
+    align-content: start;
+  }
+  .panel-body > label.field, .panel-body > .switch, .panel-body > .box, .panel-body > .inline { margin-bottom: 0; }
+  .panel-body > p { margin: 0; }
+  .panel-foot {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--line);
+    background: var(--card);
+  }
+  .panel-foot .said { flex: 1; font-size: 11px; color: var(--faint); }
+
+  /* Nothing selected is a state worth drawing rather than a paragraph worth reading. */
+  .blank { text-align: center; padding: 34px 14px; margin: 0 auto; max-width: 340px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+  .blank b { display: block; color: var(--ink); font-size: 13.5px; margin-bottom: 8px; }
+  .blank p { margin: 0 0 11px; }
+  .blank-mark {
+    width: 58px;
+    height: 58px;
+    margin: 0 auto 18px;
+    border-radius: var(--r-xl);
+    border: 1px dashed var(--line);
+    background: var(--card);
+    display: grid;
+    place-items: center;
+  }
+  .blank-mark::after { content: ''; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--faint); }
+
+  /* A named group of the panel, foldable — a seed state is ten rows of JSON and the reason you
+     opened the service is usually not that. What is folded is remembered per card, so a redraw on
+     the next keystroke does not undo it. */
+  .sect {
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--card);
+    box-shadow: var(--sh-1);
+  }
+  .sect > summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 11px;
+    font-size: 12.5px;
+    font-weight: 650;
+    user-select: none;
+    border-radius: var(--r-lg);
+  }
+  .sect > summary::-webkit-details-marker { display: none; }
+  .sect > summary:hover { background: var(--sunk); }
+  .sect[open] > summary { border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 1px solid var(--line-soft); }
+  /* Drawn rather than typed: the triangle glyphs render at wildly different weights across the
+     three platforms this is opened on, and at 8px that is the difference between a caret and a
+     full stop. */
+  .sect > summary .caret {
+    flex: none;
+    width: 0;
+    height: 0;
+    margin: 0 1px 0 3px;
+    border-left: 5px solid var(--faint);
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    transition: transform .14s ease;
+  }
+  .sect[open] > summary .caret { transform: rotate(90deg); }
+  .sect > summary .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sect > summary .count { font: 500 10.5px var(--mono); color: var(--muted); background: var(--sunk); border: 1px solid var(--line); border-radius: 20px; padding: 1px 7px; }
+  .sect[open] > summary .count { background: var(--card); }
+  .sect > .sect-body { padding: 11px; display: grid; gap: 9px; }
+  .sect > .sect-body > label.field:last-child, .sect > .sect-body > .switch:last-child { margin-bottom: 0; }
+  .sect > .sect-body > label.field, .sect > .sect-body > .switch, .sect > .sect-body > .box { margin-bottom: 0; }
+  .sect > .sect-body > .box:last-child, .sect > .sect-body > .inline:last-child { margin-bottom: 0; }
+  .box .sect { margin-top: 9px; }
+
+  /* An endpoint, as a row you click rather than a row with a button on it. The whole strip is the
+     target; the chevron says so. */
+  .ep {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    text-align: left;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    padding: 7px 9px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .ep:hover { background: var(--accent-wash); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--ink); }
+  .ep .main { flex: 1; min-width: 0; display: grid; }
+  .ep .path { font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ep .sub { font: 400 11px system-ui; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ep .flags { display: flex; gap: 4px; flex: none; }
+  .ep .flags span {
+    font: 500 9.5px var(--mono);
+    letter-spacing: .04em;
+    color: var(--muted);
+    background: var(--sunk);
+    border-radius: 20px;
+    padding: 2px 6px;
+  }
+  .ep .chev { flex: none; color: var(--faint); font-style: normal; font-size: 15px; line-height: 1; }
+  .ep:hover .chev { color: var(--accent); }
+  .ep.off { opacity: .5; }
+
   /* ---- drawer ------------------------------------------------------------------------------- */
-  .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 40; }
+  .scrim { position: fixed; inset: 0; background: rgba(9, 12, 17, .42); z-index: 40; animation: fade .14s ease; }
+  @keyframes fade { from { opacity: 0; } }
   .scrim[hidden] { display: none; }
   /**
    * Docked to the bottom, not the side.
@@ -359,11 +831,14 @@
     height: min(68vh, 720px);
     background: var(--card);
     border-top: 1px solid var(--line);
-    box-shadow: 0 -10px 34px rgba(0, 0, 0, .13);
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    box-shadow: var(--sh-3);
     z-index: 41;
     display: flex;
     flex-direction: column;
+    animation: rise .18s cubic-bezier(.2, .8, .3, 1);
   }
+  @keyframes rise { from { transform: translateY(14px); opacity: 0; } }
   .drawer[hidden] { display: none; }
   /* A table of fields is as tall as it has rows. Four should not reserve most of the window, and
      twenty should still stop before they swallow it — so: fit the content, up to a cap.
@@ -378,28 +853,28 @@
   /* Drag the top edge when the default height is not the one this endpoint needs. */
   .drawer > .grip {
     flex: none;
-    height: 10px;
+    height: 12px;
     cursor: ns-resize;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--sunk);
-    border-bottom: 1px solid var(--line);
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
     touch-action: none;
   }
   .drawer > .grip::before {
     content: '';
-    width: 46px;
-    height: 3px;
+    width: 44px;
+    height: 4px;
     border-radius: 3px;
     background: var(--line);
+    transition: background .12s ease;
   }
   .drawer > .grip:hover::before { background: var(--accent); }
 
   /* ---- a form's fields, one row each ---------------------------------------------------------
      The column headings are stated once at the top instead of four labels per field, which is what
      turned eight fields into a page of scrolling in a 400px rail. */
-  .fieldrows { display: grid; gap: 6px; }
+  .fieldrows { display: grid; gap: 7px; }
   .fieldrows > .head,
   .fieldrows > .row {
     display: grid;
@@ -408,17 +883,18 @@
     align-items: center;
   }
   .fieldrows > .head {
-    font-size: 10.5px;
+    font-size: 10px;
+    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: .7px;
-    color: var(--muted);
-    padding: 0 9px 2px;
+    letter-spacing: .09em;
+    color: var(--faint);
+    padding: 0 10px 2px;
   }
   .fieldrows > .row {
     background: var(--sunk);
     border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 8px 9px;
+    border-radius: var(--r);
+    padding: 9px 10px;
   }
   .fieldrows > .row:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
   .fieldrows .acts { display: flex; gap: 4px; justify-content: flex-end; }
@@ -427,6 +903,7 @@
   .fieldrows .extra { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
   .fieldrows .extra > span { font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
   .fieldrows .flag { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .fieldrows .flag input { width: auto; }
   /* One argument of an inventor: its name, then its input, kept narrow so several fit on the line. */
   .fieldrows .arg { display: flex; align-items: center; gap: 5px; }
   .fieldrows .arg > span { font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
@@ -438,53 +915,59 @@
   .fieldsum > .item > .inv { font: 10.5px var(--mono); color: var(--accent); }
 
   /* What the rail shows instead of the editor: enough to recognise the form, not enough to edit. */
-  .fieldsum { display: grid; gap: 4px; }
+  .fieldsum { display: grid; gap: 5px; }
   .fieldsum > .item {
     display: flex;
     align-items: baseline;
     gap: 8px;
-    padding: 5px 8px;
+    padding: 6px 9px;
     border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--bg);
+    border-radius: var(--r-sm);
+    background: var(--card);
     cursor: pointer;
     font-size: 12px;
   }
-  .fieldsum > .item:hover { border-color: var(--accent); }
+  .fieldsum > .item:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
   .fieldsum > .item code { font: 11px var(--mono); color: var(--muted); flex: 1; }
   .fieldsum > .item span { font: 10.5px var(--mono); color: var(--muted); }
   .drawer > .head {
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 11px 14px;
+    padding: 4px 16px 12px;
     border-bottom: 1px solid var(--line);
   }
-  .drawer > .head b { font-size: 13.5px; flex: 1; }
-  .drawer > .body { flex: 1; overflow: auto; padding: 14px 18px; }
-  .drawer > .foot { display: flex; gap: 8px; align-items: center; padding: 10px 18px; border-top: 1px solid var(--line); }
+  .drawer > .head b { font-size: 14px; font-weight: 650; flex: 1; letter-spacing: -.01em; }
+  .drawer > .body { flex: 1; overflow: auto; padding: 16px 20px 22px; }
+  /* A row of fields is legible to about there and then stops being a row and starts being a stripe
+     across the window. The tabs still run the full width, because an edge is where a tab bar ends. */
+  .drawer > .body > *:not(.tabs) { max-width: 1180px; }
+  .drawer > .body > .switch { max-width: 560px; }
+  .drawer > .foot { display: flex; gap: 8px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--sunk); border-radius: 0; }
   /* A sentence is still a sentence at 1500px, and nobody reads one that wide. */
   .drawer > .body p { max-width: 92ch; }
 
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: -14px -18px 14px; padding: 0 18px; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -16px -20px 16px; padding: 0 20px; }
   .tabs button {
     background: transparent;
     color: var(--muted);
     border: 0;
     border-bottom: 2px solid transparent;
     border-radius: 0;
-    padding: 8px 10px;
-    font-weight: 500;
+    padding: 10px 12px;
+    font-weight: 600;
   }
-  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .tabs button:hover { background: transparent; color: var(--ink); }
+  .tabs button[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
 
   pre.out {
     font-family: var(--mono);
     font-size: 11.5px;
+    line-height: 1.55;
     background: var(--sunk);
     border: 1px solid var(--line);
-    border-radius: 7px;
-    padding: 9px 10px;
+    border-radius: var(--r);
+    padding: 10px 11px;
     max-height: 320px;
     overflow: auto;
     white-space: pre-wrap;
@@ -492,7 +975,7 @@
     margin: 0;
   }
   .problems { display: grid; gap: 5px; margin-bottom: 10px; }
-  .problems div, .problems button { font-size: 12px; border-left: 2px solid var(--bad); padding-left: 8px; }
+  .problems div, .problems button { font-size: 12px; border-left: 2px solid var(--bad); padding-left: 9px; }
   .problems div.warning, .problems button.warning { border-left-color: var(--warn); }
   .problems code { color: var(--muted); }
   /* A problem knows where it is, so most of them are a way of getting there. */
@@ -501,44 +984,50 @@
     width: 100%;
     text-align: left;
     background: transparent;
+    border-color: transparent;
     color: var(--ink);
     font-weight: 400;
-    border-radius: 0 5px 5px 0;
-    padding: 2px 8px;
+    border-radius: 0 var(--r-xs) var(--r-xs) 0;
+    padding: 3px 9px;
   }
-  .problems button:hover { background: var(--sunk); filter: none; }
-  .problems h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); margin: 12px 0 2px; }
+  .problems button:hover { background: var(--sunk); color: var(--ink); }
+  .problems h3 { font-size: 10.5px; text-transform: uppercase; letter-spacing: .09em; color: var(--faint); margin: 14px 0 3px; font-weight: 700; }
   .problems h3:first-child { margin-top: 0; }
   dialog {
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: var(--r-xl);
     background: var(--card);
     color: var(--ink);
     padding: 0;
     max-width: min(620px, 94vw);
     width: 100%;
+    box-shadow: var(--sh-2);
   }
-  dialog::backdrop { background: rgba(0, 0, 0, .4); }
-  dialog .head { padding: 12px 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
-  dialog .body { padding: 14px 16px; max-height: 60vh; overflow: auto; }
-  dialog .foot { padding: 11px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; }
+  dialog::backdrop { background: rgba(9, 12, 17, .45); }
+  dialog .head { padding: 13px 17px; border-bottom: 1px solid var(--line); font-weight: 650; font-size: 14px; }
+  dialog .body { padding: 15px 17px; max-height: 60vh; overflow: auto; }
+  dialog .foot { padding: 12px 17px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; background: var(--sunk); border-radius: 0 0 var(--r-xl) var(--r-xl); }
   .toast {
     position: fixed;
     left: 50%;
-    bottom: 22px;
+    bottom: 24px;
     transform: translateX(-50%);
     background: var(--ink);
     color: var(--bg);
-    padding: 8px 16px;
+    padding: 9px 17px;
     border-radius: 20px;
     font-size: 12.5px;
+    font-weight: 500;
     z-index: 60;
-    box-shadow: 0 4px 18px rgba(0, 0, 0, .25);
+    box-shadow: var(--sh-2);
+    animation: lift .18s cubic-bezier(.2, .8, .3, 1);
   }
+  @keyframes lift { from { opacity: 0; transform: translate(-50%, 8px); } }
   .toast[hidden] { display: none; }
 </style>
 
 <header>
+  <span class="mark" aria-hidden="true"></span>
   <h1>Antipode <span>designer</span></h1>
   <span class="chip" id="chip-core">—</span>
   <span class="chip" id="chip-state">loading…</span>
@@ -567,11 +1056,13 @@
   <aside class="rail">
     <h2 class="section">drag onto the map</h2>
     <!-- Left to right, the way the map reads and the way a request travels: in, through, out. -->
-    <div class="drop" draggable="true" data-new="channel">
-      <b>Inbound channel</b><span>a way in — a call, a topic, a queue</span>
+    <div class="drop" draggable="true" data-new="channel" style="--tint: var(--in)">
+      <span class="glyph" aria-hidden="true">&#8594;</span>
+      <span class="txt"><b>Inbound channel</b><span>a way in — a call, a topic, a queue</span></span>
     </div>
-    <div class="drop" draggable="true" data-new="service">
-      <b>External service</b><span>a system yours calls, answered here</span>
+    <div class="drop" draggable="true" data-new="service" style="--tint: var(--out)">
+      <span class="glyph" aria-hidden="true">&#9679;</span>
+      <span class="txt"><b>External service</b><span>a system yours calls, answered here</span></span>
     </div>
 
     <h2 class="section">the world</h2>
@@ -582,9 +1073,9 @@
     <button class="quiet tiny" id="btn-add-transport" style="margin-top:6px">+ transport</button>
 
     <h2 class="section">settings</h2>
-    <div class="tree">
-      <button data-select="core"><span>Core service</span></button>
-      <button data-select="server"><span>Server &amp; document</span></button>
+    <div class="tree" id="tree-settings">
+      <button data-select="core"><i class="dot core"></i><span class="name">Core service</span></button>
+      <button data-select="server"><i class="dot"></i><span class="name">Server &amp; document</span></button>
     </div>
   </aside>
 
@@ -593,17 +1084,23 @@
       <span id="canvas-note">drag a card to move it · click to edit · double-click a service to add an endpoint</span>
       <span class="spacer" style="flex:1"></span>
       <button class="quiet tiny" id="btn-tidy" title="put every card back in its lane, evenly spaced">tidy</button>
-      <button class="quiet tiny" id="btn-zoom-out">−</button>
-      <span id="zoom-label" style="font-family:var(--mono);font-size:11px">100%</span>
-      <button class="quiet tiny" id="btn-zoom-in">+</button>
+      <button class="quiet tiny" id="btn-fit" title="scale the map until the whole topology is on screen">fit</button>
+      <span class="seg">
+        <button id="btn-zoom-out" title="zoom out">&#8722;</button>
+        <button class="val" id="zoom-label" title="back to 100%">100%</button>
+        <button id="btn-zoom-in" title="zoom in">+</button>
+      </span>
     </div>
-    <div id="world-wrap" style="padding:16px">
-      <div class="world" id="world">
-        <svg class="wires" id="wires" preserveAspectRatio="none"></svg>
+    <div class="scroller" id="stage-scroller">
+      <div id="world-wrap" style="padding:20px">
+        <div class="world" id="world">
+          <svg class="wires" id="wires" preserveAspectRatio="none"></svg>
+        </div>
       </div>
     </div>
   </section>
 
+  <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" title="drag to resize the panel"></div>
   <aside class="inspector" id="inspector"></aside>
 </main>
 
@@ -891,23 +1388,28 @@
     const anchorIn = (index, total) => core.layout.y + 28 + (total < 2 ? (core.layout.h - 56) / 2 : index * ((core.layout.h - 56) / (total - 1)));
     const anchorOut = (index, total) => core.layout.y + 25 + (total < 2 ? (core.layout.h - 50) / 2 : index * ((core.layout.h - 50) / (total - 1)));
 
-    const wire = (d, dim) => {
+    const wire = (d, dim, lit) => {
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('d', d);
-      if (dim) path.setAttribute('class', 'dim');
+      const classes = [dim ? 'dim' : null, lit ? 'lit' : null].filter(Boolean).join(' ');
+      if (classes) path.setAttribute('class', classes);
       wires.append(path);
     };
 
+    // A selected card lights the line it is on. Twenty grey curves is a picture of the topology; the
+    // one you are editing being blue is an answer to "and which of these is this".
     config.channels.forEach((channel, index) => {
       wire(
         curve(channel.layout.x + SIZE.channel.w, channel.layout.y + SIZE.channel.h / 2, core.layout.x, anchorIn(index, config.channels.length)),
         !channel.enabled || channel.adhoc,
+        selected('channel', channel.key),
       );
     });
     config.services.forEach((service, index) => {
       wire(
         curve(core.layout.x + core.layout.w, anchorOut(index, config.services.length), service.layout.x, service.layout.y + SIZE.service.h / 2),
         !service.enabled,
+        selected('service', service.key),
       );
     });
   }
@@ -1185,15 +1687,30 @@
     return h('label', { class: 'field' }, label, select, options.hint ? h('span', { class: 'hint' }, options.hint) : null);
   }
 
+  /**
+   * A yes/no, and the sentence that says what `no` costs.
+   *
+   * The checkbox this replaces put a one-line label beside a two-line hint and let the row settle
+   * wherever it landed, so `ad hoc` and its explanation never sat on the same baseline. Here the
+   * words are one column and the switch is the other, and the row is as tall as the words are.
+   */
   function toggle(label, value, onChange, hint) {
     return h(
       'label',
-      { class: 'field', style: { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '7px' } },
+      { class: 'switch' },
+      h('span', { class: 'txt' }, h('span', { class: 'lbl' }, label), hint ? h('span', { class: 'hint' }, hint) : null),
       h('input', { type: 'checkbox', checked: value, onchange: (event) => onChange(event.target.checked) }),
-      h('span', {}, label),
-      hint ? h('span', { class: 'hint' }, hint) : null,
     );
   }
+
+  /** The same switch, stripped to fit the panel's top band: the hint becomes its tooltip. */
+  const miniToggle = (label, value, onChange, hint) =>
+    h(
+      'label',
+      { class: 'switch mini', title: hint ?? '' },
+      h('span', { class: 'lbl' }, label),
+      h('input', { type: 'checkbox', checked: value, onchange: (event) => onChange(event.target.checked) }),
+    );
 
   function area(label, value, onChange, options = {}) {
     return h(
@@ -1276,13 +1793,44 @@
     return h('label', { class: 'field' }, label, h('div', { style: { display: 'flex', gap: '6px' } }, input, run), out);
   }
 
-  const listBox = (title, children, onAdd, addLabel) =>
-    h(
-      'div',
-      { class: 'box' },
-      h('header', {}, h('b', {}, title), onAdd ? h('button', { class: 'quiet tiny', type: 'button', onclick: onAdd }, addLabel ?? '+ add') : null),
-      ...children,
+  /**
+   * A named group of the panel, foldable.
+   *
+   * The panel is one column and its contents are not one length: a seed state is ten rows of JSON, a
+   * form is a list, and the reason you opened the service is usually neither. Folding is remembered
+   * per card rather than per title, because every keystroke rebuilds this panel and a section that
+   * sprang open on each one would be worse than no folding at all.
+   */
+  const folded = new Set();
+
+  const listBox = (title, children, onAdd, addLabel, count) => {
+    const { kind, key } = state.selection ?? {};
+    const id = `${kind ?? '-'}:${key ?? '-'}:${title}`;
+    return h(
+      'details',
+      {
+        class: 'sect',
+        open: !folded.has(id),
+        ontoggle: (event) => { if (event.target.open) folded.delete(id); else folded.add(id); },
+      },
+      h(
+        'summary',
+        {},
+        h('i', { class: 'caret' }),
+        h('span', { class: 'grow' }, title),
+        count === undefined || count === null ? null : h('span', { class: 'count' }, count),
+        onAdd
+          ? h('button', {
+              class: 'quiet tiny',
+              type: 'button',
+              // Inside a `summary`, a click is the fold gesture until something says otherwise.
+              onclick: (event) => { event.preventDefault(); event.stopPropagation(); onAdd(); },
+            }, addLabel ?? '+ add')
+          : null,
+      ),
+      h('div', { class: 'sect-body' }, ...children),
     );
+  };
 
   // ---------------------------------------------------------------------------------------------
   // The outline, and what is selected
@@ -1315,7 +1863,9 @@
 
   function renderTree() {
     const tree = clear($('tree'));
-    const row = (kind, entry, detail) =>
+    // The same two colours the map uses, at six pixels: the outline and the picture agree about
+    // which side of the core a thing is on without either of them saying so in words.
+    const row = (kind, entry, detail, tint) =>
       h(
         'button',
         {
@@ -1323,17 +1873,20 @@
           class: entry.enabled === false ? 'off' : '',
           onclick: () => select(kind, entry.key),
         },
-        h('span', {}, entry.name),
+        h('i', { class: 'dot ' + tint }),
+        h('span', { class: 'name' }, entry.name),
         h('small', {}, detail),
       );
 
-    tree.append(h('div', { class: 'muted', style: { fontSize: '11px', margin: '0 0 4px' } }, 'channels'));
+    tree.append(h('div', { class: 'subhead' }, 'channels'));
     if (!state.config.channels.length) tree.append(h('div', { class: 'empty' }, 'none yet'));
-    state.config.channels.forEach((channel) => tree.append(row('channel', channel, channel.adhoc ? 'ad hoc' : channel.kind)));
+    state.config.channels.forEach((channel) => tree.append(row('channel', channel, channel.adhoc ? 'ad hoc' : channel.kind, 'in')));
 
-    tree.append(h('div', { class: 'muted', style: { fontSize: '11px', margin: '10px 0 4px' } }, 'services'));
+    tree.append(h('div', { class: 'subhead' }, 'services'));
     if (!state.config.services.length) tree.append(h('div', { class: 'empty' }, 'none yet'));
-    state.config.services.forEach((service) => tree.append(row('service', service, String(service.endpoints.length))));
+    state.config.services.forEach((service) =>
+      tree.append(row('service', service, service.endpoints.length ? String(service.endpoints.length) : '\u2014', 'out')),
+    );
 
     const transports = clear($('tree-transports'));
     if (!state.config.transports.length) transports.append(h('div', { class: 'empty' }, 'none configured'));
@@ -1342,10 +1895,17 @@
         h(
           'button',
           { 'aria-current': selected('transport', transport.key) ? 'true' : null, onclick: () => select('transport', transport.key) },
-          h('span', {}, transport.key),
+          h('i', { class: 'dot plain' }),
+          h('span', { class: 'name' }, transport.key),
           h('small', {}, transport.kind),
         ),
       ),
+    );
+
+    // The two settings rows are written in the markup rather than built here, so this is where they
+    // are told whether they are the thing on screen.
+    document.querySelectorAll('#tree-settings button').forEach((button) =>
+      button.setAttribute('aria-current', state.selection?.kind === button.dataset.select ? 'true' : 'false'),
     );
   }
 
@@ -1353,23 +1913,74 @@
   // The inspector
   // ---------------------------------------------------------------------------------------------
 
+  /**
+   * Three bands, and only the middle one moves.
+   *
+   * The panel used to be one scroll: the name of the thing you were editing left the top of it as
+   * soon as you opened a seed state, and the button that removes the thing was whatever happened to
+   * be at the end. Pinning the first and the last means the two questions you ask a panel — *what am
+   * I looking at* and *get rid of it* — are answered from wherever you have scrolled to.
+   */
   function renderInspector() {
     const panel = clear($('inspector'));
     const { kind, key } = state.selection ?? {};
-    if (!kind) return panel.append(nothingSelected());
-    if (kind === 'core') return panel.append(...coreInspector());
-    if (kind === 'server') return panel.append(...serverInspector());
-    if (kind === 'transport') return panel.append(...transportInspector(state.config.transports.find((entry) => entry.key === key)));
+    const draw = (parts) => {
+      if (parts.head) panel.append(parts.head);
+      panel.append(h('div', { class: 'panel-body' }, ...(parts.body ?? [])));
+      if (parts.foot) panel.append(h('div', { class: 'panel-foot' }, parts.foot));
+    };
+
+    if (!kind) return draw({ body: [nothingSelected()] });
+    if (kind === 'core') return draw(coreInspector());
+    if (kind === 'server') return draw(serverInspector());
+    if (kind === 'transport') return draw(transportInspector(state.config.transports.find((entry) => entry.key === key)));
     const entry = find(kind, key);
-    if (!entry) return panel.append(nothingSelected());
-    return panel.append(...(kind === 'service' ? serviceInspector(entry) : channelInspector(entry)));
+    if (!entry) return draw({ body: [nothingSelected()] });
+    return draw(kind === 'service' ? serviceInspector(entry) : channelInspector(entry));
   }
+
+  /**
+   * The top band: what kind of thing this is, what it is called, and where its name lands.
+   *
+   * The name is the heading *and* the field that sets it. A panel that opened with a label reading
+   * `name` above a box reading `Balances` spent its most valuable line telling you the word for the
+   * thing you were already looking at.
+   */
+  function panelHead({ eyebrow, tint, name, onName, mono, sub, onSub, keys, aside }) {
+    return h(
+      'div',
+      { class: 'panel-head' },
+      h(
+        'div',
+        { class: 'top' },
+        h('span', { class: 'eyebrow' }, h('i', { class: 'dot ' + (tint ?? 'plain') }), eyebrow),
+        aside ?? null,
+      ),
+      onName
+        ? h('input', {
+            class: 'title' + (mono ? ' mono' : ''),
+            value: name ?? '',
+            placeholder: 'Untitled',
+            oninput: (event) => onName(event.target.value),
+          })
+        : h('div', { class: 'title-static' }, name),
+      onSub
+        ? h('input', { class: 'subtitle', value: sub ?? '', placeholder: 'one line about it', oninput: (event) => onSub(event.target.value) })
+        : sub
+          ? h('div', { class: 'subtitle-static' }, sub)
+          : null,
+      keys?.length ? h('div', { class: 'keyline' }, ...keys) : null,
+    );
+  }
+
+  const keyChip = (text, title) => h('span', { class: 'keychip', title: title ?? '' }, text);
 
   const nothingSelected = () =>
     h(
       'div',
-      { class: 'muted', style: { fontSize: '12.5px', lineHeight: '1.7' } },
-      h('h2', { class: 'section' }, 'nothing selected'),
+      { class: 'blank' },
+      h('div', { class: 'blank-mark' }),
+      h('b', {}, 'Nothing selected'),
       h('p', {}, 'Click a card on the map, or drag one out of the palette on the left.'),
       h('p', {}, 'The lane a card is in is what it is: on the right, something your service calls; on the left, something that calls it.'),
       h('p', {}, 'Nothing is written until you press save.'),
@@ -1377,60 +1988,88 @@
 
   function coreInspector() {
     const core = state.config.core;
-    return [
-      h('h2', { class: 'section' }, 'the service under test'),
-      h(
-        'p',
-        { class: 'muted', style: { fontSize: '12px', marginTop: '0' } },
-        'The thing in the middle of the map. Everything on the left sends to it; everything on the right answers it.',
-      ),
-      field('name', core.name, (value) => { core.name = value; commit(false); }),
-      field('one-line description', core.sub, (value) => { core.sub = value; commit(false); }),
-      field('base URL', core.baseUrl, (value) => { core.baseUrl = value; commit(false); }, {
-        mono: true,
-        hint: 'where deliveries are sent. Inside Docker the app is a different host: host.docker.internal:8080.',
+    return {
+      head: panelHead({
+        eyebrow: 'the service under test',
+        tint: 'core',
+        name: core.name,
+        onName: (value) => { core.name = value; commit(false); },
+        sub: core.sub,
+        onSub: (value) => { core.sub = value; commit(false); },
+        keys: [keyChip(core.baseUrl || 'no base URL', 'where deliveries are sent')],
       }),
-      field('OpenAPI path', core.openApi, (value) => { core.openApi = value; commit(false); }, {
-        mono: true,
-        hint: 'read live, so the custom call can offer every path it publishes. Blank to leave it off.',
-      }),
-      h(
-        'div',
-        { class: 'grid2' },
-        field('x', core.layout.x, (value) => { core.layout.x = value; commit(false); }, { type: 'number' }),
-        field('y', core.layout.y, (value) => { core.layout.y = value; commit(false); }, { type: 'number' }),
-        field('width', core.layout.w, (value) => { core.layout.w = value; commit(false); }, { type: 'number' }),
-        field('height', core.layout.h, (value) => { core.layout.h = value; commit(false); }, { type: 'number' }),
-      ),
-    ];
+      body: [
+        h(
+          'p',
+          { class: 'muted', style: { fontSize: '12px' } },
+          'The thing in the middle of the map. Everything on the left sends to it; everything on the right answers it.',
+        ),
+        field('base URL', core.baseUrl, (value) => { core.baseUrl = value; commit(false); }, {
+          mono: true,
+          hint: 'where deliveries are sent. Inside Docker the app is a different host: host.docker.internal:8080.',
+        }),
+        field('OpenAPI path', core.openApi, (value) => { core.openApi = value; commit(false); }, {
+          mono: true,
+          hint: 'read live, so the custom call can offer every path it publishes. Blank to leave it off.',
+        }),
+        // Folded by default is wrong — it is open by default and folded once, which is the right way
+        // round for a group that most visits do not need but one visit badly does.
+        listBox('where it sits on the map', [
+          h(
+            'div',
+            { class: 'grid2' },
+            field('x', core.layout.x, (value) => { core.layout.x = value; commit(false); }, { type: 'number' }),
+            field('y', core.layout.y, (value) => { core.layout.y = value; commit(false); }, { type: 'number' }),
+            field('width', core.layout.w, (value) => { core.layout.w = value; commit(false); }, { type: 'number' }),
+            field('height', core.layout.h, (value) => { core.layout.h = value; commit(false); }, { type: 'number' }),
+          ),
+          h('p', { class: 'muted', style: { fontSize: '11.5px', margin: 0 } }, 'The same numbers a drag writes. Both maps read them, so this card lands here and on the console alike.'),
+        ]),
+      ],
+    };
   }
 
   function serverInspector() {
     const config = state.config;
-    return [
-      h('h2', { class: 'section' }, 'this server'),
-      field('port', config.server.port, (value) => { config.server.port = value; commit(false); }, {
-        type: 'number',
-        hint: 'currently served on ' + servedPort() + '. Changing it needs one rebind, offered after you save.',
+    return {
+      head: panelHead({
+        eyebrow: 'settings',
+        tint: 'plain',
+        name: config.meta.name || 'This world',
+        onName: (value) => { config.meta.name = value; commit(false); },
+        sub: 'the server it is served by, and the document it is written in',
+        keys: [keyChip('config/antipode.json'), keyChip(':' + servedPort(), 'the port this page came from')],
       }),
-      field('request log size', config.server.requestLogLimit, (value) => { config.server.requestLogLimit = value; commit(false); }, {
-        type: 'number',
-        hint: 'how many calls the log holds. The counters outlive it, so a burst is still counted exactly.',
-      }),
-      h('h2', { class: 'section' }, 'this document'),
-      field('name', config.meta.name, (value) => { config.meta.name = value; commit(false); }),
-      area('description', config.meta.description, (value) => { config.meta.description = value; commit(false); }, {
-        rows: 3,
-        hint: 'shown in the preset list, if you save this as one.',
-      }),
-      h(
-        'div',
-        { class: 'inline' },
-        h('button', { class: 'quiet tiny', type: 'button', onclick: showHistory }, 'version history'),
-        h('button', { class: 'quiet tiny', type: 'button', onclick: () => offerRestart(config.server.port) }, 'rebind now'),
-      ),
-      h('p', { class: 'muted', style: { fontSize: '11.5px' } }, 'Every save keeps the previous document under config/history/, the last twenty of them.'),
-    ];
+      body: [
+        listBox('this server', [
+          field('port', config.server.port, (value) => { config.server.port = value; commit(false); }, {
+            type: 'number',
+            hint: 'currently served on ' + servedPort() + '. Changing it needs one rebind, offered after you save.',
+          }),
+          field('request log size', config.server.requestLogLimit, (value) => { config.server.requestLogLimit = value; commit(false); }, {
+            type: 'number',
+            hint: 'how many calls the log holds. The counters outlive it, so a burst is still counted exactly.',
+          }),
+          h(
+            'div',
+            { class: 'inline' },
+            h('button', { class: 'quiet tiny', type: 'button', onclick: () => offerRestart(config.server.port) }, 'rebind now'),
+          ),
+        ]),
+        listBox('this document', [
+          area('description', config.meta.description, (value) => { config.meta.description = value; commit(false); }, {
+            rows: 3,
+            hint: 'shown in the preset list, if you save this as one.',
+          }),
+          h(
+            'div',
+            { class: 'inline' },
+            h('button', { class: 'quiet tiny', type: 'button', onclick: showHistory }, 'version history'),
+          ),
+          h('p', { class: 'muted', style: { fontSize: '11.5px', margin: 0 } }, 'Every save keeps the previous document under config/history/, the last twenty of them.'),
+        ]),
+      ],
+    };
   }
 
   const TRANSPORT_SETTINGS = {
@@ -1448,34 +2087,45 @@
   };
 
   function transportInspector(transport) {
-    if (!transport) return [nothingSelected()];
-    return [
-      h('h2', { class: 'section' }, 'transport'),
-      field('key', transport.key, (value) => { transport.key = slug(value, transport.key); state.selection.key = transport.key; commit(false); }, {
+    if (!transport) return { body: [nothingSelected()] };
+    const settings = TRANSPORT_SETTINGS[transport.kind] ?? [];
+    return {
+      head: panelHead({
+        eyebrow: 'transport',
+        tint: 'plain',
+        name: transport.key,
         mono: true,
-        hint: 'what a channel or an emit names it by',
+        onName: (value) => { transport.key = slug(value, transport.key); state.selection.key = transport.key; commit(false); },
+        sub: 'what a channel or an emit names it by',
+        keys: [keyChip(transport.kind)],
       }),
-      // The kinds nothing can publish down are labelled rather than hidden: a pack reads a postgres
-      // or an s3 transport for its connection details, so declaring one is legitimate — pointing a
-      // channel at it is the mistake, and `validate()` is what catches that.
-      picker(
-        'kind',
-        transport.kind,
-        (state.schema.transportKinds ?? []).map((kind) => ({
-          value: kind,
-          label: (state.schema.sendableKinds ?? []).includes(kind) ? kind : kind + ' \u2014 for a pack to read, not to send down',
-        })),
-        (value) => { transport.kind = value; commit(true); },
-      ),
-      ...(TRANSPORT_SETTINGS[transport.kind] ?? []).map(([name, hint]) =>
-        field(name, transport[name] ?? '', (value) => { transport[name] = value; commit(false); }, { mono: true, hint }),
-      ),
-      h(
+      body: [
+        // The kinds nothing can publish down are labelled rather than hidden: a pack reads a postgres
+        // or an s3 transport for its connection details, so declaring one is legitimate — pointing a
+        // channel at it is the mistake, and `validate()` is what catches that.
+        picker(
+          'kind',
+          transport.kind,
+          (state.schema.transportKinds ?? []).map((kind) => ({
+            value: kind,
+            label: (state.schema.sendableKinds ?? []).includes(kind) ? kind : kind + ' \u2014 for a pack to read, not to send down',
+          })),
+          (value) => { transport.kind = value; commit(true); },
+        ),
+        settings.length
+          ? listBox(
+              'how to reach it',
+              settings.map(([name, hint]) =>
+                field(name, transport[name] ?? '', (value) => { transport[name] = value; commit(false); }, { mono: true, hint }),
+              ),
+            )
+          : null,
+      ].filter(Boolean),
+      foot: h(
         'button',
         {
           class: 'danger tiny',
           type: 'button',
-          style: { marginTop: '8px' },
           onclick: () => {
             state.config.transports = state.config.transports.filter((entry) => entry !== transport);
             state.selection = null;
@@ -1484,7 +2134,7 @@
         },
         'remove transport',
       ),
-    ];
+    };
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1494,10 +2144,18 @@
   function serviceInspector(service) {
     const behaviours = [{ value: null, label: 'none' }, ...(state.schema.behaviors ?? []).flatMap((pack) => pack.handlers.map((entry) => entry.reference))];
 
-    return [
-      h('h2', { class: 'section' }, 'external service'),
-      field('name', service.name, (value) => { service.name = value; commit(false); }),
-      field('one-line description', service.sub, (value) => { service.sub = value; commit(false); }, { hint: 'the second line on its card' }),
+    return {
+      head: panelHead({
+        eyebrow: 'external service',
+        tint: 'out',
+        name: service.name,
+        onName: (value) => { service.name = value; commit(false); },
+        sub: service.sub,
+        onSub: (value) => { service.sub = value; commit(false); },
+        keys: [keyChip('data/' + service.key + '.json', 'where its world is kept')],
+        aside: miniToggle('answering', service.enabled, (value) => { service.enabled = value; commit(true); }, 'off leaves the card on the map and the routes unmounted'),
+      }),
+      body: [
       field('key', service.key, (value) => {
         const next = slug(value, service.key);
         service.key = next;
@@ -1505,9 +2163,8 @@
         commit(false);
       }, {
         mono: true,
-        hint: 'names its state file (data/' + service.key + '.json), its fault rules and its row in the log. Renaming it starts a new one.',
+        hint: 'names its state file, its fault rules and its row in the log. Renaming it starts a new one.',
       }),
-      toggle('answering', service.enabled, (value) => { service.enabled = value; commit(true); }, 'off leaves the card on the map and the routes unmounted'),
 
       listBox(
         'endpoints',
@@ -1516,6 +2173,7 @@
           : [h('div', { class: 'empty' }, 'Nothing reaches this service yet. Add the first call your app makes on it.')],
         () => addEndpoint(service),
         '+ endpoint',
+        service.endpoints.length,
       ),
 
       listBox('seed state', [
@@ -1565,13 +2223,13 @@
       listBox('backed by code', [
         h(
           'p',
-          { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
+          { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 4px' } },
           'A whole service can be handed to a behaviour pack. Usually you leave this alone and set it per endpoint instead.',
         ),
         picker('default behaviour', service.behavior, behaviours, (value) => { service.behavior = value; commit(false); }, { mono: true }),
       ]),
-
-      h('button', {
+      ],
+      foot: h('button', {
         class: 'danger tiny',
         type: 'button',
         onclick: async () => {
@@ -1582,19 +2240,31 @@
           commit(true);
         },
       }, 'remove service'),
-    ];
+    };
   }
 
+  /** The whole strip opens the endpoint. A row with one `edit` button on it is a row where most of
+   *  the target is not a target, and the note the endpoint already carries has nowhere to go. */
   function endpointRow(service, endpoint) {
+    const flags = [
+      endpoint.enabled ? null : ['off', 'not mounted'],
+      endpoint.behavior ? ['code', endpoint.behavior] : null,
+      endpoint.idempotency ? ['key', 'honours an idempotency key'] : null,
+      endpoint.rules.length ? [endpoint.rules.length + ' rule' + (endpoint.rules.length === 1 ? '' : 's'), 'answers differently when these match'] : null,
+    ].filter(Boolean);
+
     return h(
-      'div',
-      { class: 'item' },
+      'button',
+      { class: 'ep' + (endpoint.enabled ? '' : ' off'), type: 'button', onclick: () => openEndpoint(service, endpoint) },
       h('span', { class: 'method ' + endpoint.method }, endpoint.method),
-      h('span', { class: 'grow', style: { fontFamily: 'var(--mono)', opacity: endpoint.enabled ? 1 : 0.5 } }, endpoint.path),
-      endpoint.behavior ? h('span', { class: 'muted', style: { fontSize: '10.5px' } }, 'code') : null,
-      endpoint.idempotency ? h('span', { class: 'muted', title: 'honours an idempotency key', style: { fontSize: '10.5px' } }, 'key') : null,
-      endpoint.rules.length ? h('span', { class: 'muted', style: { fontSize: '10.5px' } }, endpoint.rules.length + ' rule' + (endpoint.rules.length === 1 ? '' : 's')) : null,
-      h('button', { class: 'quiet tiny', type: 'button', onclick: () => openEndpoint(service, endpoint) }, 'edit'),
+      h(
+        'span',
+        { class: 'main' },
+        h('span', { class: 'path' }, endpoint.path),
+        endpoint.note || endpoint.caller ? h('span', { class: 'sub' }, endpoint.note || endpoint.caller) : null,
+      ),
+      flags.length ? h('span', { class: 'flags' }, ...flags.map(([label, why]) => h('span', { title: why }, label))) : null,
+      h('i', { class: 'chev' }, '\u203A'),
     );
   }
 
@@ -1626,17 +2296,24 @@
     const generators = [{ value: null, label: 'none (use the body template below)' }, ...(state.schema.behaviors ?? []).flatMap((pack) => pack.generators.map((entry) => entry.reference))];
     const transports = [{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
 
+    const head = panelHead({
+      eyebrow: 'inbound channel',
+      tint: 'in',
+      name: channel.name,
+      onName: (value) => { channel.name = value; commit(false); },
+      sub: channel.sub,
+      onSub: (value) => { channel.sub = value; commit(false); },
+      keys: [keyChip('POST /__admin/channels/' + channel.key, 'what sends it')],
+      aside: miniToggle('enabled', channel.enabled, (value) => { channel.enabled = value; commit(true); }, 'off leaves the card on the map and the send route unmounted'),
+    });
+
     const parts = [
-      h('h2', { class: 'section' }, 'inbound channel'),
-      field('name', channel.name, (value) => { channel.name = value; commit(false); }),
-      field('one-line description', channel.sub, (value) => { channel.sub = value; commit(false); }),
       field('key', channel.key, (value) => {
         const next = slug(value, channel.key);
         channel.key = next;
         state.selection.key = next;
         commit(false);
-      }, { mono: true, hint: 'POST /__admin/channels/' + channel.key + ' is what sends it' }),
-      toggle('enabled', channel.enabled, (value) => { channel.enabled = value; commit(true); }),
+      }, { mono: true, hint: 'the last segment of the route above, and what a script names it by' }),
       toggle('ad hoc', channel.adhoc, (value) => { channel.adhoc = value; commit(true); }, 'the escape hatch card: any method, any path, typed at send time'),
     ];
 
@@ -1650,20 +2327,17 @@
           ', to the core service. There is nothing else to configure.',
         ),
       );
-      parts.push(removeChannelButton(channel));
-      return parts;
+      return { head, body: parts, foot: removeChannelButton(channel) };
     }
 
-    parts.push(
+    // Where it goes is one question with one answer, so it is one group rather than five controls
+    // loose in the column: the wire, then whatever that wire needs addressing.
+    const destination = [
       picker('kind', channel.kind, state.schema.channelKinds, (value) => { channel.kind = value; commit(true); }, { hint: 'the wire it goes down' }),
-      picker('generator', channel.generator, generators, (value) => { channel.generator = value; commit(true); }, {
-        mono: true,
-        hint: 'a payload maker from a behaviour pack \u2014 the last resort, for a document that has to read another service, upload a file, or make several calls in order. A body template whose fields invent themselves reaches most of the rest.',
-      }),
-    );
+    ];
 
     if (channel.kind === 'http') {
-      parts.push(
+      destination.push(
         h(
           'div',
           { class: 'grid2' },
@@ -1676,11 +2350,8 @@
         }),
         jsonArea('headers', channel.request.headers, (value) => { channel.request.headers = value ?? {}; commit(false); }, { rows: 3, emptyAs: {} }),
       );
-      if (String(channel.request.contentType).startsWith('multipart/')) {
-        parts.push(multipartBox(channel));
-      }
     } else {
-      parts.push(
+      destination.push(
         picker('transport', channel.destination.transport, transports, (value) => { channel.destination.transport = value; commit(false); }, { mono: true }),
         field(channel.kind === 'kafka' ? 'topic' : 'queue', channel.destination.target, (value) => { channel.destination.target = value; commit(false); }, { mono: true }),
         field('message key', channel.destination.key ?? '', (value) => { channel.destination.key = value || null; commit(false); }, {
@@ -1689,6 +2360,21 @@
         }),
       );
     }
+
+    parts.push(listBox('where it sends', destination));
+
+    if (channel.kind === 'http' && String(channel.request.contentType).startsWith('multipart/')) {
+      parts.push(multipartBox(channel));
+    }
+
+    parts.push(
+      listBox('backed by code', [
+        picker('generator', channel.generator, generators, (value) => { channel.generator = value; commit(true); }, {
+          mono: true,
+          hint: 'a payload maker from a behaviour pack \u2014 the last resort, for a document that has to read another service, upload a file, or make several calls in order. A body template whose fields invent themselves reaches most of the rest.',
+        }),
+      ]),
+    );
 
     if (!channel.generator) {
       parts.push(
@@ -1712,15 +2398,14 @@
       );
     }
 
-    parts.push(fieldsBox(channel, undefined, undefined, channel.name), removeChannelButton(channel));
-    return parts;
+    parts.push(fieldsBox(channel, undefined, undefined, channel.name));
+    return { head, body: parts, foot: removeChannelButton(channel) };
   }
 
   const removeChannelButton = (channel) =>
     h('button', {
       class: 'danger tiny',
       type: 'button',
-      style: { marginTop: '6px' },
       onclick: async () => {
         const go = await confirmDialog('Remove ' + channel.name + '?', 'The card leaves the map and the send route stops answering.', 'remove');
         if (!go) return;
@@ -1767,6 +2452,7 @@
         commit(true);
       },
       '+ part',
+      channel.request.parts.length,
     );
   }
 
@@ -1875,6 +2561,7 @@
         commit(true);
       },
       '+ collection',
+      service.collections.length,
     );
   }
 
@@ -1998,6 +2685,7 @@
         : [h('div', { class: 'empty' }, hint ?? 'No form. The channel sends with whatever defaults the payload names.')],
       owner.fields.length ? null : open,
       '+ field',
+      owner.fields.length,
     );
   }
 
@@ -2797,8 +3485,61 @@
     state.config.transports.push({ key, kind: 'kafka', brokers: 'kafka:9092' });
     select('transport', key);
   });
+  /**
+   * The panel's width, dragged and remembered.
+   *
+   * The map is as wide as the topology is and the panel is as wide as the sentence being edited, and
+   * at 1440px those two do not both fit. Which one gives is a judgement that changes between a
+   * screen, a laptop and the half-hour you spend writing one seed state — so it is a handle rather
+   * than a number chosen here. Kept per browser, because it is a preference and not a document.
+   */
+  const PANEL = { min: 320, max: 760, store: 'antipode.designer.panelWidth' };
+  const setPanelWidth = (px) => {
+    const width = Math.max(PANEL.min, Math.min(PANEL.max, Math.round(px)));
+    document.documentElement.style.setProperty('--insp-w', width + 'px');
+    return width;
+  };
+  try {
+    const remembered = Number(localStorage.getItem(PANEL.store));
+    if (remembered) setPanelWidth(remembered);
+  } catch { /* storage switched off is not an error; the default width is still a width */ }
+
+  $('splitter').addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    // Otherwise the gesture is read as "select the text between here and there" first.
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const from = { x: event.clientX, width: $('inspector').getBoundingClientRect().width };
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add('holding');
+    document.body.classList.add('resizing');
+
+    let width = from.width;
+    const move = (moveEvent) => { width = setPanelWidth(from.width - (moveEvent.clientX - from.x)); };
+    const done = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', done);
+      handle.removeEventListener('pointercancel', done);
+      handle.classList.remove('holding');
+      document.body.classList.remove('resizing');
+      try { localStorage.setItem(PANEL.store, String(width)); } catch { /* nothing to remember it with */ }
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', done);
+    handle.addEventListener('pointercancel', done);
+  });
+
   $('btn-zoom-in').addEventListener('click', () => { state.zoom = Math.min(1.6, state.zoom + 0.1); renderCanvas(); });
   $('btn-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.4, state.zoom - 0.1); renderCanvas(); });
+  $('zoom-label').addEventListener('click', () => { state.zoom = 1; renderCanvas(); });
+  /* A topology is wider than the middle column on most screens, and the answer to a card half
+     under the panel should not be "scroll right and remember what was on the left". */
+  $('btn-fit').addEventListener('click', () => {
+    const box = worldBox();
+    const view = $('stage-scroller').getBoundingClientRect();
+    state.zoom = Math.max(0.4, Math.min(1, Math.min((view.width - 44) / box.width, (view.height - 44) / box.height)));
+    renderCanvas();
+  });
   document.querySelectorAll('[data-select]').forEach((button) => button.addEventListener('click', () => select(button.dataset.select)));
   $('drawer-close').addEventListener('click', closeDrawer);
   $('scrim').addEventListener('click', closeDrawer);
