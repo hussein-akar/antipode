@@ -599,9 +599,16 @@
   /* A cell with a two-line hint used to make its neighbours' inputs sit at a different height than
      its own. Sharing the row tracks lines up label with label and input with input, whatever the
      hints below them do. */
-  .grid2, .grid3 { align-items: start; }
+  /* `.grid3` is shaped for one row in particular. A collection's rows hold different things — a
+     name, a dotted path, a picker whose options are sentences — so they say their own widths and
+     share everything else. */
+  .cols { display: grid; gap: 0 12px; }
+  .cols.naming { grid-template-columns: minmax(140px, 1fr) minmax(240px, 2fr) minmax(140px, 1fr); }
+  .cols.shaping { grid-template-columns: minmax(230px, 1.2fr) minmax(130px, 1fr) minmax(230px, 1.8fr); }
+
+  .grid2, .grid3, .cols { align-items: start; }
   @supports (grid-template-rows: subgrid) {
-    .grid2 > label.field, .grid3 > label.field {
+    .grid2 > label.field, .grid3 > label.field, .cols > label.field {
       grid-row: span 3;
       grid-template-rows: subgrid;
       row-gap: 5px;
@@ -640,6 +647,7 @@
   .method.POST { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .method.PUT, .method.PATCH { color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent); }
   .method.DELETE { color: var(--bad); background: color-mix(in srgb, var(--bad) 11%, transparent); }
+  .method.shape { color: color-mix(in srgb, var(--out) 72%, var(--ink)); background: color-mix(in srgb, var(--out) 12%, transparent); }
   code { font-family: var(--mono); font-size: 11.5px; }
   .muted { color: var(--muted); }
   .bad { color: var(--bad); }
@@ -798,6 +806,10 @@
   .ep .main { flex: 1; min-width: 0; display: grid; }
   .ep .path { font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ep .sub { font: 400 11px system-ui; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A collection is named in words and pathed in code, which is the other way round from an
+     endpoint. Same row, the two fonts swapped. */
+  .ep .path.plain { font: 600 12.5px system-ui; }
+  .ep .sub.mono { font-family: var(--mono); }
   .ep .flags { display: flex; gap: 4px; flex: none; }
   .ep .flags span {
     font: 500 9.5px var(--mono);
@@ -946,6 +958,9 @@
   .drawer > .foot { display: flex; gap: 8px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--sunk); border-radius: 0; }
   /* A sentence is still a sentence at 1500px, and nobody reads one that wide. */
   .drawer > .body p { max-width: 92ch; }
+
+  .rowhead { display: flex; align-items: baseline; gap: 10px; margin: 20px 0 9px; }
+  .rowhead h2.section { margin: 0; }
 
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -16px -20px 16px; padding: 0 20px; }
   .tabs button {
@@ -2473,95 +2488,184 @@
    * console's map, and gives `POST /__admin/state/directory/customers` to anyone scripting against it.
    * Nothing else has to be written for either.
    */
-  function collectionsBox(service) {
-    const shapes = [
-      { value: 'list', label: 'list — an array whose records carry their own id' },
-      { value: 'map', label: 'map — an object keyed by the id, record as the value' },
-    ];
+  const SHAPES = [
+    { value: 'list', label: 'list \u2014 records carry their own id' },
+    { value: 'map', label: 'map \u2014 keyed by the id' },
+  ];
 
+  const blankCollection = (service) => ({
+    key: freeKey(service.collections, 'records'),
+    label: 'Records',
+    at: '',
+    shape: 'list',
+    id: 'id',
+    newId: null,
+    value: null,
+    columns: [],
+    fields: [],
+    readOnly: false,
+  });
+
+  /**
+   * In the panel: one line each, the same shape an endpoint gets.
+   *
+   * A collection used to unfold nine labelled controls and a nested form inside a 400px column, so
+   * two of them was a page of scrolling and comparing their two `where in the state` paths meant
+   * remembering the first one. It is the same argument the field editor already lost: the panel
+   * names what is there and the drawer, which has the width for a row, edits it.
+   */
+  function collectionsBox(service) {
     return listBox(
       'collections',
       service.collections.length
-        ? service.collections.map((collection, index) =>
-            h(
-              'div',
-              { class: 'box', style: { background: 'var(--bg)' } },
-              h(
-                'header',
-                {},
-                h('b', {}, collection.label || collection.key),
-                h('span', { class: 'muted', style: { fontSize: '10.5px' } }, collection.shape),
-                h('button', {
-                  class: 'danger tiny',
-                  type: 'button',
-                  onclick: () => { service.collections.splice(index, 1); commit(true); },
-                }, 'remove'),
-              ),
-              h(
-                'div',
-                { class: 'grid2' },
-                field('label', collection.label, (value) => { collection.label = value; commit(false); }, { hint: 'the heading on the table' }),
-                field('key', collection.key, (value) => { collection.key = slug(value, collection.key); commit(false); }, {
-                  mono: true,
-                  hint: '/__admin/state/' + service.key + '/' + collection.key,
-                }),
-              ),
-              field('where in the state', collection.at, (value) => { collection.at = value; commit(false); }, {
-                mono: true,
-                hint: 'a dotted path into this service\'s own state — customers, or regions.de.customers',
-              }),
-              picker('shape', collection.shape, shapes, (value) => { collection.shape = value; commit(true); }, {
-                hint: 'neither can be guessed from an empty seed, and guessing wrong puts the first record where nothing reads it',
-              }),
-              h(
-                'div',
-                { class: 'grid2' },
-                field('id field', collection.id, (value) => { collection.id = value; commit(false); }, {
-                  mono: true,
-                  hint: collection.shape === 'map' ? 'what to call the key in the form' : 'the field that identifies a record',
-                }),
-                field('columns', collection.columns.join(', '), (value) => {
-                  collection.columns = value.split(',').map((column) => column.trim()).filter(Boolean);
-                  commit(false);
-                }, { mono: true, hint: 'what the table shows; blank uses the fields' }),
-              ),
-              expression('mint an id with', collection.newId ?? '', (value) => { collection.newId = value || null; commit(false); }, {
-                service: service.key,
-                placeholder: 'derived("' + service.key + '", values.lastName)',
-                hint: 'used when a record is added without one. A derived id is the same on every run; a random one is not.',
-              }),
-              jsonArea('the record itself', collection.value, (value) => { collection.value = value; commit(false); }, {
-                rows: 2,
-                hint: 'optional. Leave blank and the record is the form\'s answers. Set it when the record is not an object of fields — a list of labels, say.',
-              }),
-              toggle('read-only', collection.readOnly, (value) => { collection.readOnly = value; commit(true); }, 'a table to look at; the app writes it, not you'),
-              collection.readOnly ? null : fieldsBox(collection, 'fields on a record', 'No fields, so nothing can be added through a form. Give it the fields a record has.', collection.label || collection.key),
-            ),
-          )
+        ? [h('div', { class: 'rowlist' }, ...service.collections.map((collection) => collectionRow(service, collection)))]
         : [
             h(
               'div',
               { class: 'empty' },
-              'None. The state is editable as raw JSON on the map either way — a collection is what makes part of it a table with an add form.',
+              'None. The state is editable as raw JSON on the map either way \u2014 a collection is what makes part of it a table with an add form.',
             ),
           ],
-      () => {
-        service.collections.push({
-          key: freeKey(service.collections, 'records'),
-          label: 'Records',
-          at: '',
-          shape: 'list',
-          id: 'id',
-          newId: null,
-          value: null,
-          columns: [],
-          fields: [],
-          readOnly: false,
-        });
-        commit(true);
-      },
+      () => addCollection(service),
       '+ collection',
       service.collections.length,
+    );
+  }
+
+  function collectionRow(service, collection) {
+    const flags = [
+      collection.readOnly ? ['read-only', 'a table to look at; the app writes it, not you'] : null,
+      collection.readOnly || !collection.fields.length
+        ? null
+        : [collection.fields.length + ' field' + (collection.fields.length === 1 ? '' : 's'), 'what the add form asks for'],
+      collection.readOnly || collection.fields.length ? null : ['no form', 'nothing can be added through the console yet'],
+    ].filter(Boolean);
+
+    return h(
+      'button',
+      { class: 'ep', type: 'button', onclick: () => openCollection(service, collection) },
+      h('span', { class: 'method shape', title: collection.shape === 'map' ? 'an object keyed by the id' : 'an array of records' }, collection.shape),
+      h(
+        'span',
+        { class: 'main' },
+        h('span', { class: 'path plain' }, collection.label || collection.key),
+        h('span', { class: 'sub mono' }, collection.at ? 'state.' + collection.at : 'no path into the state yet'),
+      ),
+      flags.length ? h('span', { class: 'flags' }, ...flags.map(([label, why]) => h('span', { title: why }, label))) : null,
+      h('i', { class: 'chev' }, '\u203A'),
+    );
+  }
+
+  function addCollection(service) {
+    const collection = blankCollection(service);
+    service.collections.push(collection);
+    commit(true);
+    openCollection(service, collection);
+  }
+
+  /**
+   * In the drawer: the whole collection, at a width its rows fit on.
+   *
+   * The record's fields are the same table the console's form uses, rendered here rather than behind
+   * one more drawer \u2014 a collection *is* mostly its record, and sending you somewhere else to say
+   * what one looks like would be the step this change exists to remove.
+   */
+  let collectionTarget = null;
+
+  function openCollection(service, collection) {
+    fieldsTarget = null;
+    collectionTarget = { service, collection };
+    renderCollectionDrawer();
+    $('drawer').classList.add('wide');
+    $('scrim').hidden = false;
+    $('drawer').hidden = false;
+  }
+
+  function renderCollectionDrawer() {
+    const { service, collection } = collectionTarget;
+    const redraw = (deep) => { commit(deep); renderCollectionDrawer(); };
+
+    $('drawer-title').textContent = service.name + ' - ' + (collection.label || collection.key);
+    const chip = $('drawer-chip');
+    chip.hidden = false;
+    chip.textContent = '/__admin/state/' + service.key + '/' + collection.key;
+
+    const body = clear($('drawer-body'));
+    body.append(
+      h(
+        'div',
+        { class: 'cols naming' },
+        field('label', collection.label, (value) => { collection.label = value; commit(false); }, { hint: 'the heading on the table' }),
+        field('where in the state', collection.at, (value) => { collection.at = value; commit(false); }, {
+          mono: true,
+          hint: 'a dotted path into this service\'s own state \u2014 customers, or regions.de.customers',
+        }),
+        field('key', collection.key, (value) => { collection.key = slug(value, collection.key); redraw(false); }, {
+          mono: true,
+          hint: 'the last segment of the route above',
+        }),
+      ),
+      h(
+        'div',
+        { class: 'cols shaping' },
+        picker('shape', collection.shape, SHAPES, (value) => { collection.shape = value; redraw(true); }, {
+          hint: 'an empty seed cannot say which, and guessing wrong puts the first record where nothing reads it',
+        }),
+        field('id field', collection.id, (value) => { collection.id = value; commit(false); }, {
+          mono: true,
+          hint: collection.shape === 'map' ? 'what to call the key in the form' : 'the field that identifies a record',
+        }),
+        field('columns', collection.columns.join(', '), (value) => {
+          collection.columns = value.split(',').map((column) => column.trim()).filter(Boolean);
+          commit(false);
+        }, { mono: true, hint: 'what the table shows; blank uses the fields' }),
+      ),
+      h(
+        'div',
+        { class: 'grid2' },
+        expression('mint an id with', collection.newId ?? '', (value) => { collection.newId = value || null; commit(false); }, {
+          service: service.key,
+          placeholder: 'derived("' + service.key + '", values.lastName)',
+          hint: 'used when a record is added without one. A derived id is the same on every run; a random one is not.',
+        }),
+        jsonArea('the record itself', collection.value, (value) => { collection.value = value; commit(false); }, {
+          rows: 2,
+          hint: 'optional. Leave blank and the record is the form\'s answers. Set it when the record is not an object of fields \u2014 a list of labels, say.',
+        }),
+      ),
+      toggle('read-only', collection.readOnly, (value) => { collection.readOnly = value; redraw(true); }, 'a table to look at; the app writes it, not you'),
+    );
+
+    if (collection.readOnly) {
+      body.append(h('p', { class: 'muted', style: { fontSize: '12px' } }, 'Read-only, so there is no add form to describe. The table still shows whatever the app writes there.'));
+    } else {
+      body.append(
+        h(
+          'div',
+          { class: 'rowhead' },
+          h('h2', { class: 'section' }, 'fields on a record'),
+          h('span', { style: { flex: 1 } }),
+          addFieldButton(collection, redraw),
+        ),
+        collection.fields.length
+          ? fieldsTable(collection, redraw)
+          : h('div', { class: 'empty' }, 'No fields, so nothing can be added through a form. Give it the fields a record has.'),
+      );
+    }
+
+    const foot = clear($('drawer-foot'));
+    foot.append(
+      h('button', {
+        class: 'danger tiny',
+        type: 'button',
+        onclick: () => {
+          service.collections = service.collections.filter((entry) => entry !== collection);
+          closeDrawer();
+        },
+      }, 'remove collection'),
+      h('span', { style: { flex: 1 } }),
+      keptOnClose(),
+      h('button', { type: 'button', onclick: closeDrawer }, 'done'),
     );
   }
 
@@ -2698,6 +2802,7 @@
   let fieldsTarget = null;
 
   function openFields(owner, title, hint, context) {
+    collectionTarget = null;
     fieldsTarget = { owner, title, hint, context };
     renderFieldsDrawer();
     $('drawer').classList.add('wide');
@@ -2705,22 +2810,17 @@
     $('drawer').hidden = false;
   }
 
-  function renderFieldsDrawer() {
-    const { owner, title, hint, context } = fieldsTarget;
-    $('drawer-title').textContent = context ? context + ' - ' + title : title;
-    const chip = $('drawer-chip');
-    chip.hidden = false;
-    chip.textContent = owner.fields.length === 1 ? '1 field' : owner.fields.length + ' fields';
-
-    const redraw = (deep) => { commit(deep); renderFieldsDrawer(); };
+  /**
+   * The table itself, given whatever is holding the fields and whatever redraws it.
+   *
+   * Two things own a list of fields — a channel's form and a collection's record — and both edit it
+   * as this table. It is a parameter rather than a second copy because the row is where every rule
+   * about fields lives: which cells a type has, where an inventor's arguments go, what `folded`
+   * means. Two of those would drift within a week.
+   */
+  function fieldsTable(owner, redraw) {
     const move = (index, to) => { owner.fields.splice(to, 0, owner.fields.splice(index, 1)[0]); redraw(true); };
-
-    const body = clear($('drawer-body'));
-    if (!owner.fields.length) {
-      body.append(h('div', { class: 'empty' }, hint ?? 'No form yet. Add the fields a record has.'));
-    } else {
-      body.append(
-        h(
+    return h(
           'div',
           { class: 'fieldrows' },
           h(
@@ -2770,15 +2870,39 @@
               inventRow(entry, redraw),
             ),
           ),
-        ),
-      );
-    }
+        );
+  }
+
+  const addFieldButton = (owner, redraw) =>
+    h('button', {
+      class: 'quiet tiny',
+      type: 'button',
+      onclick: () => { owner.fields.push(blankField(owner.fields.length + 1)); redraw(true); },
+    }, '+ field');
+
+  const keptOnClose = () => h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'changes are kept when you close; save writes them to disk');
+
+  function renderFieldsDrawer() {
+    const { owner, title, hint, context } = fieldsTarget;
+    $('drawer-title').textContent = context ? context + ' - ' + title : title;
+    const chip = $('drawer-chip');
+    chip.hidden = false;
+    chip.textContent = owner.fields.length === 1 ? '1 field' : owner.fields.length + ' fields';
+
+    const redraw = (deep) => { commit(deep); renderFieldsDrawer(); };
+
+    const body = clear($('drawer-body'));
+    body.append(
+      owner.fields.length
+        ? fieldsTable(owner, redraw)
+        : h('div', { class: 'empty' }, hint ?? 'No form yet. Add the fields a record has.'),
+    );
 
     const foot = clear($('drawer-foot'));
     foot.append(
-      h('button', { class: 'quiet tiny', type: 'button', onclick: () => { owner.fields.push(blankField(owner.fields.length + 1)); redraw(true); } }, '+ field'),
+      addFieldButton(owner, redraw),
       h('span', { style: { flex: 1 } }),
-      h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'changes are kept when you close; save writes them to disk'),
+      keptOnClose(),
       h('button', { type: 'button', onclick: closeDrawer }, 'done'),
     );
   }
@@ -2792,6 +2916,7 @@
   function openEndpoint(service, endpoint) {
     drawerTab = 'answer';
     fieldsTarget = null;
+    collectionTarget = null;
     $('drawer').classList.remove('wide');
     renderDrawer(service, endpoint);
     $('scrim').hidden = false;
@@ -2806,6 +2931,7 @@
     // whatever the last endpoint happened to be resized to.
     $('drawer').style.height = '';
     fieldsTarget = null;
+    collectionTarget = null;
     renderAll(true);
   }
 
