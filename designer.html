@@ -2136,19 +2136,8 @@
           mono: true,
           hint: 'read live, so the custom call can offer every path it publishes. Blank to leave it off.',
         }),
-        // Folded by default is wrong — it is open by default and folded once, which is the right way
-        // round for a group that most visits do not need but one visit badly does.
-        listBox('where it sits on the map', [
-          h(
-            'div',
-            { class: 'grid2' },
-            field('x', core.layout.x, (value) => { core.layout.x = value; commit(false); }, { type: 'number' }),
-            field('y', core.layout.y, (value) => { core.layout.y = value; commit(false); }, { type: 'number' }),
-            field('width', core.layout.w, (value) => { core.layout.w = value; commit(false); }, { type: 'number' }),
-            field('height', core.layout.h, (value) => { core.layout.h = value; commit(false); }, { type: 'number' }),
-          ),
-          h('p', { class: 'muted', style: { fontSize: '11.5px', margin: 0 } }, 'The same numbers a drag writes. Both maps read them, so this card lands here and on the console alike.'),
-        ]),
+        // No x/y/w/h fields. Where a card sits is settled by dragging it there, and the drag writes
+        // the same numbers this group used to; a second way to say it only invites the two to disagree.
       ],
     };
   }
