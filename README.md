@@ -113,6 +113,7 @@ in the middle and nothing around it. Load a world, or start naming things:
 
 ```bash
 curl -X POST localhost:8090/__admin/config/presets/starter/apply   # a whole world, to look at
+curl -X POST localhost:8090/__admin/config/presets/empty/apply     # and back to nothing, whenever
 curl -X PUT   localhost:8090/__admin/config -d '{"core":{"name":"My service"}}' \
      -H 'Content-Type: application/json'                           # or just say what yours is called
 ```

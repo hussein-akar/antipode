@@ -3633,12 +3633,13 @@
     }
 
     const list = h('div', { class: 'rowlist' });
+    const tally = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
     presets.forEach((preset) => {
       list.append(
         h(
           'div',
           { class: 'box', style: { marginBottom: 0 } },
-          h('header', {}, h('b', {}, preset.name), h('span', { class: 'muted', style: { fontSize: '11.5px' } }, preset.services + ' services, ' + preset.channels + ' channels')),
+          h('header', {}, h('b', {}, preset.name), h('span', { class: 'muted', style: { fontSize: '11.5px' } }, tally(preset.services, 'service') + ', ' + tally(preset.channels, 'channel'))),
           h('p', { class: 'muted', style: { fontSize: '12px', margin: '0 0 8px' } }, preset.description),
           h(
             'div',
@@ -3648,12 +3649,16 @@
               type: 'button',
               onclick: () => applyPreset(preset, false),
             }, 'load it'),
-            h('button', {
-              class: 'quiet tiny',
-              type: 'button',
-              title: 'keep what is configured and add this beside it',
-              onclick: () => applyPreset(preset, true),
-            }, 'add to this one'),
+            // A world with nothing in it has nothing to add beside what is here, and a button that
+            // would do nothing is worse than no button: it is a button you press twice to find out.
+            preset.services + preset.channels === 0
+              ? null
+              : h('button', {
+                  class: 'quiet tiny',
+                  type: 'button',
+                  title: 'keep what is configured and add this beside it',
+                  onclick: () => applyPreset(preset, true),
+                }, 'add to this one'),
           ),
         ),
       );
