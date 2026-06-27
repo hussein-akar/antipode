@@ -262,6 +262,19 @@
   section.topo .pop.state .pop-foot { display: none; }
   section.topo .pop:not(.state) form button { display: none; }
 
+  /* How many go. Three answers rather than thirty, so it is not given the form panel's width —
+     a 560px column holding one number reads as a form with its fields missing. */
+  section.topo .pop.run { width: 330px; }
+  section.topo .pop .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  section.topo .pop .presets button[aria-pressed="true"] { color: var(--beam); border-color: rgba(92, 184, 255, 0.5); }
+  /* `at once` is a question about deliveries in the plural. At one it is not disabled to be
+     awkward — it is disabled because there is nothing it could mean. */
+  section.topo .pop label.off { opacity: 0.45; }
+  section.topo .pop .runsum { margin: 11px 0 0; border-top: 1px solid var(--line); padding-top: 9px; color: var(--ink); }
+  section.topo .pop .hint { margin: 10px 0 0; }
+  section.topo .pop .hint b { color: var(--ink); font-weight: 600; }
+  section.topo .pop .again { align-self: flex-end; }
+
   /* What a system holds. A table per declared collection, and the raw file under them. */
   section.topo .pop .coll { margin-bottom: 13px; }
   section.topo .pop .coll > .top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; }
@@ -311,6 +324,15 @@
   .topo .btn:hover circle { fill: rgba(140, 180, 220, 0.18); }
   .topo .btn:hover .ic { stroke: var(--tink); }
   .topo .btn.play .ic { fill: var(--beam); stroke: none; }
+  /* The loop button carries its own value: the glyph while it is one delivery, the number itself
+     once it is more. A control whose setting can only be read by opening the panel that sets it is
+     a control you have to open before you dare press the button beside it — and this one decides
+     whether the triangle makes one document or a thousand. Punched into the dot the same way a
+     burst on a wire carries its size, and for the same reason: it is one thing to look at. */
+  .topo .btn.repeat .n { font-family: var(--mono); font-size: 8.5px; font-weight: 700; fill: var(--beam); }
+  .topo .btn.repeat:not(.armed) .n { display: none; }
+  .topo .btn.repeat.armed .ic { display: none; }
+  .topo .btn.repeat.armed circle { fill: rgba(92, 184, 255, 0.16); stroke: rgba(92, 184, 255, 0.5); }
   .topo .ch.busy .card { stroke: var(--beam); }
   /* In the lane, with the same destination as the rest of it, but no shape of its own: dashed,
      because what goes down this wire is whatever was typed rather than a delivery with a form. */
@@ -404,9 +426,9 @@
     <h2>Live topology</h2>
     <p class="hint" id="topo-hint">
       Click a system to fan out <b>the calls we make on it</b> — the power button breaks one (or the
-      whole system), the clock slows it, in whichever way the two pickers say. On a channel the
-      sliders say <b>what it sends</b>, and the triangle sends it — including on <b>Custom call</b>,
-      where what it sends is any method and any path on the app you like.
+      whole system), the clock slows it, in whichever way the two pickers say. On a channel the loop
+      says <b>how many go</b>, the sliders say <b>what one carries</b>, and the triangle sends them —
+      including on <b>Custom call</b>, which sends any method and any path on the app you like.
     </p>
     <div class="right">
       <!-- What the two switches *mean*. Held here rather than on each node because it is one
@@ -474,7 +496,7 @@
     <h2>Response <button id="copy" class="ghost" type="button" style="float:right;padding:3px 9px">copy</button></h2>
     <div id="req">nothing sent yet</div>
     <div><span id="status"></span></div>
-    <pre id="out">Send something from the map — the sliders on a channel say what it sends, the triangle sends it.</pre>
+    <pre id="out">Send something from the map — the loop on a channel says how many go, the sliders say what one carries, the triangle sends them.</pre>
   </aside>
 </main>
 
@@ -592,10 +614,14 @@
       // Anything that wasn't a plain read may have invented a customer or an account — one small
       // request to keep the pickers current, not the multi-megabyte state files.
       if (method !== 'GET') refreshIds();
+      // Handed back as well as shown: the answer to a channel send carries the seed it ran under,
+      // and the panel that set the run is where that string is worth something.
+      return raw;
     } catch (e) {
       statusEl.textContent = 'failed';
       statusEl.className = 'bad';
       show(e.message + '\n\nIs the mock server still running?');
+      return null;
     }
   }
 
@@ -893,7 +919,18 @@
    */
   const CHANNELS = CONFIG.channels
     .filter((channel) => channel.enabled)
-    .map((channel) => ({ key: channel.key, name: channel.name, sub: channel.sub || channel.kind, adhoc: channel.adhoc, kind: channel.kind, fields: channel.fields, layout: channel.layout }));
+    .map((channel) => ({
+      key: channel.key,
+      name: channel.name,
+      sub: channel.sub || channel.kind,
+      adhoc: channel.adhoc,
+      kind: channel.kind,
+      fields: channel.fields,
+      layout: channel.layout,
+      // The ceiling on one press of the triangle. The server clamps to it either way; the console
+      // holds it so the loop panel can refuse to offer a number the server would quietly cut down.
+      maxCount: Number(channel.maxCount) || 5000,
+    }));
 
   const SERVICES = CONFIG.services
     .filter((service) => service.enabled)
@@ -945,8 +982,12 @@
    * start, and the number it had to stop at used to be written out by hand in three places. One of
    * them was 32px too generous, so a long path ran its status straight under the power button. It is
    * derived from the lane now, so a wider card or a fourth button moves it on its own.
+   *
+   * `air` went from 8 to 12 when the loop button arrived, because that button *carries a number* —
+   * a card can now show `×1005` in the log's count and `×250` in the lane beside it, and two numbers
+   * four pixels apart are one number the eye has to take apart before it can read either.
    */
-  const BTN = { r: 12, step: 28, inset: 24, air: 8 };
+  const BTN = { r: 12, step: 28, inset: 24, air: 12 };
   const btnX = (width, index, count) => width - BTN.inset - (count - 1 - index) * BTN.step;
   const textRight = (width, count) => btnX(width, 0, count) - BTN.r - BTN.air;
   const CORE = { x: CONFIG.core.layout.x, y: CONFIG.core.layout.y, w: CONFIG.core.layout.w, h: CONFIG.core.layout.h };
@@ -1025,6 +1066,9 @@
   const POWER = '<path class="ic" d="M0 -6.4V-2"/><path class="ic" d="M-4.2 -3.6A5.6 5.6 0 1 0 4.2 -3.6"/>';
   const CLOCK = '<circle class="ic" r="5.4"/><path class="ic" d="M0 -3V0.3H2.7"/>';
   const PLAY = '<path class="ic" d="M-2.6 -4.6L4.2 0L-2.6 4.6Z"/>';
+  // Two arrows going round: how many times the triangle beside it fires, not a re-send of the last one.
+  const REPEAT = '<path class="ic" d="M2.5 -5.5L4.5 -3.5L2.5 -1.5"/><path class="ic" d="M-4.5 -0.5V-1.5A2 2 0 0 1 -2.5 -3.5H4.5"/>' +
+    '<path class="ic" d="M-2.5 5.5L-4.5 3.5L-2.5 1.5"/><path class="ic" d="M4.5 0.5V1.5A2 2 0 0 1 2.5 3.5H-4.5"/>';
   // A stack of records — what the system holds, as opposed to what it answers.
   const STACK = '<path class="ic" d="M-5 -3.4H5"/><path class="ic" d="M-5 0H5"/><path class="ic" d="M-5 3.4H5"/>';
   const SLIDERS = '<path class="ic" d="M-5.4 -2.6H5.4"/><path class="ic" d="M-5.4 2.6H5.4"/>' +
@@ -1032,6 +1076,20 @@
   const button = (kind, x, y, glyph, hint) =>
     '<g class="btn ' + kind + '" data-act="' + kind + '" transform="translate(' + x + ',' + y + ')">' +
     '<circle r="12"/>' + glyph + '<title>' + hint + '</title></g>';
+
+  /**
+   * Three buttons on a modelled channel — how many, what, send — and two on the ad-hoc card.
+   *
+   * The ad-hoc card is short one because `POST /__admin/call` performs the single call it is handed:
+   * there is no template to render again and nothing in it to invent, so a hundred of them would be
+   * the same request a hundred times, which is a thing curl already does. Everything downstream of
+   * this — where the count sits, where a card's text has to stop — is derived from it rather than
+   * written out again, which is the whole point of `btnX` and `textRight`.
+   */
+  const chButtons = (channel) => (channel.adhoc ? 2 : 3);
+  /** The room a line of a channel's card has: from its left inset to where the lane begins. The
+   *  count on the first line takes its share of this out again — see `paintTelemetry`. */
+  const chText = (channel) => textRight(CH.w, chButtons(channel)) - 16;
 
   const svg = document.getElementById('topo-svg');
   const topoNote = document.getElementById('topo-note');
@@ -1062,8 +1120,9 @@
     SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), svX(i), svY(i) + SV.h / 2) + '"/>').join('') +
     '</g>' +
 
-    // The channels: a card, a count, and the same two buttons the systems have — one that opens
-    // what gets sent, one that sends it.
+    // The channels: a card, a count, and the buttons the systems have — one that says how many go,
+    // one that opens what gets sent, one that sends it. Left to right they are the sentence you
+    // would say out loud: six of these, like this, now.
     CHANNELS.map((c, i) =>
       '<g class="node ch' + (c.adhoc ? ' adhoc' : '') + '" data-ch="' + c.key + '" transform="translate(' + chX(i) + ',' + chY(i) + ')">' +
       '<rect class="card" width="' + CH.w + '" height="' + CH.h + '" rx="11"/>' +
@@ -1071,9 +1130,16 @@
       // The custom card's second line is not a description but its *current* call, since that is
       // the one thing about it nothing else on the page can tell you.
       '<text class="sb" x="16" y="38" id="sub-' + c.key + '">' + c.sub + '</text>' +
-      '<text class="tel" x="' + textRight(CH.w, 2) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
-      button('config', btnX(CH.w, 0, 2), CH.h / 2, SLIDERS, c.adhoc ? 'the call this makes' : 'what ' + c.name + ' sends') +
-      button('play', btnX(CH.w, 1, 2), CH.h / 2, PLAY, c.adhoc ? 'make it' : 'send one through ' + c.name) +
+      '<text class="tel" x="' + textRight(CH.w, chButtons(c)) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
+      '<title>' + c.name + ' \u2014 ' + c.sub + '. ' +
+      (c.adhoc ? 'The sliders say what it carries' : 'The loop says how many go, the sliders say what one carries') +
+      ', the triangle sends.</title>' +
+      (c.adhoc
+        ? ''
+        : button('repeat', btnX(CH.w, 0, 3), CH.h / 2, REPEAT + '<text class="n" y="3.1" text-anchor="middle" id="rep-' + c.key + '"></text>',
+            'how many ' + c.name + ' sends')) +
+      button('config', btnX(CH.w, chButtons(c) - 2, chButtons(c)), CH.h / 2, SLIDERS, c.adhoc ? 'the call this makes' : 'what ' + c.name + ' sends') +
+      button('play', btnX(CH.w, chButtons(c) - 1, chButtons(c)), CH.h / 2, PLAY, c.adhoc ? 'make it' : 'send one through ' + c.name) +
       '</g>').join('') +
 
     // The core: not a mock, so it has no controls — only what the log says is passing through it,
@@ -1112,6 +1178,16 @@
 
     '<g id="topo-kids"></g>' +
     '<g id="topo-pulses"></g>';
+
+  // A card's text stops where its buttons start, and a third button moved that line 28px to the
+  // left on every modelled channel. Measured rather than assumed to fit: these faces are
+  // proportional and a channel is named by whoever wrote the config, so a long name is trimmed
+  // here instead of running under the count. The whole of it is in the card's `<title>` either way.
+  for (const channel of CHANNELS) {
+    const card = svg.querySelector('[data-ch="' + channel.key + '"]');
+    fitText(card.querySelector('.nm'), channel.name, chText(channel), clipEnd);
+    fitText(card.querySelector('.sb'), channel.sub, chText(channel), clipEnd);
+  }
 
   const pulseLayer = document.getElementById('topo-pulses');
   const kidLayer = document.getElementById('topo-kids');
@@ -1424,13 +1500,27 @@
   /** A key is a channel or a system, never both, so the two directions add up to its one number. */
   const countOf = (key) => (counts[key]?.in ?? 0) + (counts[key]?.out ?? 0);
 
+  /** What each channel's count last read, so the name beside it is re-measured when the room it has
+   *  changes and not once a second for the rest of the session. */
+  const drawnCounts = new Map();
+
   /** Every number the log put on the picture — redrawn whole, since a system opens without a call. */
   function paintTelemetry() {
     inCount.textContent = totals.in;
     outCount.textContent = totals.out;
     for (const channel of CHANNELS) {
       const count = countOf(channel.key);
-      document.getElementById('count-' + channel.key).textContent = count ? '×' + count : '';
+      const text = count ? '×' + count : '';
+      const label = document.getElementById('count-' + channel.key);
+      label.textContent = text;
+      // The count and the name share a line, and the count is the log's: it starts at nothing and
+      // grows all session, and `×3` and `×1005` are 15px apart. So the room the name has is not a
+      // constant that could be measured once when the card was built — it is whatever this number
+      // leaves, and the name is trimmed again on the ticks where that changes.
+      if (drawnCounts.get(channel.key) === text) continue;
+      drawnCounts.set(channel.key, text);
+      const taken = text ? label.getComputedTextLength() + 7 : 0;
+      fitText(svg.querySelector('[data-ch="' + channel.key + '"] .nm'), channel.name, chText(channel) - taken, clipEnd);
     }
     for (const service of SERVICES) {
       const count = countOf(service.key);
@@ -1726,6 +1816,62 @@
    */
   const forms = new Map();
 
+  /**
+   * The three answers that are not part of the message.
+   *
+   * `count`, `parallel` and `seed` are the **run**: how many deliveries one press makes, how many of
+   * them are in flight at once, and which run to play again. They are reserved names on the server
+   * (lib/channels.mjs) for exactly that reason — they never reach the payload — and they travelled
+   * here as form fields only because the form was the one place the console had to put a question.
+   *
+   * Sitting there they read as two more boxes to fill in before sending a single document, which is
+   * what you are doing ninety times in a hundred, and the count itself — the thing that turns this
+   * console into a load generator — was a 96px number field between two ids nobody types. It is the
+   * loop button on the card now. They are lifted out here whether or not a channel still declares
+   * them, so no config has to be edited for the form to lose them.
+   */
+  const RUN_FIELDS = new Set(['count', 'parallel', 'seed']);
+
+  /** What the loop button on each card is set to, seeded from whatever the channel declared. A
+   *  config that says a channel starts at ten still starts at ten; the rest start at one. */
+  const runs = new Map(
+    CHANNELS.map((channel) => {
+      const declared = (name) => channel.fields.find((field) => field.name === name)?.default;
+      return [channel.key, {
+        count: Math.min(Math.max(1, Math.round(Number(declared('count')) || 1)), channel.maxCount),
+        parallel: String(declared('parallel') ?? '').trim(),
+        seed: String(declared('seed') ?? '').trim(),
+      }];
+    }),
+  );
+  const runOf = (key) => runs.get(key) ?? { count: 1, parallel: '', seed: '' };
+
+  /**
+   * The seed each channel last ran under, as the server reported it.
+   *
+   * A seed is only an abstraction until you have one in your hand. `deliver()` mints one whenever
+   * nobody gives it a seed and returns it either way — so the run that just went past is always
+   * replayable, and the only place that string exists is the answer to it. Kept here, the loop panel
+   * can offer it back as a button instead of asking the reader to go and find it in the response.
+   */
+  const lastSeeds = new Map();
+  function rememberSeed(key, raw) {
+    try {
+      const seed = JSON.parse(raw)?.seed;
+      if (typeof seed === 'string' && seed) lastSeeds.set(key, seed);
+    } catch {
+      /* a plain-text refusal, or nothing at all: there is no run to replay */
+    }
+  }
+
+  /** The run as the channel route wants it. The count always goes — it is what the card is showing —
+   *  and the other two only when they were answered: blank means "the server's own default" and an
+   *  explicit 0 would mean something else entirely. */
+  const runOptions = (key) => {
+    const run = runOf(key);
+    return clean({ count: run.count, parallel: run.parallel === '' ? '' : Number(run.parallel), seed: run.seed });
+  };
+
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -1784,6 +1930,7 @@
   function channelBody(channel, values, form) {
     const body = {};
     for (const field of channel.fields) {
+      if (RUN_FIELDS.has(field.name)) continue; // the loop button's, not the message's
       const raw = values[field.name];
       if (field.type === 'checkbox') {
         body[field.name] = form.elements[field.name]?.checked === true;
@@ -1798,9 +1945,6 @@
           throw new Error(field.label + ' is not valid JSON: ' + e.message);
         }
       } else body[field.name] = raw;
-    }
-    for (const name of ['count', 'parallel']) {
-      if (body[name] === undefined && values[name] !== undefined && String(values[name]).trim() !== '') body[name] = Number(values[name]);
     }
     return body;
   }
@@ -1825,14 +1969,11 @@
     moreWide.style.marginTop = '10px';
 
     for (const field of channel.fields) {
+      if (RUN_FIELDS.has(field.name)) continue;
       const { wrap, wide: isWide } = control(field);
       const into = field.advanced ? (isWide ? moreWide : more) : isWide ? wide : row;
       if (isWide) wrap.style.flex = '1';
       into.append(wrap);
-    }
-    if (!channel.fields.some((field) => field.name === 'count')) {
-      const { wrap } = control({ name: 'count', label: 'count', type: 'number', default: 1, width: 'sm', options: [] });
-      row.append(wrap);
     }
     form.append(row);
     if (wide.childElementCount) form.append(wide);
@@ -1862,7 +2003,17 @@
         outEl.textContent = e.message;
         return;
       }
-      send('POST', '/__admin/channels/' + channel.key, body);
+      // The message, and then the run the card is set to. `×6` on the button is not a hint about
+      // what the panel holds — it is the sixth argument to this request, so it is read from the same
+      // place the button paints itself from, at the moment the send happens.
+      const run = runOf(channel.key);
+      send(
+        'POST',
+        '/__admin/channels/' + channel.key,
+        { ...body, ...runOptions(channel.key) },
+        undefined,
+        run.count > 1 ? 'POST /__admin/channels/' + channel.key + '  \u00b7  \u00d7' + run.count : undefined,
+      ).then((raw) => rememberSeed(channel.key, raw));
     });
     return form;
   }
@@ -1883,9 +2034,10 @@
   const channelNode = (key) => svg.querySelector('[data-ch="' + key + '"]');
   const formFor = (key) => (CHANNEL_OF[key]?.adhoc ? document.getElementById('f-custom') : forms.get(key));
   /**
-   * The panel is one element and two things it can be showing: a channel's form, beside the card that
-   * sends it, or a system's world, beside the card that holds it. `popMode` is which, because closing
-   * them is different work — a form has to go back to the shelf and a world has nothing to put back.
+   * The panel is one element and three things it can be showing: a channel's form, beside the card
+   * that sends it; how many times that card sends; or a system's world, beside the card that holds
+   * it. `popMode` is which, because closing them is different work — a form has to go back to the
+   * shelf, and neither of the other two has anything to put back.
    */
   let popMode = null;
   let popKey = null;
@@ -1897,6 +2049,7 @@
   /** Close whatever is open. Every caller means this rather than "close a channel". */
   function closePop() {
     if (popMode === 'state') return closeState();
+    if (popMode === 'run') return closeRun();
     return closeChannel();
   }
 
@@ -1913,12 +2066,10 @@
     if (!form || !label) return;
     const values = Object.fromEntries(new FormData(form));
     const text = (values.method ?? 'GET') + ' ' + ((values.path ?? '').trim() || '(no path)');
-    label.textContent = text;
-    let shown = text;
-    while (shown.length > 5 && label.getComputedTextLength() > CH.w - 76) {
-      shown = shown.slice(0, -2) + '…';
-      label.textContent = shown;
-    }
+    // The same room every other line on a channel card gets, rather than a width of its own: the
+    // one it had was written out by hand and was 16px wider than the lane, so a long path put its
+    // tail under the sliders.
+    fitText(label, text, chText(CHANNEL_OF[adhocKey]), clipEnd);
   }
 
   /**
@@ -1958,10 +2109,12 @@
   }
 
   /**
-   * Send one, down this card's transport, with whatever its form last held.
+   * Send, down this card's transport, with whatever its form last held and however many times its
+   * loop button says.
    *
    * The form is submitted rather than read: the values become a request in exactly one place,
-   * whether the submit came from this button or from the card below.
+   * whether the submit came from this button or from the panel. The count is not in the form and is
+   * picked up by that same handler, so there is still one place a delivery is assembled.
    */
   function runChannel(key) {
     const form = formFor(key);
@@ -1979,18 +2132,245 @@
   }
 
   /** Beside the card it belongs to, and inside the frame — which moves, because opening a system
-   *  widens it. Cheap enough to redo on every frame of that. */
+   *  widens it. Cheap enough to redo on every frame of that.
+   *
+   *  How tall it may be is part of where it is, not a constant. `max-height` in the stylesheet is
+   *  measured from the top of the frame, so a panel pinned to a card halfway down it was allowed a
+   *  whole frame's worth of height starting from halfway — and a long form (thirty fields with the
+   *  disclosure open) ran out through the bottom edge, where the section's crop took the rest of it,
+   *  save button included, with no scroll that could reach what was past the edge. So the height it
+   *  wants decides where it starts, and where it starts decides the height it gets. */
   function positionPop() {
     if (!popMode) return;
     const node = popNode();
     if (!node) return;
     const stage = pop.parentElement.getBoundingClientRect();
     const card = node.getBoundingClientRect();
+    // What it would be with no cap at all: its own content plus its borders. Read rather than
+    // measured by lifting the cap, so a pan that repositions it every frame stays one read.
+    const wanted = pop.scrollHeight + (pop.offsetHeight - pop.clientHeight);
     const left = Math.min(card.right - stage.left + 16, stage.width - pop.offsetWidth - 10);
-    const top = Math.min(card.top - stage.top - 6, stage.height - pop.offsetHeight - 10);
+    const top = Math.max(10, Math.min(card.top - stage.top - 6, stage.height - wanted - 10));
     pop.style.left = Math.max(10, left) + 'px';
-    pop.style.top = Math.max(10, top) + 'px';
+    pop.style.top = top + 'px';
+    pop.style.maxHeight = stage.height - top - 10 + 'px';
   }
+
+  // ---- how many times ---------------------------------------------------------------------------
+  //
+  // The count used to be a field in the form, which put "how much traffic do I want" in the same
+  // list as "whose IBAN is on the document" — and the form is opened to *look* at, so a channel set
+  // to send two hundred looked exactly like one set to send one until you opened it. It is a button
+  // on the card now, next to the triangle it multiplies, and it wears its own value.
+
+  /** Round numbers somebody actually asks for: one, a handful, a burst, a flood. Anything between
+   *  them is typed, which is why the field is beside the chips rather than behind them. */
+  const RUN_PRESETS = [1, 10, 100, 1000];
+
+  /** Short enough to sit inside a 24px button — a thousand is `×1k`, and 1500 is `×1.5k`. */
+  const shortCount = (n) => (n < 1000 ? String(n) : (n % 1000 === 0 ? String(n / 1000) : (n / 1000).toFixed(1)) + 'k');
+  /** The chord across the button that a badge may use, leaving the rim its air. */
+  const BADGE = 18;
+
+  /** What one press will do, said in full, because the panel's three answers are worth one sentence
+   *  and the number on the button cannot carry the other two. */
+  function describeRun(run) {
+    const many = run.count > 1;
+    const at = Math.min(Math.max(1, Math.round(Number(run.parallel) || 8)), 64);
+    const what = many ? run.count + ' deliveries, ' + at + ' in flight at once' : 'one delivery';
+    const seed = run.seed
+      ? 'Seed ' + run.seed + ' brings back the exact ' + (many ? run.count + ' it made before' : 'one it made before') + '.'
+      : 'A fresh seed each press, so ' + (many ? 'a different ' + run.count : 'a different one') + ' every time.';
+    return 'The triangle sends ' + what + '. ' + seed;
+  }
+
+  /**
+   * The panel behind the loop button: how many, how wide, which run.
+   *
+   * The sentence at the bottom is why these three belong together rather than filed under the thirty
+   * fields above them. A count here is not a loop over one payload — the body is rendered per
+   * delivery and every field left blank is invented per delivery — so `count` decides how many
+   * documents exist, `parallel` decides whether the app meets them as a queue or as a stampede, and
+   * `seed` is the only thing that can bring the same hundred back. Nothing is kept until `save`
+   * because nothing is a draft: the card repaints as you type, and the card is the state.
+   */
+  function runPanel(channel) {
+    const run = runOf(channel.key);
+    const body = el('div');
+
+    const count = el('input');
+    count.type = 'number';
+    count.className = 'w-sm';
+    count.min = '1';
+    count.max = String(channel.maxCount);
+    count.value = String(run.count);
+
+    const parallel = el('input');
+    parallel.type = 'number';
+    parallel.className = 'w-sm';
+    parallel.min = '1';
+    parallel.max = '64';
+    parallel.placeholder = '8';
+    parallel.value = run.parallel;
+
+    const seed = el('input');
+    seed.className = 'w-md';
+    seed.placeholder = 'new each press';
+    seed.value = run.seed;
+
+    const countLabel = el('label', null, 'how many');
+    countLabel.title = 'deliveries per press, up to the ' + channel.maxCount + ' this channel allows';
+    countLabel.append(count);
+    const parallelLabel = el('label', null, 'at once');
+    parallelLabel.title = 'deliveries in flight at once (8 unless you say) — a very wide window arrives as timeouts rather than as load';
+    parallelLabel.append(parallel);
+    const seedLabel = el('label', null, 'seed');
+    seedLabel.title = 'the string the invented values are drawn from — the same one draws the same values again';
+    seedLabel.append(seed);
+
+    /** The seed of the last run, offered as a button, because that is the moment it is worth
+     *  anything: something interesting just happened and this is how it happens again. */
+    const again = el('div', 'again');
+    function paintAgain() {
+      const last = lastSeeds.get(channel.key);
+      again.replaceChildren();
+      if (!last || last === run.seed) return;
+      const reuse = el('button', 'tbtn', 'send that run again \u00b7 ' + last);
+      reuse.type = 'button';
+      reuse.title = 'the seed the last press ran under, straight from its answer';
+      reuse.addEventListener('click', () => {
+        seed.value = last;
+        apply(true);
+      });
+      again.append(reuse);
+    }
+
+    const presets = el('div', 'presets');
+    const chips = RUN_PRESETS.filter((n) => n <= channel.maxCount).map((n) => {
+      const chip = el('button', 'tbtn', n === 1 ? 'once' : '\u00d7' + n);
+      chip.type = 'button';
+      chip.addEventListener('click', () => {
+        count.value = String(n);
+        apply(true);
+      });
+      return { n, chip };
+    });
+    presets.append(...chips.map((entry) => entry.chip));
+
+    const why = el('p', 'hint');
+    why.append(
+      'Each delivery renders the payload again with ',
+      el('code', null, 'i'),
+      ' in scope, and every field the form left blank is invented again \u2014 so \u00d7100 is a hundred different subjects, amounts and ids, not one document sent a hundred times.',
+    );
+
+    // The one thing in this panel that is not self-evident. It is explained here rather than in a
+    // tooltip because the reason to care about it only shows up *after* a run: something went wrong
+    // on the forty-third document, and the seed is the difference between "it happens sometimes" and
+    // a string somebody else can paste in to watch it happen again.
+    const aboutSeed = el('p', 'hint');
+    aboutSeed.append(
+      el('b', null, 'The seed'),
+      ' is where those invented values are drawn from \u2014 only those: what you typed into the form is yours and is never re-drawn. Leave it blank and each press mints a new seed and names it in the answer; paste that back here and the same ',
+      el('b', null, 'names, amounts and ids'),
+      ' come again, delivery for delivery, so pinning one field replays that run with one field changed. It is how \u201cit failed on the 43rd\u201d becomes something you can hand to somebody else.',
+    );
+
+    const summary = el('p', 'hint runsum');
+
+    /** `settle` is the difference between typing and having typed: the field is left exactly as it
+     *  is while a number is half-entered, and only tidied up when the box is left. Clamping on every
+     *  keystroke turns a cleared field into `1` under the cursor. */
+    function apply(settle) {
+      const wanted = Math.round(Number(count.value) || 1);
+      run.count = Math.min(Math.max(1, wanted), channel.maxCount);
+      run.parallel = parallel.value.trim();
+      run.seed = seed.value.trim();
+      if (settle) count.value = String(run.count);
+      for (const entry of chips) entry.chip.setAttribute('aria-pressed', String(entry.n === run.count));
+      parallel.disabled = run.count < 2;
+      parallelLabel.classList.toggle('off', run.count < 2);
+      summary.textContent = describeRun(run);
+      paintAgain();
+      paintRepeat(channel.key);
+    }
+
+    for (const input of [count, parallel, seed]) {
+      input.addEventListener('input', () => apply(false));
+      input.addEventListener('change', () => apply(true));
+    }
+    apply(false);
+
+    const row = el('div', 'row');
+    row.append(countLabel, parallelLabel);
+    const seedRow = el('div', 'row');
+    seedRow.append(seedLabel, again);
+    body.append(presets, row, seedRow, why, aboutSeed, summary);
+    return body;
+  }
+
+  /** Open it, or close it if it is already this card's. The same toggle every other button on a
+   *  card has, so a second press of the one you just pressed puts the map back. */
+  function openRun(key) {
+    if (popMode === 'run' && popKey === key) return closePop();
+    closePop();
+    const channel = CHANNEL_OF[key];
+    if (!channel || channel.adhoc) return undefined;
+    popMode = 'run';
+    popKey = key;
+    pop.classList.add('run');
+    document.getElementById('pop-title').textContent = channel.name;
+    document.getElementById('pop-sub').textContent = 'how many go';
+    popBody.replaceChildren(runPanel(channel));
+    channelNode(key).classList.add('open');
+    pop.hidden = false;
+    positionPop();
+    return undefined;
+  }
+
+  function closeRun() {
+    channelNode(popKey)?.classList.remove('open');
+    pop.classList.remove('run');
+    popMode = null;
+    popKey = null;
+    pop.hidden = true;
+  }
+
+  /**
+   * The button, wearing what it is set to.
+   *
+   * At one it is the loop glyph and nothing else — the resting state of every card, and a number
+   * there would be five cards all saying `×1` for no reason. Above one it is the number, tinted,
+   * and the triangle beside it changes what it says it will do, because that is the button whose
+   * meaning just moved.
+   */
+  function paintRepeat(key) {
+    const node = channelNode(key);
+    const control = node?.querySelector('.btn.repeat');
+    if (!control) return;
+    const { count } = runOf(key);
+    const many = count > 1;
+    const name = CHANNEL_OF[key].name;
+    control.classList.toggle('armed', many);
+    const label = document.getElementById('rep-' + key);
+    if (label) {
+      label.textContent = many ? '\u00d7' + shortCount(count) : '';
+      // Measured down to fit the dot rather than trusted to fit it: `×100` in the badge's own size
+      // is as wide as the circle it sits in, and a number touching the rim reads as damage rather
+      // than as a setting. One measurement does it — a shrink is exactly linear in the size.
+      label.style.fontSize = '';
+      const width = many ? label.getComputedTextLength() : 0;
+      if (width > BADGE) label.style.fontSize = (8.5 * BADGE) / width + 'px';
+    }
+    control.querySelector('title').textContent = many
+      ? name + ' sends \u00d7' + count + ' a press \u2014 click to change'
+      : 'how many ' + name + ' sends';
+    node.querySelector('.btn.play title').textContent = many
+      ? 'send ' + count + ' through ' + name
+      : 'send one through ' + name;
+  }
+
+  for (const channel of CHANNELS) paintRepeat(channel.key);
 
   /** The card, as its message goes: the beam is the next tick's job, drawn from the log like every
    *  other call, so a delivery sent from here and one sent from curl arrive the same way. */
@@ -2235,9 +2615,12 @@
     customForm.addEventListener('input', paintCustom);
     customForm.addEventListener('change', paintCustom);
   }
-  saveButton.addEventListener('click', closeChannel);
+  saveButton.addEventListener('click', closePop);
   document.getElementById('pop-close').addEventListener('click', closePop);
   window.addEventListener('resize', positionPop);
+  // Unfolding the invented fields makes the form taller after it has been placed, and a panel placed
+  // for a short form keeps a short form's room. `toggle` does not bubble, so it is caught going down.
+  pop.addEventListener('toggle', positionPop, true);
   // Submitting the form while it is up here means *keep this*, not *send it* — so the event is
   // stopped in the capture phase, before it reaches the handler that would have sent it, unless the
   // run button is the one asking. Saving is therefore also what Enter in a field does, which is
@@ -2246,7 +2629,7 @@
     // Only a *channel* form means "keep this" when it is submitted up here. The state panel's forms
     // are the opposite: their button is the only thing that adds a record, and swallowing it here
     // left `Add` doing nothing at all.
-    if (popMode === 'state' || running) return;
+    if (popMode !== 'channel' || running) return;
     event.preventDefault();
     event.stopPropagation();
     closeChannel();
@@ -2280,8 +2663,11 @@
     const channel = event.target.closest('[data-ch]');
     if (channel) {
       const act = event.target.closest('[data-act]')?.dataset.act;
-      // The card and the sliders both mean "show me what would go"; only the triangle sends.
-      return act === 'play' ? runChannel(channel.dataset.ch) : openChannel(channel.dataset.ch);
+      // The card and the sliders both mean "show me what would go"; the loop means "how much of it";
+      // only the triangle sends.
+      if (act === 'play') return runChannel(channel.dataset.ch);
+      if (act === 'repeat') return openRun(channel.dataset.ch);
+      return openChannel(channel.dataset.ch);
     }
     return undefined;
   });
