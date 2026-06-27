@@ -694,6 +694,9 @@
   .panel-head .title-static { font-size: 18px; font-weight: 650; letter-spacing: -.015em; margin-top: 6px; }
   .panel-head .subtitle-static { font-size: 12.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
   .keyline { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  /* A chip that names what the field above it just made belongs to that field, not to the row
+     after it: pulled up so the pair reads as one statement. */
+  .panel-body > .keyline.derives { margin-top: -4px; }
   .keychip {
     font: 11px var(--mono);
     color: var(--muted);
@@ -2099,6 +2102,22 @@
 
   const keyChip = (text, title) => h('span', { class: 'keychip', title: title ?? '' }, text);
 
+  /**
+   * The key, and under it the name that key makes.
+   *
+   * The derived name used to sit in the top band, above the box that spells it — the file first and
+   * the reason for it second, which is the wrong way round for a field whose whole job is naming
+   * things you never type yourself. Here the chip follows the box and is rewritten on every
+   * keystroke, so a rename shows the state file it is about to start before you commit to it.
+   */
+  function keyField({ value, onKey, hint, derived, derivedTitle }) {
+    const chip = keyChip(derived(value), derivedTitle);
+    return [
+      field('key', value, (typed) => { chip.textContent = derived(onKey(typed)); }, { mono: true, hint }),
+      h('div', { class: 'keyline derives' }, chip),
+    ];
+  }
+
   const nothingSelected = () =>
     h(
       'div',
@@ -2263,18 +2282,21 @@
         onName: (value) => { service.name = value; commit(false); },
         sub: service.sub,
         onSub: (value) => { service.sub = value; commit(false); },
-        keys: [keyChip('data/' + service.key + '.json', 'where its world is kept')],
         aside: miniToggle('answering', service.enabled, (value) => { service.enabled = value; commit(true); }, 'off leaves the card on the map and the routes unmounted'),
       }),
       body: [
-      field('key', service.key, (value) => {
-        const next = slug(value, service.key);
-        service.key = next;
-        state.selection.key = next;
-        commit(false);
-      }, {
-        mono: true,
+      ...keyField({
+        value: service.key,
         hint: 'names its state file, its fault rules and its row in the log. Renaming it starts a new one.',
+        derived: (key) => 'data/' + key + '.json',
+        derivedTitle: 'where its world is kept',
+        onKey: (value) => {
+          const next = slug(value, service.key);
+          service.key = next;
+          state.selection.key = next;
+          commit(false);
+          return next;
+        },
       }),
 
       listBox(
@@ -2430,17 +2452,23 @@
       onName: (value) => { channel.name = value; commit(false); },
       sub: channel.sub,
       onSub: (value) => { channel.sub = value; commit(false); },
-      keys: [keyChip('POST /__admin/channels/' + channel.key, 'what sends it')],
       aside: miniToggle('enabled', channel.enabled, (value) => { channel.enabled = value; commit(true); }, 'off leaves the card on the map and the send route unmounted'),
     });
 
     const parts = [
-      field('key', channel.key, (value) => {
-        const next = slug(value, channel.key);
-        channel.key = next;
-        state.selection.key = next;
-        commit(false);
-      }, { mono: true, hint: 'the last segment of the route above, and what a script names it by' }),
+      ...keyField({
+        value: channel.key,
+        hint: 'the last segment of the route below, and what a script names it by',
+        derived: (key) => 'POST /__admin/channels/' + key,
+        derivedTitle: 'what sends it',
+        onKey: (value) => {
+          const next = slug(value, channel.key);
+          channel.key = next;
+          state.selection.key = next;
+          commit(false);
+          return next;
+        },
+      }),
       toggle('ad hoc', channel.adhoc, (value) => { channel.adhoc = value; commit(true); }, 'the escape hatch card: any method, any path, typed at send time'),
     ];
 
