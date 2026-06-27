@@ -2005,9 +2005,12 @@
 
     tree.append(h('div', { class: 'subhead' }, 'services'));
     if (!state.config.services.length) tree.append(h('div', { class: 'empty' }, 'none yet'));
-    state.config.services.forEach((service) =>
-      tree.append(row('service', service, service.endpoints.length ? String(service.endpoints.length) : '\u2014', 'out')),
-    );
+    // A channel says what it *is* on the right of its row — REST, Kafka, ad hoc — so a service
+    // saying `2` there was a number with nothing to say what it counted. It counts endpoints.
+    state.config.services.forEach((service) => {
+      const calls = service.endpoints.length;
+      tree.append(row('service', service, calls ? calls + ' endpoint' + (calls === 1 ? '' : 's') : '\u2014', 'out'));
+    });
 
     const transports = clear($('tree-transports'));
     if (!state.config.transports.length) transports.append(h('div', { class: 'empty' }, 'none configured'));
