@@ -694,9 +694,10 @@
   .panel-head .title-static { font-size: 18px; font-weight: 650; letter-spacing: -.015em; margin-top: 6px; }
   .panel-head .subtitle-static { font-size: 12.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
   .keyline { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-  /* A chip that names what the field above it just made belongs to that field, not to the row
-     after it: pulled up so the pair reads as one statement. */
-  .panel-body > .keyline.derives { margin-top: -4px; }
+  /* The key sits in the head band with the name, and the chip that names what it made sits under
+     it: one statement, tucked close, and not two rows adrift in the panel's 11px rhythm. */
+  .panel-head label.field { margin-top: 11px; }
+  .panel-head .keyline.derives { margin-top: 5px; }
   .keychip {
     font: 11px var(--mono);
     color: var(--muted);
@@ -1698,6 +1699,7 @@
       behavior: null,
       layout: { x: at.x, y: at.y },
       seed: {},
+      collections: [],
       endpoints: [],
     };
     state.config.services.push(service);
@@ -2073,7 +2075,7 @@
    * `name` above a box reading `Balances` spent its most valuable line telling you the word for the
    * thing you were already looking at.
    */
-  function panelHead({ eyebrow, tint, name, onName, mono, sub, onSub, keys, aside }) {
+  function panelHead({ eyebrow, tint, name, onName, mono, sub, onSub, keys, identity, aside }) {
     return h(
       'div',
       { class: 'panel-head' },
@@ -2096,6 +2098,7 @@
         : sub
           ? h('div', { class: 'subtitle-static' }, sub)
           : null,
+      identity ?? null,
       keys?.length ? h('div', { class: 'keyline' }, ...keys) : null,
     );
   }
@@ -2283,31 +2286,22 @@
         sub: service.sub,
         onSub: (value) => { service.sub = value; commit(false); },
         aside: miniToggle('answering', service.enabled, (value) => { service.enabled = value; commit(true); }, 'off leaves the card on the map and the routes unmounted'),
+        identity: keyField({
+          value: service.key,
+          hint: 'names its state file, its fault rules and its row in the log. Renaming it starts a new one.',
+          derived: (key) => 'data/' + key + '.json',
+          derivedTitle: 'where its world is kept',
+          onKey: (value) => {
+            const next = slug(value, service.key);
+            service.key = next;
+            state.selection.key = next;
+            commit(false);
+            return next;
+          },
+        }),
       }),
       body: [
-      ...keyField({
-        value: service.key,
-        hint: 'names its state file, its fault rules and its row in the log. Renaming it starts a new one.',
-        derived: (key) => 'data/' + key + '.json',
-        derivedTitle: 'where its world is kept',
-        onKey: (value) => {
-          const next = slug(value, service.key);
-          service.key = next;
-          state.selection.key = next;
-          commit(false);
-          return next;
-        },
-      }),
-
-      listBox(
-        'endpoints',
-        service.endpoints.length
-          ? [h('div', { class: 'rowlist' }, ...service.endpoints.map((endpoint) => endpointRow(service, endpoint)))]
-          : [h('div', { class: 'empty' }, 'Nothing reaches this service yet. Add the first call your app makes on it.')],
-        () => addEndpoint(service),
-        '+ endpoint',
-        service.endpoints.length,
-      ),
+      collectionsBox(service),
 
       listBox('seed state', [
         h(
@@ -2315,9 +2309,9 @@
           { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
           'The world this service starts in. It is copied to data/' + service.key + '.json on first use and on every reset, and expressions read it as ',
           h('code', {}, 'state'),
-          '.',
+          '. The collections above are the parts of it that are records; the rest is yours to shape.',
         ),
-        jsonArea('', service.seed, (value) => { service.seed = value ?? {}; commit(false); }, { rows: 10, emptyAs: {}, placeholder: '{\n  "customers": []\n}' }),
+        jsonArea('', service.seed, (value) => { service.seed = value ?? {}; commit(false); }, { rows: 10, emptyAs: {}, placeholder: seedShape(service) }),
         h(
           'div',
           { class: 'inline' },
@@ -2351,7 +2345,19 @@
         ),
       ]),
 
-      collectionsBox(service),
+      // The calls come after the world they answer out of. An endpoint's rules and its respond body
+      // are expressions over a scope that holds `state` (lib/engine.mjs), so what a collection
+      // declares is what a response has to say — and reading the panel top to bottom is now reading
+      // that dependency in the order it runs.
+      listBox(
+        'endpoints',
+        service.endpoints.length
+          ? [h('div', { class: 'rowlist' }, ...service.endpoints.map((endpoint) => endpointRow(service, endpoint)))]
+          : [h('div', { class: 'empty' }, 'Nothing reaches this service yet. Add the first call your app makes on it.')],
+        () => addEndpoint(service),
+        '+ endpoint',
+        service.endpoints.length,
+      ),
 
       // Not a `codeBox`: the other two describe something the server acts on, and this one cannot.
       // `service.behavior` is normalised (lib/config.mjs) and counted when deciding which packs to
@@ -2453,12 +2459,9 @@
       sub: channel.sub,
       onSub: (value) => { channel.sub = value; commit(false); },
       aside: miniToggle('enabled', channel.enabled, (value) => { channel.enabled = value; commit(true); }, 'off leaves the card on the map and the send route unmounted'),
-    });
-
-    const parts = [
-      ...keyField({
+      identity: keyField({
         value: channel.key,
-        hint: 'the last segment of the route below, and what a script names it by',
+        hint: 'the last segment of the route it answers on, and what a script names it by',
         derived: (key) => 'POST /__admin/channels/' + key,
         derivedTitle: 'what sends it',
         onKey: (value) => {
@@ -2469,6 +2472,9 @@
           return next;
         },
       }),
+    });
+
+    const parts = [
       toggle('ad hoc', channel.adhoc, (value) => { channel.adhoc = value; commit(true); }, 'the escape hatch card: any method, any path, typed at send time'),
     ];
 
@@ -2658,6 +2664,31 @@
    * remembering the first one. It is the same argument the field editor already lost: the panel
    * names what is there and the drawer, which has the width for a row, edits it.
    */
+  /**
+   * The empty seed box, showing this service's own shape rather than a stranger's.
+   *
+   * It used to read `{ "customers": [] }` whoever was looking. An example built out of a key nobody
+   * had mentioned is a riddle: nothing on the page said whether `customers` was a word the server
+   * knows, a name the shipped world happened to use, or a thing you were being asked to invent. It
+   * is the third one, and now the collections declared above write it — each one's path into the
+   * state, holding the empty array or object its shape calls for. Declare `customers` and the box
+   * offers you `customers`.
+   *
+   * A service with no collections keeps the old example, which is the honest answer when nothing has
+   * been declared: here is what one of these looks like.
+   */
+  function seedShape(service) {
+    const shape = {};
+    for (const collection of service.collections) {
+      const parts = String(collection.at ?? '').split('.').filter(Boolean);
+      if (!parts.length) continue;
+      let node = shape;
+      for (const part of parts.slice(0, -1)) node = node[part] ??= {};
+      node[parts[parts.length - 1]] = collection.shape === 'map' ? {} : [];
+    }
+    return Object.keys(shape).length ? JSON.stringify(shape, null, 2) : '{\n  "customers": []\n}';
+  }
+
   function collectionsBox(service) {
     return listBox(
       'collections',
@@ -2730,22 +2761,34 @@
     const { service, collection } = collectionTarget;
     const redraw = (deep) => { commit(deep); renderCollectionDrawer(); };
 
-    $('drawer-title').textContent = service.name + ' - ' + (collection.label || collection.key);
     const chip = $('drawer-chip');
     chip.hidden = false;
-    chip.textContent = '/__admin/state/' + service.key + '/' + collection.key;
+
+    /**
+     * The two lines above the form that spell the collection back at you.
+     *
+     * They are written where they stand rather than by rendering the drawer again. The key used to
+     * call `redraw`, which clears `drawer-body` and builds it afresh — including the input the key
+     * was being typed into, which took the caret with it when it went. `customers` got as far as
+     * `cus` before the box stopped existing and the next letter had nowhere to land.
+     */
+    const retitle = () => {
+      $('drawer-title').textContent = service.name + ' - ' + (collection.label || collection.key);
+      chip.textContent = '/__admin/state/' + service.key + '/' + collection.key;
+    };
+    retitle();
 
     const body = clear($('drawer-body'));
     body.append(
       h(
         'div',
         { class: 'cols naming' },
-        field('label', collection.label, (value) => { collection.label = value; commit(false); }, { hint: 'the heading on the table' }),
+        field('label', collection.label, (value) => { collection.label = value; retitle(); commit(false); }, { hint: 'the heading on the table' }),
         field('where in the state', collection.at, (value) => { collection.at = value; commit(false); }, {
           mono: true,
           hint: 'a dotted path into this service\'s own state \u2014 customers, or regions.de.customers',
         }),
-        field('key', collection.key, (value) => { collection.key = slug(value, collection.key); redraw(false); }, {
+        field('key', collection.key, (value) => { collection.key = slug(value, collection.key); retitle(); commit(false); }, {
           mono: true,
           hint: 'the last segment of the route above',
         }),
