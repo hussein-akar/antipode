@@ -603,7 +603,10 @@
      name, a dotted path, a picker whose options are sentences — so they say their own widths and
      share everything else. */
   .cols { display: grid; gap: 0 12px; }
-  .cols.naming { grid-template-columns: minmax(140px, 1fr) minmax(240px, 2fr) minmax(140px, 1fr); }
+  /* A path and the heading it makes. The key joins them as a third column only when a clash has
+     made it a question — see `.named` in the collection drawer. */
+  .cols.naming { grid-template-columns: minmax(240px, 2fr) minmax(150px, 1fr); }
+  .cols.naming.named { grid-template-columns: minmax(240px, 2fr) minmax(150px, 1fr) minmax(140px, 1fr); }
   .cols.shaping { grid-template-columns: minmax(230px, 1.2fr) minmax(130px, 1fr) minmax(230px, 1.8fr); }
 
   .grid2, .grid3, .cols { align-items: start; }
@@ -698,6 +701,9 @@
      it: one statement, tucked close, and not two rows adrift in the panel's 11px rhythm. */
   .panel-head label.field { margin-top: 11px; }
   .panel-head .keyline.derives { margin-top: 5px; }
+  /* The same statement in the drawer, under the naming row rather than in the head band: the
+     route is what the path just made, and it belongs beneath the box that made it. */
+  .drawer > .body > .keyline.derives { margin-top: -2px; margin-bottom: 12px; }
   .keychip {
     font: 11px var(--mono);
     color: var(--muted);
@@ -2643,18 +2649,38 @@
     { value: 'map', label: 'map \u2014 keyed by the id' },
   ];
 
-  const blankCollection = (service) => ({
-    key: freeKey(service.collections, 'records'),
-    label: 'Records',
-    at: '',
-    shape: 'list',
-    id: 'id',
-    newId: null,
-    value: null,
-    columns: [],
-    fields: [],
-    readOnly: false,
-  });
+  /**
+   * The path, and the two names it makes.
+   *
+   * A collection used to be asked for three: a label, a path into the state, and a key for the
+   * route. In every collection anybody has written — the four in the starter preset, the one in the
+   * README — the last two were the same word typed twice, because they always are: records that
+   * live at `customers` answer on `/customers` and are headed `Customers`. So the path is the field
+   * and the rest is derived from its last segment, which is the only part of it a route or a heading
+   * could have used anyway.
+   */
+  const lastSegment = (path) => String(path ?? '').split('.').filter(Boolean).pop() ?? '';
+  const routeKey = (path) => slug(lastSegment(path), '');
+  const titleCase = (key) =>
+    String(key ?? '').split(/[^a-z0-9]+/i).filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
+
+  const blankCollection = (service) => {
+    // A path from the start, rather than an empty box and a config that cannot be saved: `records`
+    // is a placeholder you overwrite, and until you do it is at least a collection that works.
+    const key = freeKey(service.collections, 'records');
+    return {
+      key,
+      label: titleCase(key),
+      at: key,
+      shape: 'list',
+      id: 'id',
+      newId: null,
+      value: null,
+      columns: [],
+      fields: [],
+      readOnly: false,
+    };
+  };
 
   /**
    * In the panel: one line each, the same shape an endpoint gets.
@@ -2761,38 +2787,116 @@
     const { service, collection } = collectionTarget;
     const redraw = (deep) => { commit(deep); renderCollectionDrawer(); };
 
-    const chip = $('drawer-chip');
-    chip.hidden = false;
+    // The route used to sit in the head band, above the boxes that spelled it. It is now a chip
+    // under the path that derives it, which is where the service and channel panels put theirs.
+    $('drawer-chip').hidden = true;
 
     /**
-     * The two lines above the form that spell the collection back at you.
+     * The title and the route, written where they stand rather than by rendering the drawer again.
      *
-     * They are written where they stand rather than by rendering the drawer again. The key used to
-     * call `redraw`, which clears `drawer-body` and builds it afresh — including the input the key
-     * was being typed into, which took the caret with it when it went. `customers` got as far as
-     * `cus` before the box stopped existing and the next letter had nowhere to land.
+     * The key used to call `redraw`, which clears `drawer-body` and builds it afresh — including the
+     * input the key was being typed into, which took the caret with it when it went. `customers` got
+     * as far as `cus` before the box stopped existing and the next letter had nowhere to land. The
+     * path now writes the title, the route and the heading between them, so all three are rewritten
+     * in place on every keystroke and the box you are typing into is never one of the casualties.
      */
-    const retitle = () => {
+    const routeChip = keyChip('', 'what reads and writes these records');
+    const restate = () => {
       $('drawer-title').textContent = service.name + ' - ' + (collection.label || collection.key);
-      chip.textContent = '/__admin/state/' + service.key + '/' + collection.key;
+      routeChip.textContent = '/__admin/state/' + service.key + '/' + (collection.key || '\u2026');
+      sayKey();
     };
-    retitle();
+
+    /**
+     * The key, which is the path's last segment until it cannot be.
+     *
+     * Two paths ending in the same word — `regions.de.customers` and `regions.fr.customers` — both
+     * want to answer on `/customers`, and only one of them can. Deciding that silently by typing
+     * order is the one thing this must not do, so the box appears, says who already has the name,
+     * and offers the segment before it: `fr-customers`, which is what the path itself says makes
+     * this one different. It is also here from the start for a config written by hand that named
+     * the two apart deliberately: nothing already true of a collection gets hidden from you.
+     */
+    let pinned = collection.key !== routeKey(collection.at);
+    const holderOf = (key) =>
+      key ? service.collections.find((candidate) => candidate !== collection && candidate.key === key) : null;
+
+    const naming = h('div', { class: 'cols naming' });
+    const keyBox = field('key', collection.key, (value) => {
+      const was = collection.key;
+      collection.key = slug(value, collection.key);
+      pinned = true;
+      reheading(was);
+      restate();
+      commit(false);
+    }, { mono: true, hint: 'what the route ends in' });
+    const keyInput = keyBox.querySelector('input');
+    const keyHint = keyBox.querySelector('.hint');
+    const showKeyBox = () => {
+      if (keyBox.parentNode) return;
+      naming.append(keyBox);
+      naming.classList.add('named');
+    };
+
+    /** Why the box is there, said in the place a hint goes, and taken back if the clash goes away. */
+    const sayKey = () => {
+      const holder = holderOf(routeKey(collection.at));
+      keyHint.textContent = holder
+        ? (holder.label || holder.key) + ' already answers on /' + holder.key + ', so this one is named apart'
+        : 'what the route ends in';
+    };
+
+    const labelBox = field('label', collection.label, (value) => {
+      collection.label = value;
+      restate();
+      commit(false);
+    }, { hint: 'the heading on the table' });
+    const labelInput = labelBox.querySelector('input');
+
+    /** The heading follows the key until you write one of your own — `items` can be headed `Stock`,
+     *  but nobody wants to type `Customers` into a box under `customers`. */
+    const reheading = (was) => {
+      if (collection.label.trim() && collection.label !== titleCase(was)) return;
+      collection.label = titleCase(collection.key);
+      labelInput.value = collection.label;
+    };
+
+    naming.append(
+      field('where in the state', collection.at, (value) => {
+        const want = routeKey(value);
+        collection.at = value;
+        if (!pinned && want && want !== collection.key) {
+          const was = collection.key;
+          if (holderOf(want)) {
+            // Somebody else answers on that. The key stops following the path and becomes a box,
+            // holding the segment before it — the part of the path that is actually different.
+            pinned = true;
+            collection.key = freeKey(
+              service.collections.filter((candidate) => candidate !== collection),
+              slug(String(value).split('.').filter(Boolean).slice(-2).join('-'), want),
+            );
+            showKeyBox();
+          } else {
+            collection.key = want;
+          }
+          reheading(was);
+          keyInput.value = collection.key;
+        }
+        restate();
+        commit(false);
+      }, {
+        mono: true,
+        hint: 'a dotted path into this service\'s own state \u2014 customers, or regions.de.customers. Its last segment names the route and the table.',
+      }),
+      labelBox,
+    );
+    if (pinned) showKeyBox();
+    restate();
 
     const body = clear($('drawer-body'));
     body.append(
-      h(
-        'div',
-        { class: 'cols naming' },
-        field('label', collection.label, (value) => { collection.label = value; retitle(); commit(false); }, { hint: 'the heading on the table' }),
-        field('where in the state', collection.at, (value) => { collection.at = value; commit(false); }, {
-          mono: true,
-          hint: 'a dotted path into this service\'s own state \u2014 customers, or regions.de.customers',
-        }),
-        field('key', collection.key, (value) => { collection.key = slug(value, collection.key); retitle(); commit(false); }, {
-          mono: true,
-          hint: 'the last segment of the route above',
-        }),
-      ),
+      naming,
+      h('div', { class: 'keyline derives' }, routeChip),
       h(
         'div',
         { class: 'cols shaping' },

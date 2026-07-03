@@ -265,8 +265,6 @@ A service's world is a JSON file, and a file is an honest place to keep one and 
 ```json
 "collections": [
   {
-    "key": "customers",
-    "label": "Roster",
     "at": "customers",
     "shape": "list",
     "id": "customerId",
@@ -282,6 +280,12 @@ GET|POST   /__admin/state/{service}/{collection}
 PUT|DELETE /__admin/state/{service}/{collection}/{id}
 ```
 
+- **`at`** is the whole of a collection's identity: a dotted path into this service's own state,
+  `customers` or `regions.de.customers`. Its last segment becomes the `key` the route ends in and the
+  `label` the table is headed with — `/…/customers` and `Customers` — so the designer asks for the
+  path and nothing else. Write `key` or `label` yourself only to override one: `"label": "Roster"`
+  for a heading the path does not say, or a `key` when two paths end in the same word and cannot both
+  answer on it.
 - **`shape`** is the difference between the two ways a set of records gets written down. A `list` is
   an array whose records carry their own id in a field; a `map` is an object *keyed* by the id, with
   the record as the value. Neither can be inferred from an empty seed — `[]` and `{}` are what a
