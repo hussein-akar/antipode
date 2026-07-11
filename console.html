@@ -345,15 +345,27 @@
   .topo .bar-tick { fill: rgba(92, 184, 255, 0.55); }
   .topo .pulse { fill: var(--beam); filter: url(#topo-glow); }
   .topo .pulse.bad { fill: var(--down); }
-  /* A burst carries its own size. The label is punched out of the dot rather than written beside
-     it, so a wire with several going down it is still one thing to follow. */
-  .topo .pulse.many text { font-family: var(--mono); font-size: 8.5px; font-weight: 700; fill: #06121d; filter: none; }
-  .topo .pulse.many.bad text, .topo .pulse.many.warn text { fill: #1a0b0e; }
   .topo .pulse.warn { fill: var(--slow); }
+  /* A combined dot carries its own size, punched out of the disc rather than written beside it, so
+     a wire with a lot going down it is still one thing to follow.
+
+     The glow moves off the group and onto the disc alone here, and that is the whole fix for a
+     number nobody could read: a filter over the pair rasterises the digits through it too, and a
+     blurred copy of the label sits under the label. The disc is lightened for the same reason —
+     the ink on it is nearly black, so the brighter the ground the further apart the two are. */
+  .topo .pulse.many { filter: none; }
+  .topo .pulse.many circle { filter: url(#topo-glow); fill: #a6dcff; stroke: rgba(3, 12, 21, 0.5); stroke-width: 0.9; }
+  .topo .pulse.many.bad circle { fill: #ff98a4; }
+  .topo .pulse.many.warn circle { fill: #ffd68f; }
+  .topo .pulse.many text { font-family: var(--mono); font-size: 9px; font-weight: 700; fill: #04101b; filter: none; }
+  .topo .pulse.many.bad text, .topo .pulse.many.warn text { fill: #1a0b0e; }
   /* A delivery still inside the app: hollow, because its outcome has not happened yet. It is drawn
      as it goes in rather than held back — the calls the app makes answering it are already on their
      way to the systems, and a wire with nothing on it would say nothing went in. */
   .topo .pulse.pending { fill: none; stroke: var(--beam); stroke-width: 1.4; filter: none; }
+  /* Hollow is right for one of them and wrong for forty: a number with the grid showing through it
+     is the same unreadable label by another route, so a combined one keeps the ring and fills it. */
+  .topo .pulse.many.pending circle { fill: rgba(4, 13, 22, 0.86); stroke: var(--beam); stroke-width: 1.2; filter: none; }
   .topo .pulse.many.pending text { fill: var(--beam); }
   .topo .burst { fill: none; stroke: var(--down); stroke-width: 1.6; }
   .topo .lane { font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; fill: rgba(127, 147, 168, 0.75); }
@@ -614,6 +626,11 @@
       // Anything that wasn't a plain read may have invented a customer or an account — one small
       // request to keep the pickers current, not the multi-megabyte state files.
       if (method !== 'GET') refreshIds();
+      // And the map, now rather than whenever the poll next comes round. A POST from this console is
+      // a delivery or a call: by the time we are here it has been answered, so the log already holds
+      // it and everything the app did because of it. Left to the tick, the dot for a press leaves up
+      // to 1.2s after the press, which reads as the console being slow rather than as the poll it is.
+      if (method === 'POST' && polling) topoTick();
       // Handed back as well as shown: the answer to a channel send carries the seed it ran under,
       // and the panel that set the run is where that string is worth something.
       return raw;
@@ -1352,6 +1369,17 @@
   /** How long the dot takes: the call's own latency, floored so an instant one is still watchable. */
   const flightMs = (took) => Math.min(3200, Math.max(650, 650 + (took || 0) * 0.28));
 
+  /**
+   * The longest the outbound beams of a tick will wait for its inbound one to land.
+   *
+   * Without a cap the wait is the delivery's own flight, and a slow one flies for 3.2s — long
+   * enough that the calls the app made because of it would still be leaving when the next tick's
+   * traffic arrives, and the map would drift a poll behind the server and stay there. A second is
+   * about the longest hand-off that still reads as one, and past it the ordering is guesswork
+   * anyway: at that rate both wires are carrying a stream and nobody is following one dot.
+   */
+  const HANDOFF = 1000;
+
   /** Which of that system's endpoints this call was — the same test the server used to route it. */
   const endpointFor = (entry) =>
     (ENDPOINTS[entry.service] ?? []).find((endpoint) => endpoint.method === entry.method && endpoint.re.test(entry.path));
@@ -1361,27 +1389,112 @@
   const worse = { pending: 0, ok: 1, warn: 2, bad: 3 };
   const edgeIdFor = (service, inbound) => (inbound ? 'edge-in-' : 'edge-out-') + service;
 
-  /** Above this many down one wire in one tick, the count is drawn instead of the calls. */
-  const BURST = 5;
+  /**
+   * How many calls a wire draws as themselves before it starts combining them.
+   *
+   * Ten is both halves of one rule: ten dots of its own on the wire at once, and ten waiting is the
+   * most that will ever go down it one at a time. Under that, each call keeps its own dot and its
+   * own flight time — which is its own latency, the thing a combined dot has to average away — and
+   * a few trailing down a wire *is* what a few calls look like. The eleventh means there is a
+   * queue, and a queue drawn one dot per call is a map still finishing its picture of a thousand
+   * deliveries a minute after the run ended.
+   */
+  const SOLO = 10;
+
+  /** Milliseconds between two dots leaving the same wire. Any faster and they touch. */
+  const STEP = 110;
 
   /**
-   * `n` calls down one wire — as themselves, or as their number.
+   * How many dots a backlog is spread over.
    *
-   * Five and under stay individual dots, unlabelled: a few trailing down a wire *is* what a few
-   * calls look like, it is already countable by eye, and each one keeps its own flight time, which
-   * is its own latency — the thing a merged dot has to average away. Past five they overlap into a
-   * smear nobody could count anyway, and then the number is the only form the fact survives in.
+   * Not one dot for the lot: a hundred deliveries drawn as a single ×100 is the right total in the
+   * wrong shape — the number says a great deal happened while the picture says one thing did. Each
+   * beat takes a share of whatever is waiting *at that moment*, so the wire keeps moving and the
+   * sizes on it rise and fall with the traffic — 58, 41, 30, 9 — instead of being decided in
+   * advance by a constant. The share is a fraction of the queue rather than a fixed number, which
+   * is what makes it settle: the more that piles up, the more each dot carries away.
+   */
+  const SPREAD = 8;
+
+  /** What each wire has waiting and what it already has in the air. */
+  const wires = new Map();
+  const wireFor = (edgeId) => {
+    const wire = wires.get(edgeId) ?? { queue: [], waiting: 0, solo: 0, timer: null };
+    wires.set(edgeId, wire);
+    return wire;
+  };
+
+  /**
+   * `n` calls onto one wire's queue — the ones we have detail for as themselves, and whatever the
+   * row window could only count as a number.
+   *
+   * Nothing leaves on a timetable settled here. The wire is beaten at one dot per `STEP` and works
+   * out then and there what that dot carries, which is the only way its size can be the size of the
+   * traffic at the moment it leaves rather than of the tick that scheduled it.
    *
    * `members` is the detail for the calls we were actually shown; anything counted beyond it falls
    * back to the group's own outcome, which is all a counter can tell us about it.
    */
   function spray(edgeId, outcome, took, n, members) {
-    if (n > BURST) return topoPulse(edgeId, outcome, took, n);
-    for (let i = 0; i < n; i += 1) {
-      const member = members?.[i];
-      setTimeout(() => topoPulse(edgeId, member?.outcome ?? outcome, member?.took ?? took), i * 110);
+    if (reducedMotion || n <= 0) return;
+    const wire = wireFor(edgeId);
+    let rest = n;
+    for (const member of members ?? []) {
+      if (rest === 0) break;
+      wire.queue.push({ n: 1, outcome: member?.outcome ?? outcome, took: member?.took ?? took });
+      rest -= 1;
     }
-    return undefined;
+    // Carried as a number rather than as `rest` copies of one entry: a burst that outran the log is
+    // the one thing here that can be five thousand long.
+    if (rest > 0) wire.queue.push({ n: rest, outcome, took });
+    wire.waiting += n;
+    // `!== null` rather than truthiness: a timer id is a number this only ever compares against
+    // itself, and one wire beating twice would put two dots on it for every one it should.
+    if (wire.timer !== null) return;
+    beat(edgeId); // the first one leaves with the press, not a beat after it
+    if (wire.waiting) wire.timer = setInterval(() => beat(edgeId), STEP);
+  }
+
+  /** The next `want` calls off a wire, as the single dot they are about to become: their number,
+   *  the worst outcome among them and the longest any of them took, since a dot has one of each. */
+  function takeFrom(wire, want) {
+    let n = 0;
+    let outcome = 'pending';
+    let took = 0;
+    while (n < want && wire.queue.length) {
+      const head = wire.queue[0];
+      const some = Math.min(head.n, want - n);
+      head.n -= some;
+      if (head.n === 0) wire.queue.shift();
+      n += some;
+      if (worse[head.outcome] > worse[outcome]) outcome = head.outcome;
+      took = Math.max(took, head.took || 0);
+    }
+    wire.waiting -= n;
+    return { n, outcome, took };
+  }
+
+  /** One dot, now: alone if the wire is quiet enough to afford it, carrying a share of the queue if
+   *  it is not. The beat stops when the wire runs dry and starts again with the next call on it. */
+  function beat(edgeId) {
+    const wire = wires.get(edgeId);
+    if (!wire) return;
+    if (wire.waiting <= 0) {
+      clearInterval(wire.timer);
+      wire.timer = null;
+      return;
+    }
+    const alone = wire.solo < SOLO && wire.waiting <= SOLO;
+    const load = takeFrom(wire, alone ? 1 : Math.ceil(wire.waiting / SPREAD));
+    // Only a dot that is one call holds a place in the budget — the budget is about how many
+    // separate things are on the wire, and a dot carrying forty is one of them.
+    if (load.n === 1) {
+      wire.solo += 1;
+      setTimeout(() => {
+        wire.solo -= 1;
+      }, flightMs(load.took));
+    }
+    topoPulse(edgeId, load.outcome, load.took, load.n);
   }
 
   /**
@@ -1393,11 +1506,11 @@
    * call the app made answering them. **Detail comes from the rows**, which is all it is for: what
    * the last call was, which endpoint it hit, how long it took.
    *
-   * And the beams are grouped per wire, though only a *big* group is drawn as one dot: forty-three
-   * identical dots is not forty-three things happening, it is one thing happening forty-three
-   * times, and it reads to anyone watching as a glitch. Three is just three, and stays three. See
-   * `spray`. Whatever the row window could not show us is added back to the wire it belonged to, so
-   * the beam is always as big as the number beside it.
+   * And the beams are grouped per wire, then handed to that wire's own queue rather than drawn from
+   * here: what a tick brought is not what leaves at once. Three is just three and goes down as three
+   * dots; three hundred goes down combined, in whatever sizes the queue is standing at as each one
+   * leaves. See `spray`. Whatever the row window could not show us is added back to the wire it
+   * belonged to, so the beams are always as big as the number beside them.
    */
   function applyLog(entries, stats) {
     // Numbering that has gone backwards is a server that restarted (or a `DELETE /__admin/requests`
@@ -1472,6 +1585,26 @@
 
     // The first tick after a reload inherits a log that is history: adopt it, do not replay it.
     if (primed) {
+      /**
+       * When the calls of this tick leave, given the deliveries in it.
+       *
+       * Both wires used to start together, 70ms apart, because a tick is drawn in the order its
+       * groups were built and nothing in it says which call caused which. So the app was drawn
+       * calling Directory while the document that asked for it was still a third of the way down its
+       * own wire — the right two events in an impossible order.
+       *
+       * The log has the answer and the picture was not asking: an inbound row is opened as the
+       * delivery leaves and settled when the app answers, so it sits *before* every call it caused.
+       * Here that becomes a hand-off — the outbound beams leave on the same beat the core lights up
+       * on, which is the moment the delivery lands. It is an assumption, not a fact: a service with
+       * its own timers calls out for reasons that have nothing to do with what just came in. It
+       * costs those calls up to a second of lateness, and buys every channel-driven world a picture
+       * that runs in the order it happened.
+       *
+       * A tick with nothing inbound in it hands off nothing and leaves as it always did.
+       */
+      const arrivals = [...groups.values()].filter((group) => group.inbound).map((group) => flightMs(group.took) * 0.9);
+      const handoff = arrivals.length ? Math.min(HANDOFF, Math.max(...arrivals)) : 0;
       let i = 0;
       for (const [edgeId, group] of groups) {
         const flight = flightMs(group.took);
@@ -1489,7 +1622,7 @@
             }
           }
           if (group.inbound) setTimeout(() => flash(core), flight * 0.9);
-        }, Math.min(i, 9) * 70);
+        }, (group.inbound ? 0 : handoff) + Math.min(i, 9) * 70);
         i += 1;
       }
     }
@@ -1639,13 +1772,15 @@
   }
 
   /**
-   * One call down a wire — or, with `count` above one, the several that went down it together.
+   * One call down a wire — or, with `count` above one, the several it is carrying for.
    *
-   * A burst is drawn as *one* dot, grown with the log of its size and carrying the number, rather
-   * than as that many identical dots. The second reads as a stutter to anyone watching, and it
-   * cannot say how many anyway once they overlap; this says it in the one place the eye is already
-   * following. Growth is logarithmic and capped, so ×10 and ×1000 are both legibly a lot without
-   * either of them swallowing the card it is heading for.
+   * A dot carrying more than one is grown with the log of its size and wears the number, rather than
+   * being that many identical dots overlapping: they cannot be counted by eye once they do, and the
+   * number is the only form the fact survives in. Growth is logarithmic and capped, so 10 and 1000
+   * are both legibly a lot without either of them swallowing the card it is heading for.
+   *
+   * How many a dot carries is the wire's decision and not this one's: `beat` works out what is
+   * waiting and this draws whatever it is handed.
    */
   function topoPulse(edgeId, outcome, took, count = 1) {
     const path = document.getElementById(edgeId);
@@ -1660,9 +1795,11 @@
       const disc = document.createElementNS(SVGNS, 'circle');
       disc.setAttribute('r', String(Math.min(14, 5.4 + Math.log2(count) * 2.1)));
       const label = document.createElementNS(SVGNS, 'text');
-      label.setAttribute('y', '2.9');
+      label.setAttribute('y', '3.1');
       label.setAttribute('text-anchor', 'middle');
-      label.textContent = '×' + count;
+      // The number alone. A dot this size on a wire is already ×something; the multiplication sign
+      // spent a third of the disc saying so and left the digits smaller than they had to be.
+      label.textContent = String(count);
       dot.append(disc, label);
     } else {
       dot.setAttribute('r', '3.4');
@@ -2713,7 +2850,7 @@
 
   // ---- the tick ------------------------------------------------------------------------------
 
-  async function topoTick() {
+  async function readTopo() {
     try {
       // `since` rather than a window: everything that has happened since the last tick, however
       // much that is, capped by what the server still holds. The counters cover the rest.
@@ -2729,6 +2866,28 @@
       // The mock server is down or restarting: the map goes quiet rather than throwing every 1.2s.
       topoNote.textContent = 'no answer from the mock server';
     }
+  }
+
+  /**
+   * One read at a time, and at most one more waiting behind it.
+   *
+   * The tick is on a timer *and* on a press — `send` asks for one the moment a POST is answered, so
+   * a dot leaves with the click that sent it instead of on the next poll. Two reads in the air at
+   * once would ask `since=` the same watermark, be handed the same calls, and draw every one of them
+   * twice; joining the one already out is no good either, because it was sent before the thing being
+   * asked about happened. So a read asked for mid-read is queued behind it, where it is early for
+   * nothing. A third would only see what the second already covers, and waits for neither.
+   */
+  let reads = 0;
+  let chain = Promise.resolve();
+
+  function topoTick() {
+    if (reads > 1) return chain;
+    reads += 1;
+    chain = chain.then(readTopo).finally(() => {
+      reads -= 1;
+    });
+    return chain;
   }
 
   setInterval(() => {
