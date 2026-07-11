@@ -175,7 +175,16 @@
     text-overflow: ellipsis;
   }
   section.topo .bar .hint code, section.topo .bar .hint b { color: #b9cbdd; font-weight: 600; }
-  section.topo .right { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 11.5px; color: var(--tmuted); }
+  /* The whole width, not a huddle on the right. The keys are what you read — they are the map's
+     vocabulary — and a reader starts at the left margin, where they now start; the buttons are what
+     you press, and those keep the right, which is where this row has always put them. `wide` on the
+     first button is the gap between the two, so nothing has to be counted to hold them apart. */
+  section.topo .right { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 11.5px; color: var(--tmuted); }
+  section.topo .right .wide { margin-left: auto; }
+  /* The poll leads, because it is the only thing in this row that is about whether the row is
+     telling the truth. Everything after the divider describes the map; this describes the page
+     reading it, and a lamp saying `Live` two items along means nothing if this one has stopped. */
+  section.topo .beat { display: inline-flex; align-items: center; gap: 5px; color: var(--tmuted); }
   section.topo .key { display: inline-flex; align-items: center; gap: 5px; }
   section.topo .key i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   section.topo .key.live { color: var(--live); }
@@ -195,15 +204,16 @@
   }
   section.topo button.tbtn:hover { color: var(--tink); border-color: rgba(126, 166, 204, 0.45); filter: none; }
   section.topo button.tbtn[aria-pressed="true"] { color: var(--slow); border-color: rgba(255, 194, 92, 0.45); }
-  /* The count of narrowed rules, in the key's own grey — it belongs to the same row and is the same
-     kind of fact, but it is not a lamp and must not read as a fifth one. Blank at nothing rather
-     than `(0)`, since a bar that says there is nothing to see is still something to read. */
-  section.topo #topo-narrowed:not(:empty) { color: var(--tmuted); }
+  /* In the label's grey rather than the lamp's blue: it is a phrase, not a lamp, and four words
+     glowing beside a dot would be the loudest thing in a bar that is otherwise a key. Blank at
+     nothing rather than `(0)`, since a key saying there is nothing to see is still something to
+     read. */
+  section.topo .key b { font-weight: inherit; color: var(--tmuted); }
   section.topo #topo-note:not(:empty) { color: var(--down); }
   section.topo .sep { width: 1px; height: 12px; background: var(--tline); }
   /* The poll, not a lamp — and it sits next to the note, so it is given room enough not to read as
      the end of it. Green because it is about this page being alive, not about the map. */
-  section.topo #topo-beat { width: 7px; height: 7px; border-radius: 50%; margin-left: 4px; background: var(--live); animation: topo-beat 2s ease-in-out infinite; }
+  section.topo #topo-beat { width: 7px; height: 7px; border-radius: 50%; background: var(--live); animation: topo-beat 2s ease-in-out infinite; }
   section.topo.paused #topo-beat { background: var(--tmuted); animation: none; }
   @keyframes topo-beat { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
   /* The frame widens with the graph, so opening a system costs the picture no scale where there is
@@ -216,7 +226,7 @@
      takes what it needs, and the stage is given the rest. Widening the viewBox to make room for one
      system's calls then costs a few percent of scale instead of the page's height, and the frame
      still crops rather than spilling across the page. */
-  section.topo { display: flex; flex-direction: column; height: calc(100vh - 160px); }
+  section.topo { display: flex; flex-direction: column; height: calc(100vh - 100px); }
   section.topo .bar { flex: none; }
   section.topo .stage { flex: 1; min-height: 0; display: flex; }
   section.topo svg { display: block; flex: 1; width: 100%; min-height: 0; overflow: hidden; }
@@ -279,6 +289,11 @@
   section.topo .pop .group { margin: 0 0 5px; font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
   section.topo .pop .group + .presets { margin-bottom: 11px; }
   section.topo .pop .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  /* `display: flex` above outranks what `hidden` asks for, the same way `.row[hidden]` had to be
+     said out loud further up this sheet. Without it the way out is drawn on a system that is
+     already live — offering to heal what is not broken, and now, from the top of the panel, with a
+     rule under it dividing the list from nothing. */
+  section.topo .pop .presets[hidden] { display: none; }
   section.topo .pop .presets button[aria-pressed="true"] { color: var(--beam); border-color: rgba(92, 184, 255, 0.5); }
   /* Blue is this console's "you picked this", which is the right word in the run panel — a count is
      a choice you make and then press the triangle. It is the wrong word here: a fault chip is
@@ -295,6 +310,14 @@
     border-color: rgba(255, 194, 92, 0.55);
     background: rgba(255, 194, 92, 0.09);
   }
+  /* The rule under the way out, drawn on the row itself so it leaves with it: `hidden` takes the
+     line along, and a panel with nothing to heal does not open on a divider with nothing above it. */
+  section.topo .pop .presets.heal-row { border-bottom: 1px solid var(--line); padding-bottom: 11px; margin-bottom: 12px; }
+  /* Green, in both panels. This is the one button in here that undoes rather than does, and the
+     colour it undoes *to* is the one the card wears when it is answering normally — so the pointer
+     is already showing you the lamp you are about to get back. It cannot be confused with a lit
+     chip the way red and amber were: nothing in this row is ever green but this. */
+  section.topo .pop .presets button.heal:hover { color: var(--live); border-color: rgba(47, 224, 138, 0.45); }
   /* Hover stays the plain one every other button on this page has. It was red and amber for a
      moment, which put the pointer's colour and the rule's colour a shade apart — so the chip you
      were merely passing over looked like the chip that was live. One of the two has to be quiet,
@@ -466,6 +489,14 @@
       including on <b>Custom call</b>, which sends any method and any path on the app you like.
     </p>
     <div class="right">
+      <!-- What this page is doing, before anything it is showing. It was a bare dot at the far end
+           of the row, next to the button that stops it, which said what it was to whoever already
+           knew — and to everybody else it was a fifth lamp in a row of four. It has the name of the
+           thing it is now, and a rule after it, because the difference between this dot and the
+           four beyond it is the difference between the page and the map: a lamp reading `Live` is
+           worth nothing if the poll that drew it has stopped. -->
+      <span class="beat" title="polling /__admin/requests — grey when paused"><i id="topo-beat"></i><span>Polling</span></span>
+      <i class="sep"></i>
       <!-- The lamps a card can show, and nothing else. The status a break answers with and the
            delay a slow one waits used to be two pickers here, one decision for the whole map. They
            are on the card now — pressing its power or clock button asks — because a switch set
@@ -475,21 +506,18 @@
       <span class="key live" title="answering normally"><i></i><span>Live</span></span>
       <span class="key slow" title="every call to it is held before the handler runs"><i></i><span>Slow</span></span>
       <span class="key down" title="every call to it answers with the status the break was made with"><i></i><span>Down</span></span>
-      <span class="key rule" title="the system itself is live, and a rule claims some of the calls on it — open it to see which"><i></i><span>Per call</span></span>
-      <!-- The one number here, because it is the one thing the map cannot be read for. A lamp is
-           already a count you can take yourself — four red cards are four red cards — but a rule
-           narrowed to a path lives *inside* a system, behind a card that has to be opened to show
-           it, and two of them on one system look exactly like one. -->
-      <span id="topo-narrowed" title="rules that claim some of a system's calls rather than all of them — open the system to see which"></span>
+      <!-- The one key that carries a number, because it is the one thing the map cannot be read
+           for. A lamp is already a count you can take yourself — four red cards are four red cards
+           — but a rule narrowed to a path lives *inside* a system, behind a card that has to be
+           opened to show it, and two of them on one system look exactly like one. It says what it
+           counts as well as how many, since `(4)` beside a blue lamp counts cards to every reader
+           who has not been told otherwise, and cards is the one thing it is not counting. -->
+      <span class="key rule" title="the system itself is live, and a rule claims some of the calls on it — open it to see which"><i></i><span>Per call</span><b id="topo-narrowed"></b></span>
       <!-- Empty unless the server stops answering, which is the one thing in this bar that is about
            the console rather than about the map. -->
       <span id="topo-note"></span>
-      <!-- The poll, not a lamp. It stood at the end of the row of counts, where a green dot after
-           `1 narrowed rule` read as part of that sentence rather than as this page being alive; a
-           rule separates it now and it stands with the button that stops it. -->
-      <i class="sep"></i>
-      <span id="topo-beat" title="polling /__admin/requests"></span>
-      <button class="tbtn" type="button" id="topo-pause" aria-pressed="false">Pause</button>
+      <!-- `wide` is the whole gap between what this row says and what it does. -->
+      <button class="tbtn wide" type="button" id="topo-pause" aria-pressed="false">Pause</button>
       <button class="tbtn" type="button" id="topo-reset" title="empty the request log — the counts are its length, so this is where they come from">Reset counts</button>
       <button class="tbtn" type="button" id="topo-heal">All live</button>
     </div>
@@ -1813,7 +1841,9 @@
     // systems holding four between them say twice — and the number worth having is the one you
     // would otherwise get by opening every card in the lane and counting the lit calls inside.
     const narrowed = rules.filter((rule) => rule.path || rule.method).length;
-    document.getElementById('topo-narrowed').textContent = narrowed ? 'Narrowed rules (' + narrowed + ')' : '';
+    document.getElementById('topo-narrowed').textContent = narrowed
+      ? ' (' + narrowed + ' Narrowed rule' + (narrowed === 1 ? '' : 's') + ')'
+      : '';
   }
 
   /**
@@ -2737,7 +2767,7 @@
       else await setService(target.key, 'live');
       closePop();
     });
-    const healRow = el('div', 'presets');
+    const healRow = el('div', 'presets heal-row');
     healRow.append(heal);
 
     const what = target.endpoint ? 'This call' : (SERVICE_OF[target.key]?.name ?? target.key);
@@ -2766,7 +2796,15 @@
         : 'This rule claims every call the app makes on it. One call at a time is the same two buttons on the endpoints inside.',
     );
 
-    body.append(healRow, why, summary);
+    // First, and above a rule. Every other button in here breaks something further, and the one
+    // that puts it back was sitting under a list you had to read past to reach it — at the bottom
+    // of ten statuses, in the place a list puts whatever it ran out of room for. Its position no
+    // longer moves with the panel's contents either: `hold it for` has six chips and `break it
+    // with` has ten in two bands, so the way out used to be somewhere different depending on which
+    // way in you took. It is still absent when there is nothing to heal, which is the one thing
+    // that should decide whether it is there at all.
+    body.prepend(healRow);
+    body.append(why, summary);
     paint();
     return body;
   }
