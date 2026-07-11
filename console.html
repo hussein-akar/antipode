@@ -181,6 +181,7 @@
   section.topo .key.live { color: var(--live); }
   section.topo .key.slow { color: var(--slow); }
   section.topo .key.down { color: var(--down); }
+  section.topo .key.rule { color: var(--beam); }
   section.topo .key span { color: var(--tmuted); }
   section.topo button.tbtn {
     font: inherit;
@@ -194,7 +195,15 @@
   }
   section.topo button.tbtn:hover { color: var(--tink); border-color: rgba(126, 166, 204, 0.45); filter: none; }
   section.topo button.tbtn[aria-pressed="true"] { color: var(--slow); border-color: rgba(255, 194, 92, 0.45); }
-  section.topo #topo-beat { width: 7px; height: 7px; border-radius: 50%; background: var(--live); animation: topo-beat 2s ease-in-out infinite; }
+  /* The count of narrowed rules, in the key's own grey — it belongs to the same row and is the same
+     kind of fact, but it is not a lamp and must not read as a fifth one. Blank at nothing rather
+     than `(0)`, since a bar that says there is nothing to see is still something to read. */
+  section.topo #topo-narrowed:not(:empty) { color: var(--tmuted); }
+  section.topo #topo-note:not(:empty) { color: var(--down); }
+  section.topo .sep { width: 1px; height: 12px; background: var(--tline); }
+  /* The poll, not a lamp — and it sits next to the note, so it is given room enough not to read as
+     the end of it. Green because it is about this page being alive, not about the map. */
+  section.topo #topo-beat { width: 7px; height: 7px; border-radius: 50%; margin-left: 4px; background: var(--live); animation: topo-beat 2s ease-in-out infinite; }
   section.topo.paused #topo-beat { background: var(--tmuted); animation: none; }
   @keyframes topo-beat { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
   /* The frame widens with the graph, so opening a system costs the picture no scale where there is
@@ -256,20 +265,40 @@
   section.topo .pop-top .x:hover { color: var(--tink); filter: none; }
   section.topo .pop-foot { display: flex; justify-content: flex-end; margin-top: 11px; }
   /* A channel's form has no send button of its own up here: the triangle on the card is what sends,
-     and `save` is what keeps. The state panel is the other way round — nothing it holds is a draft
-     waiting to be kept, every button in it has already written to the server, so it has no foot;
-     and there is no card button that means "add this record", so its forms keep their own. */
-  section.topo .pop.state .pop-foot { display: none; }
+     and `save` is what keeps. The state and fault panels are the other way round — nothing either
+     holds is a draft waiting to be kept, every button in them has already written to the server, so
+     they have no foot; and there is no card button that means "add this record", so the state
+     panel's own forms keep theirs. */
+  section.topo .pop.state .pop-foot, section.topo .pop.fault .pop-foot { display: none; }
   section.topo .pop:not(.state) form button { display: none; }
 
-  /* How many go. Three answers rather than thirty, so it is not given the form panel's width —
-     a 560px column holding one number reads as a form with its fields missing. */
-  section.topo .pop.run { width: 330px; }
+  /* How many go, and how a break answers. Neither is thirty fields, so neither is given the form
+     panel's width — a 560px column holding one number reads as a form with its fields missing. */
+  section.topo .pop.run, section.topo .pop.fault { width: 330px; }
+  /* The heading over a band of statuses: what the app *does* about the ones under it. */
+  section.topo .pop .group { margin: 0 0 5px; font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
+  section.topo .pop .group + .presets { margin-bottom: 11px; }
   section.topo .pop .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   section.topo .pop .presets button[aria-pressed="true"] { color: var(--beam); border-color: rgba(92, 184, 255, 0.5); }
-  /* `at once` is a question about deliveries in the plural. At one it is not disabled to be
-     awkward — it is disabled because there is nothing it could mean. */
-  section.topo .pop label.off { opacity: 0.45; }
+  /* Blue is this console's "you picked this", which is the right word in the run panel — a count is
+     a choice you make and then press the triangle. It is the wrong word here: a fault chip is
+     already on the server by the time it lights up, so blue read as a selection waiting for a save
+     that does not exist. These wear what the map paints the card behind them, red for broken and
+     amber for held, and then the chip and the lamp are saying one thing rather than two. */
+  section.topo .pop.fault-down .presets button:not(.heal)[aria-pressed="true"] {
+    color: var(--down);
+    border-color: rgba(255, 93, 110, 0.55);
+    background: rgba(255, 93, 110, 0.09);
+  }
+  section.topo .pop.fault-slow .presets button:not(.heal)[aria-pressed="true"] {
+    color: var(--slow);
+    border-color: rgba(255, 194, 92, 0.55);
+    background: rgba(255, 194, 92, 0.09);
+  }
+  /* Hover stays the plain one every other button on this page has. It was red and amber for a
+     moment, which put the pointer's colour and the rule's colour a shade apart — so the chip you
+     were merely passing over looked like the chip that was live. One of the two has to be quiet,
+     and it is the one that has not happened yet. */
   section.topo .pop .runsum { margin: 11px 0 0; border-top: 1px solid var(--line); padding-top: 9px; color: var(--ink); }
   section.topo .pop .hint { margin: 10px 0 0; }
   section.topo .pop .hint b { color: var(--ink); font-weight: 600; }
@@ -302,6 +331,11 @@
 
   /* The graph itself. Geometry is computed in the script; everything that is a *state* is here. */
   .topo .node { cursor: pointer; }
+  /* A channel card is not a button: its three buttons are. A system card still opens on a click
+     anywhere in it — the endpoints it holds have nowhere else to be asked for — but everything a
+     channel can do has a dot of its own, so the card itself takes the cursor it deserves. */
+  .topo .node.ch { cursor: default; }
+  .topo .node.ch .btn { cursor: pointer; }
   .topo .card { fill: rgba(140, 180, 220, 0.05); stroke: rgba(126, 166, 204, 0.22); }
   .topo .node:hover .card { fill: rgba(140, 180, 220, 0.11); stroke: rgba(126, 166, 204, 0.5); }
   .topo .nm { font-size: 13px; font-weight: 600; fill: var(--tink); }
@@ -398,17 +432,6 @@
   .topo .big { font-family: var(--mono); font-size: 15px; font-weight: 600; fill: var(--tink); }
   .topo .big.in { fill: var(--beam); }
 
-  section.topo .tsel { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--tmuted); }
-  section.topo .tsel select {
-    font: inherit;
-    font-size: 11.5px;
-    color: var(--tink);
-    background: rgba(140, 180, 220, 0.09);
-    border: 1px solid var(--tline);
-    border-radius: 6px;
-    padding: 3px 5px;
-  }
-  section.topo .tsel select option { background: #121820; color: var(--tink); }
   @media (prefers-reduced-motion: reduce) {
     section.topo #topo-beat { animation: none; }
     section.topo .stage { transition: none; }
@@ -438,49 +461,37 @@
     <h2>Live topology</h2>
     <p class="hint" id="topo-hint">
       Click a system to fan out <b>the calls we make on it</b> — the power button breaks one (or the
-      whole system), the clock slows it, in whichever way the two pickers say. On a channel the loop
+      whole system) and the clock slows it, each asking <b>how</b> as you press it. On a channel the loop
       says <b>how many go</b>, the sliders say <b>what one carries</b>, and the triangle sends them —
       including on <b>Custom call</b>, which sends any method and any path on the app you like.
     </p>
     <div class="right">
-      <!-- What the two switches *mean*. Held here rather than on each node because it is one
-           decision for the whole map ("today I am demonstrating a gateway timeout"), and because a
-           status is not a detail: 400/409/422 is the system refusing, which the app accepts as an
-           answer, while 5xx and 401/403/404/429 are failures it retries. -->
-      <label class="tsel" title="the status an injected fault answers with — 400/409/422 read as a refusal the app accepts, 5xx/401/403/404/429 as a failure it retries">
-        down
-        <select id="topo-status">
-          <option value="503" selected>503 unavailable</option>
-          <option value="500">500 server error</option>
-          <option value="502">502 bad gateway</option>
-          <option value="504">504 gateway timeout</option>
-          <option value="429">429 rate limited</option>
-          <option value="401">401 unauthorized</option>
-          <option value="404">404 not found</option>
-          <option value="422">422 rejected</option>
-          <option value="409">409 conflict</option>
-          <option value="400">400 bad request</option>
-        </select>
-      </label>
-      <label class="tsel" title="how long a slow call is held before the handler runs — the app's own read timeout is 5s">
-        slow
-        <select id="topo-delay">
-          <option value="1000">1s</option>
-          <option value="3000">3s</option>
-          <option value="5000">5s</option>
-          <option value="8000" selected>8s</option>
-          <option value="15000">15s</option>
-          <option value="30000">30s</option>
-        </select>
-      </label>
-      <span class="key live"><i></i><span>live</span></span>
-      <span class="key slow"><i></i><span>slow</span></span>
-      <span class="key down"><i></i><span>down</span></span>
+      <!-- The lamps a card can show, and nothing else. The status a break answers with and the
+           delay a slow one waits used to be two pickers here, one decision for the whole map. They
+           are on the card now — pressing its power or clock button asks — because a switch set
+           here and read at some later press is a setting you have to remember having chosen, and
+           the one thing everybody did with it was change it while a system was already broken and
+           wonder why nothing moved. -->
+      <span class="key live" title="answering normally"><i></i><span>Live</span></span>
+      <span class="key slow" title="every call to it is held before the handler runs"><i></i><span>Slow</span></span>
+      <span class="key down" title="every call to it answers with the status the break was made with"><i></i><span>Down</span></span>
+      <span class="key rule" title="the system itself is live, and a rule claims some of the calls on it — open it to see which"><i></i><span>Per call</span></span>
+      <!-- The one number here, because it is the one thing the map cannot be read for. A lamp is
+           already a count you can take yourself — four red cards are four red cards — but a rule
+           narrowed to a path lives *inside* a system, behind a card that has to be opened to show
+           it, and two of them on one system look exactly like one. -->
+      <span id="topo-narrowed" title="rules that claim some of a system's calls rather than all of them — open the system to see which"></span>
+      <!-- Empty unless the server stops answering, which is the one thing in this bar that is about
+           the console rather than about the map. -->
       <span id="topo-note"></span>
+      <!-- The poll, not a lamp. It stood at the end of the row of counts, where a green dot after
+           `1 narrowed rule` read as part of that sentence rather than as this page being alive; a
+           rule separates it now and it stands with the button that stops it. -->
+      <i class="sep"></i>
       <span id="topo-beat" title="polling /__admin/requests"></span>
-      <button class="tbtn" type="button" id="topo-pause" aria-pressed="false">pause</button>
-      <button class="tbtn" type="button" id="topo-reset" title="empty the request log — the counts are its length, so this is where they come from">reset counts</button>
-      <button class="tbtn" type="button" id="topo-heal">all live</button>
+      <button class="tbtn" type="button" id="topo-pause" aria-pressed="false">Pause</button>
+      <button class="tbtn" type="button" id="topo-reset" title="empty the request log — the counts are its length, so this is where they come from">Reset counts</button>
+      <button class="tbtn" type="button" id="topo-heal">All live</button>
     </div>
   </div>
   <div class="stage">
@@ -497,7 +508,7 @@
       </div>
       <div id="pop-body"></div>
       <div class="pop-foot">
-        <button class="tbtn" type="button" id="pop-save" title="keep these and close — the run button on the card is what sends">save</button>
+        <button class="tbtn" type="button" id="pop-save" title="keep these and close — the run button on the card is what sends">Save</button>
       </div>
     </div>
   </div>
@@ -505,7 +516,7 @@
 
 <main>
   <aside>
-    <h2>Response <button id="copy" class="ghost" type="button" style="float:right;padding:3px 9px">copy</button></h2>
+    <h2>Response <button id="copy" class="ghost" type="button" style="float:right;padding:3px 9px">Copy</button></h2>
     <div id="req">nothing sent yet</div>
     <div><span id="status"></span></div>
     <pre id="out">Send something from the map — the loop on a channel says how many go, the sliders say what one carries, the triangle sends them.</pre>
@@ -709,8 +720,8 @@
 
   document.getElementById('copy').addEventListener('click', async (event) => {
     await navigator.clipboard.writeText(lastBody);
-    event.target.textContent = 'copied';
-    setTimeout(() => (event.target.textContent = 'copy'), 1200);
+    event.target.textContent = 'Copied';
+    setTimeout(() => (event.target.textContent = 'Copy'), 1200);
   });
 
   /** Submit handler: `build` turns the form's values into { method, path, body }. */
@@ -980,6 +991,7 @@
   const SERVICES = CONFIG.services
     .filter((service) => service.enabled)
     .map((service) => ({ key: service.key, name: service.name, sub: service.sub || service.key, layout: service.layout }));
+  const SERVICE_OF = Object.fromEntries(SERVICES.map((service) => [service.key, service]));
 
   /**
    * What we call on each of them, and who makes the call.
@@ -1138,8 +1150,6 @@
 
   const svg = document.getElementById('topo-svg');
   const topoNote = document.getElementById('topo-note');
-  const statusSelect = document.getElementById('topo-status');
-  const delaySelect = document.getElementById('topo-delay');
 
   // The frame the markup ships with is a placeholder for a topology nobody has read yet; this is the
   // one the config actually describes.
@@ -1289,6 +1299,8 @@
    * one it was for.
    */
   function openSystem(key) {
+    // A panel pinned to an endpoint is pinned to a card that is about to be redrawn or thrown away.
+    if (popMode === 'fault' && popFault?.endpoint) closePop();
     openKey = key;
     document.getElementById('topo').classList.toggle('wide', Boolean(key));
     for (const service of SERVICES) nodeFor(service.key).classList.toggle('open', service.key === key);
@@ -1786,7 +1798,6 @@
 
   function applyRules(next) {
     rules = next;
-    let broken = 0;
     for (const service of SERVICES) {
       const { state } = stateOf(service.key);
       const node = nodeFor(service.key);
@@ -1796,14 +1807,13 @@
         el.classList.toggle('is-slow', state === 'slow');
         el.classList.toggle('is-rule', state === 'rule');
       }
-      if (state === 'down' || state === 'slow') broken += 1;
     }
     paintEndpoints();
-    const narrow = rules.filter((rule) => rule.path || rule.method).length;
-    topoNote.textContent = [
-      broken ? broken + ' broken' : '',
-      narrow ? narrow + ' narrowed rule' + (narrow === 1 ? '' : 's') : '',
-    ].filter(Boolean).join(' · ');
+    // Rules, not the systems wearing them. The blue lamp says *this system has one*, which two
+    // systems holding four between them say twice — and the number worth having is the one you
+    // would otherwise get by opening every card in the lane and counting the lit calls inside.
+    const narrowed = rules.filter((rule) => rule.path || rule.method).length;
+    document.getElementById('topo-narrowed').textContent = narrowed ? 'Narrowed rules (' + narrowed + ')' : '';
   }
 
   /**
@@ -1981,10 +1991,11 @@
 
   // ---- the clicks ----------------------------------------------------------------------------
 
-  /** What the two switches mean, which is a choice: the bar carries the status and the delay, so
-   *  the same click can be a gateway timeout or a refusal the app is meant to accept as an answer. */
-  const brokenWith = () => ({ status: Number(statusSelect.value), body: 'Injected ' + statusSelect.value + ' from Antipode' });
-  const slowWith = () => ({ delayMs: Number(delaySelect.value) });
+  /** A break, and a slowness, as the rule the server wants. Both take the answer they are made with
+   *  rather than reading it off a switch somewhere: the same press can be a gateway timeout or a
+   *  refusal the app is meant to accept, and which it is was decided in the panel that called this. */
+  const brokenWith = (status) => ({ status, body: 'Injected ' + status + ' from Antipode' });
+  const slowWith = (delayMs) => ({ delayMs });
 
   /**
    * Delete rules one at a time, the last one through `send` when it is the one worth reading.
@@ -2001,10 +2012,10 @@
   }
 
   /** Put one whole system into a state, by leaving exactly the rules that state means. */
-  async function setService(key, next) {
+  async function setService(key, next, how) {
     await drop(stateOf(key).broad, next === 'live');
-    if (next === 'down') await send('POST', '/__admin/faults', { service: key, ...brokenWith() });
-    if (next === 'slow') await send('POST', '/__admin/faults', { service: key, ...slowWith() });
+    if (next === 'down') await send('POST', '/__admin/faults', { service: key, ...brokenWith(how) });
+    if (next === 'slow') await send('POST', '/__admin/faults', { service: key, ...slowWith(how) });
     await topoTick();
   }
 
@@ -2015,11 +2026,11 @@
    * its neighbours, since leaving it would leave this one broken. A whole-system rule is never
    * touched from here: that switch is on the system's own card, where you can see it.
    */
-  async function setEndpoint(endpoint, next) {
+  async function setEndpoint(endpoint, next, how) {
     await drop(rulesClaiming(endpoint).filter((rule) => rule.path || rule.method), next === 'live');
     const rule = { service: endpoint.service, method: endpoint.method, path: endpoint.match };
-    if (next === 'down') await send('POST', '/__admin/faults', { ...rule, ...brokenWith() });
-    if (next === 'slow') await send('POST', '/__admin/faults', { ...rule, ...slowWith() });
+    if (next === 'down') await send('POST', '/__admin/faults', { ...rule, ...brokenWith(how) });
+    if (next === 'slow') await send('POST', '/__admin/faults', { ...rule, ...slowWith(how) });
     await topoTick();
   }
 
@@ -2056,18 +2067,20 @@
   const forms = new Map();
 
   /**
-   * The three answers that are not part of the message.
+   * The two answers that are not part of the message.
    *
-   * `count`, `parallel` and `seed` are the **run**: how many deliveries one press makes, how many of
-   * them are in flight at once, and which run to play again. They are reserved names on the server
-   * (lib/channels.mjs) for exactly that reason — they never reach the payload — and they travelled
-   * here as form fields only because the form was the one place the console had to put a question.
+   * `count` and `seed` are the **run**: how many deliveries one press makes, and which run to play
+   * again. They are reserved names on the server (lib/channels.mjs) for exactly that reason — they
+   * never reach the payload — and they travelled here as form fields only because the form was the
+   * one place the console had to put a question.
    *
-   * Sitting there they read as two more boxes to fill in before sending a single document, which is
-   * what you are doing ninety times in a hundred, and the count itself — the thing that turns this
+   * Sitting there they read as more boxes to fill in before sending a single document, which is what
+   * you are doing ninety times in a hundred, and the count itself — the thing that turns this
    * console into a load generator — was a 96px number field between two ids nobody types. It is the
    * loop button on the card now. They are lifted out here whether or not a channel still declares
-   * them, so no config has to be edited for the form to lose them.
+   * them, so no config has to be edited for the form to lose them — which is also why `parallel` is
+   * in the list it never leaves the form by: it is nobody's answer any more, and a config written
+   * while it was one should lose the box rather than grow a dead one.
    */
   const RUN_FIELDS = new Set(['count', 'parallel', 'seed']);
 
@@ -2078,12 +2091,11 @@
       const declared = (name) => channel.fields.find((field) => field.name === name)?.default;
       return [channel.key, {
         count: Math.min(Math.max(1, Math.round(Number(declared('count')) || 1)), channel.maxCount),
-        parallel: String(declared('parallel') ?? '').trim(),
         seed: String(declared('seed') ?? '').trim(),
       }];
     }),
   );
-  const runOf = (key) => runs.get(key) ?? { count: 1, parallel: '', seed: '' };
+  const runOf = (key) => runs.get(key) ?? { count: 1, seed: '' };
 
   /**
    * The seed each channel last ran under, as the server reported it.
@@ -2104,11 +2116,10 @@
   }
 
   /** The run as the channel route wants it. The count always goes — it is what the card is showing —
-   *  and the other two only when they were answered: blank means "the server's own default" and an
-   *  explicit 0 would mean something else entirely. */
+   *  and the seed only when it was answered: blank means "mint a new one and tell me which". */
   const runOptions = (key) => {
     const run = runOf(key);
-    return clean({ count: run.count, parallel: run.parallel === '' ? '' : Number(run.parallel), seed: run.seed });
+    return clean({ count: run.count, seed: run.seed });
   };
 
   const el = (tag, className, text) => {
@@ -2280,14 +2291,22 @@
    */
   let popMode = null;
   let popKey = null;
+  /** Which card's break the fault panel is about, and which of its two buttons opened it: a system,
+   *  or one endpoint inside a system, since both wear the same pair. */
+  let popFault = null;
   let running = false; // a submit the run button asked for, rather than one the panel should keep
 
   /** Whichever card the panel is currently attached to. */
-  const popNode = () => (popMode === 'state' ? svg.querySelector('[data-svc="' + popKey + '"]') : channelNode(popKey));
+  const popNode = () => {
+    if (popMode === 'fault' && popFault?.endpoint) return kidFor(popFault.endpoint.index);
+    if (popMode === 'fault' || popMode === 'state') return svg.querySelector('[data-svc="' + popKey + '"]');
+    return channelNode(popKey);
+  };
 
   /** Close whatever is open. Every caller means this rather than "close a channel". */
   function closePop() {
     if (popMode === 'state') return closeState();
+    if (popMode === 'fault') return closeFault();
     if (popMode === 'run') return closeRun();
     return closeChannel();
   }
@@ -2317,6 +2336,11 @@
    *
    * What the form configures is the **message**; the card you press is the **transport** it goes
    * down. That is why the panel does not ask which channel: the card said.
+   *
+   * The form *replaces* whatever the panel was showing rather than joining it. Appending was fine
+   * while a form was the only thing that arrived by appending, and then the loop panel and the state
+   * panel arrived by writing themselves into the same body — so opening a form after either of those
+   * left the panel holding both at once, a loop and a form stacked under one title.
    */
   function openChannel(key) {
     if (popMode === 'channel' && popKey === key) return closeChannel();
@@ -2324,7 +2348,7 @@
     const channel = CHANNEL_OF[key];
     const form = formFor(key);
     if (!form) return undefined;
-    popBody.appendChild(form);
+    popBody.replaceChildren(form);
     document.getElementById('pop-title').textContent = channel.name;
     document.getElementById('pop-sub').textContent = channel.adhoc ? 'any method · any path' : channel.sub;
     popMode = 'channel';
@@ -2411,12 +2435,11 @@
   /** The chord across the button that a badge may use, leaving the rim its air. */
   const BADGE = 18;
 
-  /** What one press will do, said in full, because the panel's three answers are worth one sentence
-   *  and the number on the button cannot carry the other two. */
+  /** What one press will do, said in full, because the panel's two answers are worth one sentence
+   *  and the number on the button cannot carry the other one. */
   function describeRun(run) {
     const many = run.count > 1;
-    const at = Math.min(Math.max(1, Math.round(Number(run.parallel) || 8)), 64);
-    const what = many ? run.count + ' deliveries, ' + at + ' in flight at once' : 'one delivery';
+    const what = many ? run.count + ' deliveries' : 'one delivery';
     const seed = run.seed
       ? 'Seed ' + run.seed + ' brings back the exact ' + (many ? run.count + ' it made before' : 'one it made before') + '.'
       : 'A fresh seed each press, so ' + (many ? 'a different ' + run.count : 'a different one') + ' every time.';
@@ -2424,14 +2447,15 @@
   }
 
   /**
-   * The panel behind the loop button: how many, how wide, which run.
+   * The panel behind the loop button: how many, and which run.
    *
-   * The sentence at the bottom is why these three belong together rather than filed under the thirty
+   * The sentence at the bottom is why these two belong together rather than filed under the thirty
    * fields above them. A count here is not a loop over one payload — the body is rendered per
    * delivery and every field left blank is invented per delivery — so `count` decides how many
-   * documents exist, `parallel` decides whether the app meets them as a queue or as a stampede, and
-   * `seed` is the only thing that can bring the same hundred back. Nothing is kept until `save`
-   * because nothing is a draft: the card repaints as you type, and the card is the state.
+   * documents exist and `seed` is the only thing that can bring the same hundred back. How wide the
+   * window onto the app is used to be a third box here; it is the server's own business now, which
+   * is where the answer was every time anybody typed one. Nothing is kept until `save` because
+   * nothing is a draft: the card repaints as you type, and the card is the state.
    */
   function runPanel(channel) {
     const run = runOf(channel.key);
@@ -2444,26 +2468,15 @@
     count.max = String(channel.maxCount);
     count.value = String(run.count);
 
-    const parallel = el('input');
-    parallel.type = 'number';
-    parallel.className = 'w-sm';
-    parallel.min = '1';
-    parallel.max = '64';
-    parallel.placeholder = '8';
-    parallel.value = run.parallel;
-
     const seed = el('input');
     seed.className = 'w-md';
     seed.placeholder = 'new each press';
     seed.value = run.seed;
 
-    const countLabel = el('label', null, 'how many');
+    const countLabel = el('label', null, 'How many');
     countLabel.title = 'deliveries per press, up to the ' + channel.maxCount + ' this channel allows';
     countLabel.append(count);
-    const parallelLabel = el('label', null, 'at once');
-    parallelLabel.title = 'deliveries in flight at once (8 unless you say) — a very wide window arrives as timeouts rather than as load';
-    parallelLabel.append(parallel);
-    const seedLabel = el('label', null, 'seed');
+    const seedLabel = el('label', null, 'Seed');
     seedLabel.title = 'the string the invented values are drawn from — the same one draws the same values again';
     seedLabel.append(seed);
 
@@ -2474,7 +2487,7 @@
       const last = lastSeeds.get(channel.key);
       again.replaceChildren();
       if (!last || last === run.seed) return;
-      const reuse = el('button', 'tbtn', 'send that run again \u00b7 ' + last);
+      const reuse = el('button', 'tbtn', 'Send that run again \u00b7 ' + last);
       reuse.type = 'button';
       reuse.title = 'the seed the last press ran under, straight from its answer';
       reuse.addEventListener('click', () => {
@@ -2486,7 +2499,7 @@
 
     const presets = el('div', 'presets');
     const chips = RUN_PRESETS.filter((n) => n <= channel.maxCount).map((n) => {
-      const chip = el('button', 'tbtn', n === 1 ? 'once' : '\u00d7' + n);
+      const chip = el('button', 'tbtn', n === 1 ? 'Once' : '\u00d7' + n);
       chip.type = 'button';
       chip.addEventListener('click', () => {
         count.value = String(n);
@@ -2523,28 +2536,23 @@
     function apply(settle) {
       const wanted = Math.round(Number(count.value) || 1);
       run.count = Math.min(Math.max(1, wanted), channel.maxCount);
-      run.parallel = parallel.value.trim();
       run.seed = seed.value.trim();
       if (settle) count.value = String(run.count);
       for (const entry of chips) entry.chip.setAttribute('aria-pressed', String(entry.n === run.count));
-      parallel.disabled = run.count < 2;
-      parallelLabel.classList.toggle('off', run.count < 2);
       summary.textContent = describeRun(run);
       paintAgain();
       paintRepeat(channel.key);
     }
 
-    for (const input of [count, parallel, seed]) {
+    for (const input of [count, seed]) {
       input.addEventListener('input', () => apply(false));
       input.addEventListener('change', () => apply(true));
     }
     apply(false);
 
     const row = el('div', 'row');
-    row.append(countLabel, parallelLabel);
-    const seedRow = el('div', 'row');
-    seedRow.append(seedLabel, again);
-    body.append(presets, row, seedRow, why, aboutSeed, summary);
+    row.append(countLabel, seedLabel, again);
+    body.append(presets, row, why, aboutSeed, summary);
     return body;
   }
 
@@ -2570,6 +2578,7 @@
   function closeRun() {
     channelNode(popKey)?.classList.remove('open');
     pop.classList.remove('run');
+    popBody.replaceChildren();
     popMode = null;
     popKey = null;
     pop.hidden = true;
@@ -2620,6 +2629,176 @@
   }
 
 
+  // ---- breaking one, and how -------------------------------------------------------------------
+  //
+  // What a break answers with, and how long a slow call is held, used to be two pickers in the bar:
+  // one setting for the whole map, read at whichever later moment a button was pressed. That is a
+  // setting you have to remember having chosen, and what everybody did with it was change it while a
+  // system was already broken and wait for something to happen. Nothing did — the rule on the server
+  // was made at the press, out of whatever the pickers said *then*.
+  //
+  // So the question moved to the press. The power button and the clock open this panel beside the
+  // card they are on, and the answer you pick is the rule: one press, one thing, no state carried
+  // between them. Pressing the answer a card already has heals it, which is the toggle those two
+  // buttons used to be, kept.
+
+  /**
+   * The statuses a break can answer with, in the two bands the app tells apart.
+   *
+   * The split is the whole reason this is a list rather than a checkbox. A 503 is the system being
+   * unwell and every client library in the app treats it as a reason to try again; a 422 is the
+   * system answering — badly for the document, but answering — and the app is expected to take that
+   * as the end of it. "Break Accounts" means neither of those on its own, which is why the panel
+   * makes you say which, and why the heading over each band is what the *app* does about it.
+   */
+  const FAULT_STATUSES = [
+    {
+      group: 'it fails',
+      why: 'the app reads these as the system being unwell, and is expected to retry',
+      codes: [[503, 'Unavailable'], [500, 'Server error'], [502, 'Bad gateway'], [504, 'Gateway timeout'], [429, 'Rate limited'], [401, 'Unauthorized'], [404, 'Not found']],
+    },
+    {
+      group: 'it refuses',
+      why: "the app reads these as the system's answer, and is expected to carry on",
+      codes: [[422, 'Rejected'], [409, 'Conflict'], [400, 'Bad request']],
+    },
+  ];
+
+  /** How long a slow call is held before the handler runs. The app's own read timeout is 5s, so the
+   *  list straddles it: under it is a system you wait for, over it is one you give up on. */
+  const SLOW_DELAYS = [[1000, '1s'], [3000, '3s'], [5000, '5s'], [8000, '8s'], [15000, '15s'], [30000, '30s']];
+
+  const msLabel = (ms) => (SLOW_DELAYS.find(([value]) => value === ms) ?? [ms, ms + 'ms'])[1];
+
+  /**
+   * The panel behind the power button and the clock: what to break it with, or how long to hold it.
+   *
+   * Every chip writes to the server the moment it is pressed — there is no save, because there is no
+   * draft: a rule is one call and this panel is a list of them. The one that is already true is
+   * marked, and pressing it again is the heal.
+   */
+  function faultPanel(target) {
+    const body = el('div');
+    const chips = [];
+    const summary = el('p', 'runsum');
+
+    /** The rule this panel is about, as the server currently has it — a status one for the power
+     *  button, a delay one for the clock, since a system can be both at once. */
+    const ruleNow = () => {
+      const claiming = target.endpoint
+        ? rulesClaiming(target.endpoint).filter((rule) => rule.path || rule.method)
+        : stateOf(target.key).broad;
+      return claiming.find((rule) => (target.kind === 'down' ? rule.status : rule.delayMs)) ?? null;
+    };
+
+    /**
+     * Write the rule, then get out of the way.
+     *
+     * The panel used to stay open and re-mark itself, which is what a panel does when it is a
+     * setting you are adjusting. This is not that: one press is one rule on the server and there is
+     * nothing further to say here, so staying open left the map — the thing the rule is *about* —
+     * behind a box you then had to dismiss. The card's own lamp is the answer, and closing is what
+     * uncovers it. Pressing the lit chip still heals; you reopen to reach it, which is the same
+     * gesture as breaking it was.
+     */
+    async function press(how) {
+      const already = chips.find((entry) => entry.is(ruleNow()) && entry.how === how);
+      if (target.endpoint) await setEndpoint(target.endpoint, already ? 'live' : target.kind, how);
+      else await setService(target.key, already ? 'live' : target.kind, how);
+      closePop();
+    }
+
+    const chipRow = (entries) => {
+      const row = el('div', 'presets');
+      for (const [how, label] of entries) {
+        const chip = el('button', 'tbtn', label);
+        chip.type = 'button';
+        chip.addEventListener('click', () => press(how));
+        chips.push({ how, chip, is: (rule) => (target.kind === 'down' ? rule?.status : rule?.delayMs) === how });
+        row.append(chip);
+      }
+      return row;
+    };
+
+    if (target.kind === 'down') {
+      for (const band of FAULT_STATUSES) {
+        const heading = el('p', 'group', band.group);
+        heading.title = band.why;
+        body.append(heading, chipRow(band.codes.map(([status, name]) => [status, status + ' ' + name])));
+      }
+    } else {
+      body.append(chipRow(SLOW_DELAYS));
+    }
+
+    const heal = el('button', 'tbtn heal', 'Live again');
+    heal.type = 'button';
+    heal.addEventListener('click', async () => {
+      if (target.endpoint) await setEndpoint(target.endpoint, 'live');
+      else await setService(target.key, 'live');
+      closePop();
+    });
+    const healRow = el('div', 'presets');
+    healRow.append(heal);
+
+    const what = target.endpoint ? 'This call' : (SERVICE_OF[target.key]?.name ?? target.key);
+    function paint() {
+      const rule = ruleNow();
+      for (const entry of chips) entry.chip.setAttribute('aria-pressed', String(entry.is(rule)));
+      healRow.hidden = !rule;
+      // `everything the app asks of it` is a whole system's sentence; one endpoint is already the
+      // one thing being asked, so saying it there would be a rule claiming more than it does. And
+      // what it says of an unbroken card is about *this* button only — a system with one call
+      // narrowed is not "answering normally", and the clock has no business saying it is.
+      const all = target.endpoint ? '' : ' to everything the app asks of it';
+      summary.textContent = !rule
+        ? target.kind === 'down'
+          ? what + ' is not broken. Pick what it should answer with — one press, and the rule is on the server.'
+          : what + ' is not being held. Pick how long — one press, and the rule is on the server.'
+        : target.kind === 'down'
+          ? what + ' answers ' + rule.status + all + '. Press it again to heal it.'
+          : what + ' is held ' + msLabel(rule.delayMs) + ' before it answers. Press it again to heal it.';
+    }
+
+    const why = el('p', 'hint');
+    why.append(
+      target.endpoint
+        ? 'This rule claims this one call. The whole system is the power button on its own card, where you can see it.'
+        : 'This rule claims every call the app makes on it. One call at a time is the same two buttons on the endpoints inside.',
+    );
+
+    body.append(healRow, why, summary);
+    paint();
+    return body;
+  }
+
+  /** Beside the card whose button was pressed — a system's, or one endpoint's. */
+  function openFault(key, endpoint, kind) {
+    const same = popMode === 'fault' && popFault.key === key && popFault.endpoint === endpoint && popFault.kind === kind;
+    if (same) return closePop();
+    closePop();
+    popMode = 'fault';
+    popKey = key;
+    popFault = { key, endpoint: endpoint ?? null, kind };
+    pop.classList.add('fault', kind === 'down' ? 'fault-down' : 'fault-slow');
+    document.getElementById('pop-title').textContent = endpoint
+      ? endpoint.method + ' ' + kidPath(endpoint)
+      : SERVICE_OF[key]?.name ?? key;
+    document.getElementById('pop-sub').textContent = kind === 'down' ? 'break it with' : 'hold it for';
+    popBody.replaceChildren(faultPanel(popFault));
+    pop.hidden = false;
+    positionPop();
+    return undefined;
+  }
+
+  function closeFault() {
+    pop.classList.remove('fault', 'fault-down', 'fault-slow');
+    popBody.replaceChildren();
+    popMode = null;
+    popKey = null;
+    popFault = null;
+    pop.hidden = true;
+  }
+
   // ---- what a system holds ----------------------------------------------------------------------
   //
   // A system's card answered one question — *did it answer?* — and opening it answered a second:
@@ -2653,6 +2832,7 @@
 
   function closeState() {
     pop.classList.remove('state');
+    popBody.replaceChildren();
     popMode = null;
     popKey = null;
     pop.hidden = true;
@@ -2682,7 +2862,7 @@
       count.textContent = data.count + (data.count === 1 ? ' record' : ' records') + (collection.readOnly ? ' · read-only' : '');
 
       if (!collection.readOnly && collection.fields.length) {
-        const add = el('button', 'tbtn', '+ add');
+        const add = el('button', 'tbtn', '+ Add');
         add.type = 'button';
         add.addEventListener('click', () => showAdder(service, collection, section, add));
         top.append(add);
@@ -2750,10 +2930,10 @@
     const existing = section.querySelector('.adder');
     if (existing) {
       existing.remove();
-      trigger.textContent = '+ add';
+      trigger.textContent = '+ Add';
       return;
     }
-    trigger.textContent = 'cancel';
+    trigger.textContent = 'Cancel';
 
     const form = el('form', 'adder');
     form.setAttribute('novalidate', '');
@@ -2795,7 +2975,7 @@
   async function stateTools(service) {
     const tools = el('div', 'tools');
 
-    const raw = el('button', 'tbtn', 'raw JSON');
+    const raw = el('button', 'tbtn', 'Raw JSON');
     raw.type = 'button';
     raw.addEventListener('click', async () => {
       const open = popBody.querySelector('.rawstate');
@@ -2828,7 +3008,7 @@
       return undefined;
     });
 
-    const reset = el('button', 'tbtn', 'reset to seed');
+    const reset = el('button', 'tbtn', 'Reset to seed');
     reset.type = 'button';
     reset.title = 'throw this world away and start from the seed in the config';
     reset.addEventListener('click', async () => {
@@ -2836,7 +3016,7 @@
       paintState(service);
     });
 
-    const take = el('button', 'tbtn', 'take as seed');
+    const take = el('button', 'tbtn', 'Take as seed');
     take.type = 'button';
     take.title = 'keep this world: it becomes what a reset goes back to';
     take.addEventListener('click', async () => {
@@ -2876,6 +3056,7 @@
 
   /** Which state a button asks for — the two switches are named for the thing, the states for what
    *  it does to the calls. A click on neither is a click on the card itself. */
+  /** Which of a card's two break buttons was pressed, in the words the rules use. */
   const wants = (event) => {
     const kind = event.target.closest('[data-act]')?.dataset.act;
     return kind === 'slow' ? 'slow' : kind === 'power' ? 'down' : null;
@@ -2887,7 +3068,7 @@
       const endpoint = ENDPOINTS[openKey][Number(kid.dataset.ep)];
       const next = wants(event);
       if (!next) return showEndpoint(endpoint);
-      return setEndpoint(endpoint, endpointState(endpoint) === next ? 'live' : next);
+      return openFault(openKey, endpoint, next);
     }
     const service = event.target.closest('[data-svc]');
     if (service) {
@@ -2897,16 +3078,20 @@
       if (event.target.closest('[data-act]')?.dataset.act === 'state') return openState(key);
       const next = wants(event);
       if (!next) return openSystem(openKey === key ? null : key);
-      return setService(key, stateOf(key).state === next ? 'live' : next);
+      return openFault(key, null, next);
     }
     const channel = event.target.closest('[data-ch]');
     if (channel) {
       const act = event.target.closest('[data-act]')?.dataset.act;
-      // The card and the sliders both mean "show me what would go"; the loop means "how much of it";
-      // only the triangle sends.
+      // Every panel a card opens comes from one of its buttons: the loop says how much goes, the
+      // sliders say what goes, the triangle sends. The card itself does nothing. It used to fall
+      // through to the form, which made the whole card a fourth control nobody asked for — a click
+      // that missed the loop by two pixels opened thirty fields instead, over the map you were
+      // reading, and the sliders sitting right there had said the same thing on purpose.
       if (act === 'play') return runChannel(channel.dataset.ch);
       if (act === 'repeat') return openRun(channel.dataset.ch);
-      return openChannel(channel.dataset.ch);
+      if (act === 'config') return openChannel(channel.dataset.ch);
+      return undefined;
     }
     return undefined;
   });
@@ -2945,7 +3130,7 @@
   const pauseButton = document.getElementById('topo-pause');
   pauseButton.addEventListener('click', () => {
     polling = !polling;
-    pauseButton.textContent = polling ? 'pause' : 'resume';
+    pauseButton.textContent = polling ? 'Pause' : 'Resume';
     pauseButton.setAttribute('aria-pressed', String(!polling));
     document.getElementById('topo').classList.toggle('paused', !polling);
     if (polling) topoTick();
@@ -2965,6 +3150,9 @@
       if (faultsResponse.ok) applyRules((await faultsResponse.json()).rules ?? []);
       if (logResponse.ok && statsResponse.ok) applyLog(await logResponse.json(), await statsResponse.json());
       drawSpark();
+      // A tick that got through says so by clearing the last one that did not. Nothing else writes
+      // here, so a blip that came back would otherwise leave its own warning up for the session.
+      topoNote.textContent = '';
     } catch {
       // The mock server is down or restarting: the map goes quiet rather than throwing every 1.2s.
       topoNote.textContent = 'no answer from the mock server';
