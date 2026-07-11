@@ -1425,6 +1425,51 @@
     return `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`;
   };
 
+  /**
+   * Where the cards actually are, with nothing else counted.
+   *
+   * This is deliberately not `worldBox`: that one is the sheet of paper, kept wide and tall enough
+   * to drag a card out into empty space, and fitting *it* on screen is what made a six-card
+   * topology sit in the top corner at half size with the rest of the view empty grid.
+   */
+  function contentBox() {
+    const { core, services, channels } = state.config;
+    const cards = [
+      { x: core.layout.x, y: core.layout.y, w: core.layout.w, h: core.layout.h },
+      ...services.map((service) => ({ x: service.layout.x, y: service.layout.y, w: SIZE.service.w, h: SIZE.service.h })),
+      ...channels.map((channel) => ({ x: channel.layout.x, y: channel.layout.y, w: SIZE.channel.w, h: SIZE.channel.h })),
+    ];
+    // The lane labels sit above the topmost card and are part of the picture, so the top of the
+    // box is theirs whenever a card has not been dragged up over them.
+    const top = Math.min(12, ...cards.map((card) => card.y));
+    const left = Math.min(...cards.map((card) => card.x));
+    return {
+      left,
+      top,
+      width: Math.max(...cards.map((card) => card.x + card.w)) - left,
+      height: Math.max(...cards.map((card) => card.y + card.h)) - top,
+    };
+  }
+
+  /* A topology is wider than the middle column on most screens, and the answer to a card half
+     under the panel should not be "scroll right and remember what was on the left".
+     Scaling is only half of it: the canvas keeps its own margins and a minimum size, so the
+     scroller has to be pointed at the corner the cards are in as well, or a perfectly good fit is
+     spent on empty grid. Past 100% the cards are just bigger, not clearer, so that is the ceiling. */
+  const FIT_AIR = 28;
+  function fitToContent() {
+    const box = contentBox();
+    const view = $('stage-scroller').getBoundingClientRect();
+    state.zoom = Math.max(0.4, Math.min(1, Math.min((view.width - FIT_AIR * 2) / box.width, (view.height - FIT_AIR * 2) / box.height)));
+    renderCanvas();
+
+    const wrap = 20; // the padding on #world-wrap, which the cards sit inside
+    const scroller = $('stage-scroller');
+    const rest = (viewport, drawn) => Math.max(FIT_AIR, (viewport - drawn * state.zoom) / 2);
+    scroller.scrollLeft = wrap + box.left * state.zoom - rest(view.width, box.width);
+    scroller.scrollTop = wrap + box.top * state.zoom - rest(view.height, box.height);
+  }
+
   /** How much room everything needs, plus space to breathe past the furthest card. */
   function worldBox() {
     const config = state.config;
@@ -4030,14 +4075,7 @@
   $('btn-zoom-in').addEventListener('click', () => { state.zoom = Math.min(1.6, state.zoom + 0.1); renderCanvas(); });
   $('btn-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.4, state.zoom - 0.1); renderCanvas(); });
   $('zoom-label').addEventListener('click', () => { state.zoom = 1; renderCanvas(); });
-  /* A topology is wider than the middle column on most screens, and the answer to a card half
-     under the panel should not be "scroll right and remember what was on the left". */
-  $('btn-fit').addEventListener('click', () => {
-    const box = worldBox();
-    const view = $('stage-scroller').getBoundingClientRect();
-    state.zoom = Math.max(0.4, Math.min(1, Math.min((view.width - 44) / box.width, (view.height - 44) / box.height)));
-    renderCanvas();
-  });
+  $('btn-fit').addEventListener('click', fitToContent);
   document.querySelectorAll('[data-select]').forEach((button) => button.addEventListener('click', () => select(button.dataset.select)));
   $('drawer-close').addEventListener('click', closeDrawer);
   $('scrim').addEventListener('click', closeDrawer);
@@ -4055,7 +4093,10 @@
     else if (state.selection) { state.selection = null; renderAll(true); }
   });
 
-  load().catch((e) => {
+  /* The first thing the page is asked is "what is in here", and the answer is the whole topology
+     rather than whatever corner of it 100% happens to show. Waited a frame so the fit is measured
+     against a laid-out stage; every zoom after this one is the reader's, not ours. */
+  load().then(() => requestAnimationFrame(fitToContent)).catch((e) => {
     document.body.innerHTML = '';
     document.body.append(
       h('div', { style: { padding: '40px', fontFamily: 'var(--mono)' } }, 'The designer could not read /__admin/config: ' + e.message),
