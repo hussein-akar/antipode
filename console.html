@@ -192,7 +192,7 @@
   section.topo .key.down { color: var(--down); }
   section.topo .key.rule { color: var(--beam); }
   section.topo .key span { color: var(--tmuted); }
-  section.topo button.tbtn {
+  section.topo button.tbtn, section.topo a.tbtn {
     font: inherit;
     font-size: 11.5px;
     font-weight: 500;
@@ -202,7 +202,16 @@
     border-radius: 6px;
     padding: 4px 9px;
   }
-  section.topo button.tbtn:hover { color: var(--tink); border-color: rgba(126, 166, 204, 0.45); filter: none; }
+  section.topo button.tbtn:hover, section.topo a.tbtn:hover { color: var(--tink); border-color: rgba(126, 166, 204, 0.45); filter: none; }
+  /* The one control in this row that is a link. It borrows the button's shape rather than restating
+     it — same border, same height — and pays for the glyph with square padding, because a cog in a
+     box sized for `Reset counts` reads as a button somebody forgot to label. */
+  section.topo a.tbtn { display: inline-flex; align-items: center; text-decoration: none; padding: 4px 6px; }
+  /* `.hint` below takes a whole line of its own, so the heading's line has room for exactly one more
+     thing — and `margin-left: auto` puts it in the corner without anything being positioned or
+     measured. */
+  section.topo .bar > a.cog { margin-left: auto; }
+  section.topo a.tbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   section.topo button.tbtn[aria-pressed="true"] { color: var(--slow); border-color: rgba(255, 194, 92, 0.45); }
   /* In the label's grey rather than the lamp's blue: it is a phrase, not a lamp, and four words
      glowing beside a dot would be the loudest thing in a bar that is otherwise a key. Blank at
@@ -464,8 +473,10 @@
 <header>
   <h1>Antipode</h1>
   <span class="sub" id="header-sub">every external system your service calls, plus the channels that call it</span>
+  <!-- `route index` and the app are documentation: other pages, read once, that say nothing about
+       what is on this one. The designer is not — it is where this map is *edited*, so it belongs to
+       the map and sits on it, at the end of the row of things you press. -->
   <span class="sub">
-    <a href="/__admin/designer">designer</a> ·
     <a href="/__admin" target="_blank">route index</a> ·
     <a id="header-app" href="#" target="_blank">the service</a>
   </span>
@@ -482,6 +493,15 @@
 <section class="topo" id="topo">
   <div class="bar">
     <h2>Live topology</h2>
+    <!-- The corner, on the heading's own line, which is the one line in this bar with nothing else
+         on it. Not down among `Pause / Reset counts / All live`: those three act on the map you are
+         looking at and this one leaves the page for the document that map is drawn from — a row of
+         verbs is the wrong place to hide a door. It was a word in the header before that, in a line
+         holding the route index and the app's docs, which is where you look for pages to read and
+         not for the thing that put these cards where they are. -->
+    <a class="tbtn cog" href="/__admin/designer" target="_blank" title="the designer — where these cards, their endpoints and their state are configured" aria-label="designer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.21 10.02L22.21 13.98L19.65 13.98L18.81 16.01L20.62 17.82L17.82 20.62L16.01 18.81L13.98 19.65L13.98 22.21L10.02 22.21L10.02 19.65L7.99 18.81L6.18 20.62L3.38 17.82L5.19 16.01L4.35 13.98L1.79 13.98L1.79 10.02L4.35 10.02L5.19 7.99L3.38 6.18L6.18 3.38L7.99 5.19L10.02 4.35L10.02 1.79L13.98 1.79L13.98 4.35L16.01 5.19L17.82 3.38L20.62 6.18L18.81 7.99L19.65 10.02Z"/><circle cx="12" cy="12" r="3.3"/></svg>
+    </a>
     <p class="hint" id="topo-hint">
       Click a system to fan out <b>the calls we make on it</b> — the power button breaks one (or the
       whole system) and the clock slows it, each asking <b>how</b> as you press it. On a channel the loop
