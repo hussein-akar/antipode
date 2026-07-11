@@ -15,6 +15,7 @@
     "sub": "the service under test",
     "baseUrl": "http://host.docker.internal:8080",
     "openApi": "/v3/api-docs",
+    "swaggerUi": "/swagger-ui/index.html",
     "layout": {
       "x": 420,
       "y": 163,

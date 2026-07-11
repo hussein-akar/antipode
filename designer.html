@@ -1149,7 +1149,7 @@
 
     <h2 class="section">settings</h2>
     <div class="tree" id="tree-settings">
-      <button data-select="core"><i class="dot core"></i><span class="name">Core service</span></button>
+      <button data-select="core"><i class="dot core"></i><span class="name">Your service</span></button>
       <button data-select="server"><i class="dot"></i><span class="name">Server &amp; document</span></button>
     </div>
   </aside>
@@ -2140,6 +2140,7 @@
 
   function coreInspector() {
     const core = state.config.core;
+    const defaults = state.schema.coreDefaults ?? {};
     return {
       head: panelHead({
         eyebrow: 'the service under test',
@@ -2160,9 +2161,19 @@
           mono: true,
           hint: 'where deliveries are sent. Inside Docker the app is a different host: host.docker.internal:8080.',
         }),
+        // Both paths show the default as their placeholder — blanking one is a thing you do on
+        // purpose (a service that publishes no spec, no docs), and the field should still say what
+        // it would otherwise have been so putting it back is not a memory test. The strings come
+        // from `/__admin/config/schema`, so they are the same ones lib/config.mjs starts a config with.
         field('OpenAPI path', core.openApi, (value) => { core.openApi = value; commit(false); }, {
           mono: true,
+          placeholder: defaults.openApi,
           hint: 'read live, so the custom call can offer every path it publishes. Blank to leave it off.',
+        }),
+        field('Swagger UI path', core.swaggerUi, (value) => { core.swaggerUi = value; commit(false); }, {
+          mono: true,
+          placeholder: defaults.swaggerUi,
+          hint: 'the browsable docs the console header links to. Blank links to the base URL instead.',
         }),
         // No x/y/w/h fields. Where a card sits is settled by dragging it there, and the drag writes
         // the same numbers this group used to; a second way to say it only invites the two to disagree.

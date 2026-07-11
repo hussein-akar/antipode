@@ -27,6 +27,7 @@ import {
   HTTP_METHODS,
   TRANSPORT_KINDS,
   SENDABLE_KINDS,
+  blankConfig,
   blankTransport,
   config,
   history,
@@ -127,6 +128,9 @@ const schema = () =>
     ],
     functions: Object.keys(standardFunctions).sort(),
     behaviors: catalogue(),
+    // What the core's fields hold when nobody has said otherwise, so the designer can show the
+    // default in a blanked field as its placeholder rather than writing the string down twice.
+    coreDefaults: blankConfig().core,
   });
 
 // ---------------------------------------------------------------------------------------------

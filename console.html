@@ -586,6 +586,14 @@
   const coreUrl = () => String(CONFIG.core.baseUrl ?? '').replace('host.docker.internal', 'localhost');
   const coreHost = () => coreUrl().replace(/^https?:\/\//, '');
 
+  /** The core's Swagger UI, from `core.baseUrl` and `core.swaggerUi`. That is where the header link
+   *  goes, because a bare base URL is whatever the service happens to serve at `/` — a 404, a login
+   *  page, an SPA shell — while the docs are the one page a reader clicking the service's name is
+   *  actually after. The UI rather than `core.openApi`: that path is the spec as JSON, which this
+   *  console reads for the custom call's path list but which nobody wants opened in a tab. Blank
+   *  `swaggerUi` means a service that publishes none, and the link falls back to the base URL. */
+  const coreDocsUrl = () => coreUrl() + String(CONFIG.core.swaggerUi ?? '').trim();
+
   const reqEl = document.getElementById('req');
   const statusEl = document.getElementById('status');
   const outEl = document.getElementById('out');
@@ -674,8 +682,8 @@
   document.getElementById('header-sub').textContent =
     'every external system ' + CONFIG.core.name + ' calls, plus the channels that call it';
   const appLink = document.getElementById('header-app');
-  appLink.href = coreUrl();
-  appLink.textContent = CONFIG.core.name + ' · ' + coreHost();
+  appLink.href = coreDocsUrl();
+  appLink.textContent = CONFIG.core.name + ' · ' + coreDocsUrl().replace(/^https?:\/\//, '');
   document.title = 'Antipode — ' + CONFIG.core.name;
   for (const slot of document.querySelectorAll('[data-core-name]')) slot.textContent = CONFIG.core.name;
 
