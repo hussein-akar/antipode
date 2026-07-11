@@ -1411,8 +1411,10 @@
    * contradict the one thing the fault card is most careful to say.
    */
   const outcomeOf = (entry) =>
-    // No status yet is a delivery the app has not answered — see `pending` in lib/log.mjs.
-    entry.status === null ? 'pending' : entry.status >= 500 ? 'bad' : entry.status >= 400 ? 'warn' : 'ok';
+    // A delivery that got no answer is the one row with no status to read: nothing came back, so it
+    // is drawn as the failure it is rather than left grey as though it were still in the air. No
+    // status *and* no complaint is that — a delivery the app has not answered yet. See lib/log.mjs.
+    entry.noAnswer ? 'bad' : entry.status === null ? 'pending' : entry.status >= 500 ? 'bad' : entry.status >= 400 ? 'warn' : 'ok';
   const INK = { bad: 'var(--down)', warn: 'var(--slow)', pending: 'var(--muted)' };
   const inkFor = (outcome) => INK[outcome] ?? '';
 
@@ -1498,12 +1500,13 @@
     let rest = n;
     for (const member of members ?? []) {
       if (rest === 0) break;
-      wire.queue.push({ n: 1, outcome: member?.outcome ?? outcome, took: member?.took ?? took });
+      wire.queue.push({ n: 1, outcome: member?.outcome ?? outcome, took: member?.took ?? took, lands: member?.lands !== false });
       rest -= 1;
     }
     // Carried as a number rather than as `rest` copies of one entry: a burst that outran the log is
-    // the one thing here that can be five thousand long.
-    if (rest > 0) wire.queue.push({ n: rest, outcome, took });
+    // the one thing here that can be five thousand long. It is counter arithmetic — the counters
+    // minus what we were shown — so every call in it is one the server counted.
+    if (rest > 0) wire.queue.push({ n: rest, outcome, took, lands: true });
     wire.waiting += n;
     // `!== null` rather than truthiness: a timer id is a number this only ever compares against
     // itself, and one wire beating twice would put two dots on it for every one it should.
@@ -1512,10 +1515,13 @@
     if (wire.waiting) wire.timer = setInterval(() => beat(edgeId), STEP);
   }
 
-  /** The next `want` calls off a wire, as the single dot they are about to become: their number,
-   *  the worst outcome among them and the longest any of them took, since a dot has one of each. */
+  /** The next `want` calls off a wire, as the single dot they are about to become: their number, the
+   *  worst outcome among them and the longest any of them took, since a dot has one of each. `lands`
+   *  is how many of them the numbers are owed, which is not always all of them — a dot can be
+   *  carrying deliveries that never reached anything. */
   function takeFrom(wire, want) {
     let n = 0;
+    let lands = 0;
     let outcome = 'pending';
     let took = 0;
     while (n < want && wire.queue.length) {
@@ -1524,11 +1530,12 @@
       head.n -= some;
       if (head.n === 0) wire.queue.shift();
       n += some;
+      if (head.lands !== false) lands += some;
       if (worse[head.outcome] > worse[outcome]) outcome = head.outcome;
       took = Math.max(took, head.took || 0);
     }
     wire.waiting -= n;
-    return { n, outcome, took };
+    return { n, lands, outcome, took };
   }
 
   /** One dot, now: alone if the wire is quiet enough to afford it, carrying a share of the queue if
@@ -1553,11 +1560,14 @@
       }, flight);
     }
     topoPulse(edgeId, load.outcome, load.took, load.n);
-    setTimeout(() => land(edgeId, load.n), flight);
+    setTimeout(() => land(edgeId, load.lands), flight);
   }
 
-  /** A dot arriving is a number moving. Whatever it was carrying is on the picture from here. */
+  /** A dot arriving is a number moving. Whatever it was carrying is on the picture from here — bar
+   *  the deliveries that never arrived anywhere, which are drawn and not counted, so a dot made
+   *  entirely of those moves nothing. */
   function land(edgeId, n) {
+    if (!n) return;
     const at = wireAt(edgeId);
     if (!at) return;
     const direction = at.inbound ? 'in' : 'out';
@@ -1627,6 +1637,9 @@
       const group = add(edgeIdFor(entry.service, inbound), outcome, entry.tookMs, 1, {
         outcome,
         took: entry.tookMs,
+        // A delivery that got no answer is on the picture but not in the counters, so its dot must
+        // not move the number either — see `land`.
+        lands: !entry.noAnswer,
       });
       group.inbound = inbound;
       group.service = entry.service;
