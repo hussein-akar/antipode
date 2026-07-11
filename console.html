@@ -180,11 +180,12 @@
     text-overflow: ellipsis;
   }
   section.topo .bar .hint code, section.topo .bar .hint b { color: #b9cbdd; font-weight: 600; }
-  /* The whole width, not a huddle on the right. The keys are what you read — they are the map's
-     vocabulary — and a reader starts at the left margin, where they now start; the buttons are what
-     you press, and those keep the right, which is where this row has always put them. `wide` on the
-     first button is the gap between the two, so nothing has to be counted to hold them apart. */
-  section.topo .right { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 11.5px; color: var(--tmuted); }
+  /* Shares the heading's line rather than taking one of its own. The bar is two things — a name and
+     a row of controls — and at this width they fit side by side, so a second row was a second row of
+     padding for nothing, spent out of a section whose height is fixed and whose whole job below is
+     the map. `flex: 1` gives it the rest of the line after the heading, and `wide` inside it does
+     the rest. It still wraps on a narrow viewport, which is what `flex-wrap` on `.bar` is for. */
+  section.topo .right { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; flex: 1 1 auto; min-width: 0; font-size: 11.5px; color: var(--tmuted); }
   section.topo .right .wide { margin-left: auto; }
   /* The poll leads, because it is the only thing in this row that is about whether the row is
      telling the truth. Everything after the divider describes the map; this describes the page
@@ -212,12 +213,7 @@
      it — same border, same height — and pays for the glyph with square padding, because a cog in a
      box sized for `Reset counts` reads as a button somebody forgot to label. */
   section.topo a.tbtn { display: inline-flex; align-items: center; text-decoration: none; padding: 4px 6px; }
-  /* The heading's line holds the heading and this, nothing else: `margin-left: auto` puts it in the
-     corner, and `.right` below claims a whole line of its own, so there is never a third thing
-     competing for the row. Until recently a paragraph of instructions did that job — every button on
-     the map carries its own tooltip, so a sentence restating all of them was one more thing to keep
-     true and nothing to learn from. */
-  section.topo .bar > a.cog { margin-left: auto; }
+
   section.topo a.tbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   section.topo button.tbtn[aria-pressed="true"] { color: var(--slow); border-color: rgba(255, 194, 92, 0.45); }
   /* In the label's grey rather than the lamp's blue: it is a phrase, not a lamp, and four words
@@ -508,15 +504,6 @@
 <section class="topo" id="topo">
   <div class="bar">
     <h2>Live topology</h2>
-    <!-- The corner, on the heading's own line, which is the one line in this bar with nothing else
-         on it. Not down among `Pause / Reset counts / All live`: those three act on the map you are
-         looking at and this one leaves the page for the document that map is drawn from — a row of
-         verbs is the wrong place to hide a door. It was a word in the header before that, in a line
-         holding the route index and the app's docs, which is where you look for pages to read and
-         not for the thing that put these cards where they are. -->
-    <a class="tbtn cog" href="/__admin/designer" target="_blank" title="the designer — where these cards, their endpoints and their state are configured" aria-label="designer">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.21 10.02L22.21 13.98L19.65 13.98L18.81 16.01L20.62 17.82L17.82 20.62L16.01 18.81L13.98 19.65L13.98 22.21L10.02 22.21L10.02 19.65L7.99 18.81L6.18 20.62L3.38 17.82L5.19 16.01L4.35 13.98L1.79 13.98L1.79 10.02L4.35 10.02L5.19 7.99L3.38 6.18L6.18 3.38L7.99 5.19L10.02 4.35L10.02 1.79L13.98 1.79L13.98 4.35L16.01 5.19L17.82 3.38L20.62 6.18L18.81 7.99L19.65 10.02Z"/><circle cx="12" cy="12" r="3.3"/></svg>
-    </a>
     <div class="right">
       <!-- Alone on the left, because it is the only thing in this row that is about the page rather
            than the map — and because the sentence it carries when the reads fail needs the width.
@@ -549,6 +536,17 @@
       <button class="tbtn" type="button" id="topo-pause" aria-pressed="false">Pause</button>
       <button class="tbtn" type="button" id="topo-reset" title="empty the request log — the counts are its length, so this is where they come from">Reset counts</button>
       <button class="tbtn" type="button" id="topo-heal">All live</button>
+      <!-- Last, past its own rule, because it is the only thing in this row that leaves the page:
+           everything before it acts on the map you are looking at, and this opens the document that
+           map is drawn from. It had the heading's line to itself while the bar was two rows deep;
+           one row means the corner is here, and the rule is what keeps it from reading as a fourth
+           verb beside `All live`. It was a word in the header before either, among links to the
+           route index and the app's docs, which is where you look for pages to read and not for the
+           thing that put these cards where they are. -->
+      <i class="sep"></i>
+      <a class="tbtn cog" href="/__admin/designer" target="_blank" title="the designer — where these cards, their endpoints and their state are configured" aria-label="designer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.21 10.02L22.21 13.98L19.65 13.98L18.81 16.01L20.62 17.82L17.82 20.62L16.01 18.81L13.98 19.65L13.98 22.21L10.02 22.21L10.02 19.65L7.99 18.81L6.18 20.62L3.38 17.82L5.19 16.01L4.35 13.98L1.79 13.98L1.79 10.02L4.35 10.02L5.19 7.99L3.38 6.18L6.18 3.38L7.99 5.19L10.02 4.35L10.02 1.79L13.98 1.79L13.98 4.35L16.01 5.19L17.82 3.38L20.62 6.18L18.81 7.99L19.65 10.02Z"/><circle cx="12" cy="12" r="3.3"/></svg>
+      </a>
     </div>
   </div>
   <div class="stage">
