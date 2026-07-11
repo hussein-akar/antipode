@@ -217,12 +217,20 @@
      glowing beside a dot would be the loudest thing in a bar that is otherwise a key. Blank at
      nothing rather than `(0)`, since a key saying there is nothing to see is still something to
      read. */
-  section.topo .key b { font-weight: inherit; color: var(--tmuted); }
+  section.topo .key b, section.topo .beat b { font-weight: inherit; color: var(--tmuted); }
+  /* The reason, in the colour of the lamp it belongs to, because the two are one statement. Red is
+     the only thing in this row that is not a legend, which is the point of it. */
   section.topo #topo-note:not(:empty) { color: var(--down); }
   section.topo .sep { width: 1px; height: 12px; background: var(--tline); }
   /* The poll, not a lamp — and it sits next to the note, so it is given room enough not to read as
      the end of it. Green because it is about this page being alive, not about the map. */
   section.topo #topo-beat { width: 7px; height: 7px; border-radius: 50%; background: var(--live); animation: topo-beat 2s ease-in-out infinite; }
+  /* Red while the reads are failing, and still beating, because it is still asking — a dot that
+     stopped would say the page had given up, and it has not. Green here beside `no answer from the
+     mock server` at the other end of the row was the one contradiction this bar could produce: the
+     lamp that exists to say whether the row is telling the truth, saying everything is fine.
+     `paused` comes after and wins, because a poll you stopped is not a poll that failed. */
+  section.topo.offline #topo-beat { background: var(--down); }
   section.topo.paused #topo-beat { background: var(--tmuted); animation: none; }
   @keyframes topo-beat { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
   /* The frame widens with the graph, so opening a system costs the picture no scale where there is
@@ -533,9 +541,15 @@
            counts as well as how many, since `(4)` beside a blue lamp counts cards to every reader
            who has not been told otherwise, and cards is the one thing it is not counting. -->
       <span class="key rule" title="the system itself is live, and a rule claims some of the calls on it — open it to see which"><i></i><span>Per call</span><b id="topo-narrowed"></b></span>
-      <!-- Empty unless the server stops answering, which is the one thing in this bar that is about
-           the console rather than about the map. -->
-      <span id="topo-note"></span>
+      <!-- Past a rule, because everything before it describes the map and this describes the page
+           reading it: a lamp saying `Live` is worth nothing if the poll that drew it has stopped.
+           Last rather than first, though, and this is why — `no answer from the mock server` used
+           to be a red sentence stranded at the far end of the row, four items away from the dot it
+           was about, so the bar said the same thing twice in two places and neither said it whole.
+           It is a parenthetical on the lamp now. The dot goes red, the reason sits beside it, and
+           they are one statement in one place. -->
+      <i class="sep"></i>
+      <span class="beat" id="topo-poll" title="reading this mock server every 1.2s — its faults, its request log and its counters — and again the moment you send. Green while the reads land, red when they do not, grey when paused."><i id="topo-beat"></i><span>Polling</span><b id="topo-note"></b></span>
       <!-- `wide` is the whole gap between what this row says and what it does. -->
       <button class="tbtn wide" type="button" id="topo-pause" aria-pressed="false">Pause</button>
       <button class="tbtn" type="button" id="topo-reset" title="empty the request log — the counts are its length, so this is where they come from">Reset counts</button>
@@ -1198,6 +1212,9 @@
 
   const svg = document.getElementById('topo-svg');
   const topoNote = document.getElementById('topo-note');
+  // The section wears the states that are about the whole map rather than any card on it: how wide
+  // the frame is, whether the poll is stopped, whether it is getting through.
+  const topoSection = document.getElementById('topo');
 
   // The frame the markup ships with is a placeholder for a topology nobody has read yet; this is the
   // one the config actually describes.
@@ -1350,7 +1367,7 @@
     // A panel pinned to an endpoint is pinned to a card that is about to be redrawn or thrown away.
     if (popMode === 'fault' && popFault?.endpoint) closePop();
     openKey = key;
-    document.getElementById('topo').classList.toggle('wide', Boolean(key));
+    topoSection.classList.toggle('wide', Boolean(key));
     for (const service of SERVICES) nodeFor(service.key).classList.toggle('open', service.key === key);
     kidsLane.setAttribute('opacity', key ? 1 : 0);
     if (!key) {
@@ -3190,7 +3207,7 @@
     polling = !polling;
     pauseButton.textContent = polling ? 'Pause' : 'Resume';
     pauseButton.setAttribute('aria-pressed', String(!polling));
-    document.getElementById('topo').classList.toggle('paused', !polling);
+    topoSection.classList.toggle('paused', !polling);
     if (polling) topoTick();
   });
 
@@ -3211,9 +3228,13 @@
       // A tick that got through says so by clearing the last one that did not. Nothing else writes
       // here, so a blip that came back would otherwise leave its own warning up for the session.
       topoNote.textContent = '';
+      topoSection.classList.remove('offline');
     } catch {
       // The mock server is down or restarting: the map goes quiet rather than throwing every 1.2s.
-      topoNote.textContent = 'no answer from the mock server';
+      // The lamp turns with the sentence — they are one fact, and they sit at opposite ends of the
+      // bar, so saying it once would leave whichever end you were looking at uninformed.
+      topoNote.textContent = '(No answer from the mock server)';
+      topoSection.classList.add('offline');
     }
   }
 
