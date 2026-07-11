@@ -221,6 +221,13 @@
     padding: 3px 11px;
     white-space: nowrap;
   }
+  /* `hidden` has to be said again, because the line above it takes it away: a UA stylesheet's
+     `[hidden] { display: none }` loses to any author rule that sets `display`, whatever the
+     specificity. Every chip that asked to be hidden was drawn anyway — an empty 24x8 pill in the
+     drawer's head, which is what a collection (whose route moved into the body) and an endpoint
+     with no behaviour both leave behind. `.scrim`, `.drawer`, `.toast` and the header's sheet each
+     hit this and each patched their own; this is the chips'. */
+  .chip[hidden] { display: none; }
   /* A state chip says one word and a colour. The dot is what carries the colour at a glance, so the
      word can stay the muted size everything else in the bar is. */
   .chip.ok::before, .chip.dirty::before, .chip.bad::before {
@@ -668,9 +675,10 @@
   .ok { color: var(--ok); }
 
   /* ---- the panel on the right ---------------------------------------------------------------
-     Three bands, and only the head holds still: what is selected stays named at the top however far
-     down its seed state you are. It is `sticky` inside the panel's own scroll rather than a box
-     beside it — see `.inspector` — so every band is one width. */
+     A head that holds still and a column of groups that scrolls under it: what is selected stays
+     named at the top however far down its seed state you are. The head is `sticky` inside the
+     panel's own scroll rather than a box beside it — see `.inspector` — so it is one width with
+     every group below it. */
   .panel-head {
     flex: none;
     position: sticky;
@@ -678,11 +686,19 @@
     z-index: 2;
     padding: 12px 16px 13px;
     background: var(--card);
-    border: 1px solid var(--line);
-    /* The panel's top edge is the window's, so there is nothing up there to round away from. The
-       other two corners are a band's corners, the same as every band under it. */
-    border-top: 0;
-    border-radius: 0 0 var(--r-xl) var(--r-xl);
+    border-bottom: 1px solid var(--line);
+  }
+  /* Six pixels of panel under the head, painted with it and moving with it, so a row scrolling away
+     stops being a row a little before the head rather than sliding into its underside. The head is
+     `sticky` and holds a stacking context, so this is drawn over the column it is clipping. */
+  .panel-head::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    height: 6px;
+    background: var(--bg);
   }
   .panel-head .top { display: flex; align-items: center; gap: 8px; min-height: 20px; }
   .eyebrow {
@@ -759,37 +775,17 @@
     box-shadow: none;
   }
   .panel-body > .sect > summary { border-radius: var(--r-xl); padding-inline: 16px; }
-  .panel-body > .sect[open] > summary { border-radius: var(--r-xl) var(--r-xl) 0 0; }
+  .panel-body > .sect[open] > summary,
+  .panel-body > .sect > .head { border-radius: var(--r-xl) var(--r-xl) 0 0; padding-inline: 16px; }
   .panel-body > .sect > .sect-body { padding-inline: 16px; }
-  /* A control that is not inside a group answers to the panel's edges rather than to a group's, so
-     its box is a band's width too — one `kind` picker on the panel and one `host` field inside a
-     band are at two different levels, and the level is what the width says. Only the box moves: the
-     label above it and the hint under it stay on the text line, which every other word in the panel
-     is also on. */
-  .panel-body > label.field > input,
-  .panel-body > label.field > select,
-  .panel-body > label.field > textarea { width: calc(100% + 32px); margin-inline: -16px; }
+  /* The two things that are cards in their own right — a toggle and a codebox — are a band's width
+     when they stand on the panel rather than inside a group. Every other control is inside a group
+     now (`Kind` on a transport, the core's three paths), because a control alone on the panel has no
+     width it can take that is not wrong somewhere: at the bands' width its label is indented 16px
+     from the box it names, and at the words' width it is visibly narrower than everything around
+     it. A band is where controls live, and the band's title is the label. */
   .panel-body > .switch,
   .panel-body > .codebox { margin-inline: -16px; padding-inline: 16px; }
-  /* Not a band: a button under the last one. Pinned to the bottom edge it was a red button held in
-     front of you for the whole of an edit — always the nearest thing to the pointer, and the one
-     thing in the panel nobody is looking for. In a card of its own it was worse: a band the width
-     of the panel, drawn like a section, for one button that is not a section. So it scrolls with
-     everything else and stands on the background, a gap under the last group, on the right — where
-     the column ends rather than where a row starts, leaving the left margin the eye goes to first
-     for the things you came here to read. */
-  .panel-body:has(+ .panel-foot) { padding-bottom: 0; }
-  .panel-foot {
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    /* The same 11px the groups above are spaced by, so it belongs to the last one rather than
-       floating between it and the bottom of the panel. */
-    padding: 11px 16px 20px;
-  }
-  .panel-foot .said { flex: 1; font-size: 11px; color: var(--faint); }
 
   /* Nothing selected is a state worth drawing rather than a paragraph worth reading. */
   .blank { text-align: center; padding: 34px 14px; margin: 0 auto; max-width: 340px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
@@ -816,9 +812,14 @@
     background: var(--card);
     box-shadow: var(--sh-1);
   }
-  .sect > summary {
+  /* Two kinds of group wear the same head: one that folds, whose head is a `summary` you press, and
+     one that does not, whose head is a `div` that says what the group is. Folding is for a list that
+     grows — endpoints, collections, a seed — where a long one gets in the way of what is under it.
+     Settings do not grow: `Kind` is one picker today and one picker tomorrow, and a caret on it
+     offers to hide two lines and asks you to decide something that has no answer. */
+  .sect > summary,
+  .sect > .head {
     list-style: none;
-    cursor: pointer;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -828,9 +829,11 @@
     user-select: none;
     border-radius: var(--r-lg);
   }
+  .sect > summary { cursor: pointer; }
   .sect > summary::-webkit-details-marker { display: none; }
   .sect > summary:hover { background: var(--sunk); }
-  .sect[open] > summary { border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 1px solid var(--line-soft); }
+  .sect[open] > summary,
+  .sect > .head { border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 1px solid var(--line-soft); }
   /* Drawn rather than typed: the triangle glyphs render at wildly different weights across the
      three platforms this is opened on, and at 8px that is the difference between a caret and a
      full stop. */
@@ -845,10 +848,17 @@
     transition: transform .14s ease;
   }
   .sect[open] > summary .caret { transform: rotate(90deg); }
-  .sect > summary .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sect > summary .grow,
+  .sect > .head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sect > summary .count { font: 500 10.5px var(--mono); color: var(--muted); background: var(--sunk); border: 1px solid var(--line); border-radius: 20px; padding: 1px 7px; }
   .sect[open] > summary .count { background: var(--card); }
   .sect > .sect-body { padding: 11px; display: grid; gap: 9px; }
+  .sect > .sect-body.end { justify-items: end; }
+  /* The one group that is about undoing rather than doing, wearing the colour of the button in it —
+     enough to be recognisable while scrolling past, and not so much that a panel you opened to
+     rename something is shouting at you. */
+  .sect.danger { border-color: color-mix(in srgb, var(--bad) 26%, var(--line)); }
+  .sect.danger > .head { color: var(--bad); border-bottom-color: color-mix(in srgb, var(--bad) 20%, var(--line-soft)); }
   .sect > .sect-body > label.field:last-child, .sect > .sect-body > .switch:last-child { margin-bottom: 0; }
   .sect > .sect-body > label.field, .sect > .sect-body > .switch, .sect > .sect-body > .box { margin-bottom: 0; }
   .sect > .sect-body > .box:last-child, .sect > .sect-body > .inline:last-child { margin-bottom: 0; }
@@ -1071,7 +1081,13 @@
     padding: 4px 16px 12px;
     border-bottom: 1px solid var(--line);
   }
-  .drawer > .head b { font-size: 14px; font-weight: 650; flex: 1; letter-spacing: -.01em; }
+  .drawer > .head b { font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+  /* The chip qualifies the title — `data/balances.json`, `4 fields`, the behaviour a route answers
+     from — so it reads next to it. It was on the other side of the head because `b` took `flex: 1`
+     and pushed everything past it to the right, which sat a label about the drawer's subject
+     against the button that leaves. `Close` holds the right edge on its own now, so the head is
+     right whether there is a chip in it or not. */
+  .drawer > .head #drawer-close { margin-left: auto; }
   .drawer > .body { flex: 1; overflow: auto; padding: 16px 20px 22px; }
   /* A row of fields is legible to about there and then stops being a row and starts being a stripe
      across the window. The tabs still run the full width, because an edge is where a tab bar ends. */
@@ -1973,7 +1989,7 @@
           }
         },
       },
-      'run',
+      'Run',
     );
     return h('label', { class: 'field' }, label, h('div', { style: { display: 'flex', gap: '6px' } }, input, run), out);
   }
@@ -2017,6 +2033,22 @@
     );
   };
 
+  /**
+   * A group that does not fold: a setting is not a list.
+   *
+   * `listBox` is for the things a config accumulates — endpoints, collections, the keys of a seed —
+   * and folding one is how you get past it to the next. `Kind`, `Where it sends`, `Response` and
+   * the rest are the same two or three controls in every config ever written, so a caret on them
+   * hides nothing worth hiding and leaves a state to remember for no reason.
+   */
+  const fixedBox = (title, children, options = {}) =>
+    h(
+      'div',
+      { class: 'sect' + (options.tone ? ' ' + options.tone : '') },
+      h('div', { class: 'head' }, h('span', { class: 'grow' }, title)),
+      h('div', { class: 'sect-body' + (options.align === 'end' ? ' end' : '') }, ...children),
+    );
+
   /** Every handler or generator a mounted pack publishes, each still carrying the pack it came from. */
   const packEntries = (kind) =>
     (state.schema.behaviors ?? []).flatMap((pack) => (pack[kind] ?? []).map((entry) => ({ ...entry, pack })));
@@ -2043,7 +2075,7 @@
     if (!reference && !entries.length) return null;
 
     if (!reference) {
-      return listBox(copy.title, [
+      return fixedBox(copy.title, [
         picker(copy.pick, null, [{ value: null, label: copy.none }, ...entries.map((entry) => entry.reference)], onChange, {
           mono: true,
           hint: copy.hint,
@@ -2120,11 +2152,11 @@
       );
 
     tree.append(h('div', { class: 'subhead' }, 'channels'));
-    if (!state.config.channels.length) tree.append(h('div', { class: 'empty' }, 'none yet'));
+    if (!state.config.channels.length) tree.append(h('div', { class: 'empty' }, 'None yet'));
     state.config.channels.forEach((channel) => tree.append(row('channel', channel, channel.adhoc ? 'ad hoc' : channel.kind, 'in')));
 
     tree.append(h('div', { class: 'subhead' }, 'services'));
-    if (!state.config.services.length) tree.append(h('div', { class: 'empty' }, 'none yet'));
+    if (!state.config.services.length) tree.append(h('div', { class: 'empty' }, 'None yet'));
     // A channel says what it *is* on the right of its row — REST, Kafka, ad hoc — so a service
     // saying `2` there was a number with nothing to say what it counted. It counts endpoints.
     state.config.services.forEach((service) => {
@@ -2133,7 +2165,7 @@
     });
 
     const transports = clear($('tree-transports'));
-    if (!state.config.transports.length) transports.append(h('div', { class: 'empty' }, 'none configured'));
+    if (!state.config.transports.length) transports.append(h('div', { class: 'empty' }, 'None configured'));
     state.config.transports.forEach((transport) =>
       transports.append(
         h(
@@ -2158,22 +2190,32 @@
   // ---------------------------------------------------------------------------------------------
 
   /**
-   * Three bands, and the head is the one that holds still.
+   * A head that holds still, and a column of groups that scrolls under it.
    *
    * The name of the thing you are editing used to leave the top of the panel as soon as you opened
    * a seed state, which is the one question a panel has to be able to answer from anywhere: *what
    * am I looking at*. So the head is `sticky` — inside the panel's own scroll rather than a box
-   * beside it, so all three bands share one scrollbar and one width. The foot is not: `Remove
-   * service` is the panel's one destructive act and it can be at the end, where you arrive on
-   * purpose rather than pass on the way.
+   * beside it, so it shares one scrollbar and one width with everything under it.
+   *
+   * There is no foot. `Remove service` was a band pinned to the bottom, which is a red button held
+   * in front of you for the whole of an edit; it is the last group in the column now, called what
+   * it is, reached by scrolling to the end — which is where you go when you are finished with
+   * something rather than somewhere you pass on the way.
    */
   function renderInspector() {
     const panel = clear($('inspector'));
     const { kind, key } = state.selection ?? {};
     const draw = (parts) => {
       if (parts.head) panel.append(parts.head);
-      panel.append(h('div', { class: 'panel-body' }, ...(parts.body ?? [])));
-      if (parts.foot) panel.append(h('div', { class: 'panel-foot' }, parts.foot));
+      panel.append(h(
+        'div',
+        { class: 'panel-body' },
+        ...(parts.body ?? []),
+        // The button that removes the thing, in a group like everything else — last, because that is
+        // where you go when you are finished with something, and in the colour of the button it
+        // holds, so it is recognisable on the way past without being read.
+        parts.foot ? fixedBox('Dangerous Area', [parts.foot], { align: 'end', tone: 'danger' }) : null,
+      ));
     };
 
     if (!kind) return draw({ body: [nothingSelected()] });
@@ -2268,24 +2310,29 @@
           { class: 'muted', style: { fontSize: '12px' } },
           'The thing in the middle of the map. Everything on the left sends to it; everything on the right answers it.',
         ),
-        field('Base URL', core.baseUrl, (value) => { core.baseUrl = value; commit(false); }, {
-          mono: true,
-          hint: 'where deliveries are sent. Inside Docker the app is a different host: host.docker.internal:8080.',
-        }),
-        // Both paths show the default as their placeholder — blanking one is a thing you do on
-        // purpose (a service that publishes no spec, no docs), and the field should still say what
-        // it would otherwise have been so putting it back is not a memory test. The strings come
-        // from `/__admin/config/schema`, so they are the same ones lib/config.mjs starts a config with.
-        field('OpenAPI path', core.openApi, (value) => { core.openApi = value; commit(false); }, {
-          mono: true,
-          placeholder: defaults.openApi,
-          hint: 'read live, so the custom call can offer every path it publishes. Blank to leave it off.',
-        }),
-        field('Swagger UI path', core.swaggerUi, (value) => { core.swaggerUi = value; commit(false); }, {
-          mono: true,
-          placeholder: defaults.swaggerUi,
-          hint: 'the browsable docs the console header links to. Blank links to the base URL instead.',
-        }),
+        // One group, for the same reason the transport's `Kind` is one: a control standing on the
+        // panel has no width it can take that is not wrong somewhere. All three say where this
+        // service is, which is a title.
+        fixedBox('How to reach it', [
+          field('Base URL', core.baseUrl, (value) => { core.baseUrl = value; commit(false); }, {
+            mono: true,
+            hint: 'where deliveries are sent. Inside Docker the app is a different host: host.docker.internal:8080.',
+          }),
+          // Both paths show the default as their placeholder — blanking one is a thing you do on
+          // purpose (a service that publishes no spec, no docs), and the field should still say what
+          // it would otherwise have been so putting it back is not a memory test. The strings come
+          // from `/__admin/config/schema`, so they are the same ones lib/config.mjs starts a config with.
+          field('OpenAPI path', core.openApi, (value) => { core.openApi = value; commit(false); }, {
+            mono: true,
+            placeholder: defaults.openApi,
+            hint: 'read live, so the custom call can offer every path it publishes. Blank to leave it off.',
+          }),
+          field('Swagger UI path', core.swaggerUi, (value) => { core.swaggerUi = value; commit(false); }, {
+            mono: true,
+            placeholder: defaults.swaggerUi,
+            hint: 'the browsable docs the console header links to. Blank links to the base URL instead.',
+          }),
+        ]),
         // No x/y/w/h fields. Where a card sits is settled by dragging it there, and the drag writes
         // the same numbers this group used to; a second way to say it only invites the two to disagree.
       ],
@@ -2304,7 +2351,7 @@
         keys: [keyChip('config/antipode.json'), keyChip(':' + servedPort(), 'the port this page came from')],
       }),
       body: [
-        listBox('this server', [
+        fixedBox('This server', [
           field('Port', config.server.port, (value) => { config.server.port = value; commit(false); }, {
             type: 'number',
             hint: 'currently served on ' + servedPort() + '. Changing it needs one rebind, offered after you save.',
@@ -2319,8 +2366,8 @@
             h('button', { class: 'quiet tiny', type: 'button', onclick: () => offerRestart(config.server.port) }, 'Rebind now'),
           ),
         ]),
-        listBox('this document', [
-          area('description', config.meta.description, (value) => { config.meta.description = value; commit(false); }, {
+        fixedBox('This document', [
+          area('Description', config.meta.description, (value) => { config.meta.description = value; commit(false); }, {
             rows: 3,
             hint: 'shown in the preset list, if you save this as one.',
           }),
@@ -2366,18 +2413,25 @@
         // The kinds nothing can publish down are labelled rather than hidden: a pack reads a postgres
         // or an s3 transport for its connection details, so declaring one is legitimate — pointing a
         // channel at it is the mistake, and `validate()` is what catches that.
-        picker(
-          'kind',
-          transport.kind,
-          (state.schema.transportKinds ?? []).map((kind) => ({
-            value: kind,
-            label: (state.schema.sendableKinds ?? []).includes(kind) ? kind : kind + ' \u2014 for a pack to read, not to send down',
-          })),
-          (value) => { transport.kind = value; commit(true); },
-        ),
+        //
+        // In a group of its own, with the group's title for a label. A control alone on the panel had
+        // to choose between lining up with the bands (and leaving its label indented from the box it
+        // names) or lining up with the words (and being visibly narrower than everything around it);
+        // in a band there is no such choice, because a band is where controls live.
+        fixedBox('Kind', [
+          picker(
+            '',
+            transport.kind,
+            (state.schema.transportKinds ?? []).map((kind) => ({
+              value: kind,
+              label: (state.schema.sendableKinds ?? []).includes(kind) ? kind : kind + ' \u2014 for a pack to read, not to send down',
+            })),
+            (value) => { transport.kind = value; commit(true); },
+          ),
+        ]),
         settings.length
-          ? listBox(
-              'how to reach it',
+          ? fixedBox(
+              'How to reach it',
               settings.map(([name, hint]) =>
                 field(name, transport[name] ?? '', (value) => { transport[name] = value; commit(false); }, { mono: true, hint }),
               ),
@@ -2395,7 +2449,7 @@
             commit(true);
           },
         },
-        'remove transport',
+        'Remove transport',
       ),
     };
   }
@@ -2437,7 +2491,7 @@
       // you declare the collections, you write the endpoints over them, and the seed is the last
       // thing you fill in and the thing you come back to least.
       listBox(
-        'endpoints',
+        'Endpoints',
         service.endpoints.length
           ? [h('div', { class: 'rowlist' }, ...service.endpoints.map((endpoint) => endpointRow(service, endpoint)))]
           : [h('div', { class: 'empty' }, 'Nothing reaches this service yet. Add the first call your app makes on it.')],
@@ -2598,7 +2652,7 @@
           mono: true,
           hint: 'an expression too, so {{ core.baseUrl }}/api/... follows the core service around',
         }),
-        jsonArea('headers', channel.request.headers, (value) => { channel.request.headers = value ?? {}; commit(false); }, { rows: 3, emptyAs: {} }),
+        jsonArea('Headers', channel.request.headers, (value) => { channel.request.headers = value ?? {}; commit(false); }, { rows: 3, emptyAs: {} }),
       );
     } else {
       destination.push(
@@ -2611,7 +2665,7 @@
       );
     }
 
-    parts.push(listBox('where it sends', destination));
+    parts.push(fixedBox('Where it sends', destination));
 
     if (channel.kind === 'http' && String(channel.request.contentType).startsWith('multipart/')) {
       parts.push(multipartBox(channel));
@@ -2619,20 +2673,20 @@
 
     parts.push(
       codeBox('generators', channel.generator, (value) => { channel.generator = value; commit(true); }, {
-        title: 'backed by code',
-        pick: 'generator',
+        title: 'Backed by code',
+        pick: 'Generator',
         none: 'none (use the body template below)',
         hint: 'a payload maker from a behaviour pack \u2014 the last resort, for a document that has to read another service, upload a file, or make several calls in order. A body template whose fields invent themselves reaches most of the rest.',
         tag: 'payload made by code',
         why: 'Where it sends, which transport it goes down and the form below still come from here; only the payload comes from the pack, so there is no body template to write.',
         absent: 'No mounted pack publishes that generator, so sending answers 501. Mount the pack it belongs to, or write a body template instead.',
-        detach: 'use the body template',
+        detach: 'Use the body template',
       }),
     );
 
     if (!channel.generator) {
       parts.push(
-        listBox('payload', [
+        fixedBox('Payload', [
           h(
             'p',
             { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
@@ -2667,11 +2721,11 @@
         state.selection = null;
         commit(true);
       },
-    }, 'remove channel');
+    }, 'Remove channel');
 
   function multipartBox(channel) {
     return listBox(
-      'multipart parts',
+      'Multipart parts',
       channel.request.parts.length
         ? channel.request.parts.map((part, index) =>
             h(
@@ -2816,7 +2870,7 @@
     const open = () => openSeed(service);
     const shown = keys.slice(0, 8);
     return listBox(
-      'seed state',
+      'Seed state',
       keys.length
         ? [
             h(
@@ -2859,7 +2913,7 @@
 
   function collectionsBox(service) {
     return listBox(
-      'collections',
+      'Collections',
       service.collections.length
         ? [h('div', { class: 'rowlist' }, ...service.collections.map((collection) => collectionRow(service, collection)))]
         : [
@@ -3058,12 +3112,12 @@
       h(
         'div',
         { class: 'grid2' },
-        expression('mint an id with', collection.newId ?? '', (value) => { collection.newId = value || null; commit(false); }, {
+        expression('Mint an id with', collection.newId ?? '', (value) => { collection.newId = value || null; commit(false); }, {
           service: service.key,
           placeholder: 'derived("' + service.key + '", values.lastName)',
           hint: 'used when a record is added without one. A derived id is the same on every run; a random one is not.',
         }),
-        jsonArea('the record itself', collection.value, (value) => { collection.value = value; commit(false); }, {
+        jsonArea('The record itself', collection.value, (value) => { collection.value = value; commit(false); }, {
           rows: 2,
           hint: 'optional. Leave blank and the record is the form\'s answers. Set it when the record is not an object of fields \u2014 a list of labels, say.',
         }),
@@ -3125,7 +3179,7 @@
     // Renamed or removed under the drawer — by a discard, a template, another tab's save.
     if (!service) return closeDrawer();
 
-    $('drawer-title').textContent = service.name + ' - seed state';
+    $('drawer-title').textContent = service.name + ' - Seed state';
     const chip = $('drawer-chip');
     chip.hidden = false;
     chip.textContent = 'data/' + service.key + '.json';
@@ -3302,7 +3356,7 @@
     );
   }
 
-  const FORM_TITLE = 'the form the console asks';
+  const FORM_TITLE = 'The form the console asks';
 
   /**
    * In the rail: what the form is, not how to change it.
@@ -3552,12 +3606,18 @@
     const tab = (key, label) =>
       h('button', { type: 'button', 'aria-selected': drawerTab === key ? 'true' : 'false', onclick: () => { drawerTab = key; renderDrawer(service, endpoint); } }, label);
 
-    body.append(h('div', { class: 'tabs' }, tab('answer', 'the answer'), tab('rules', 'rules (' + endpoint.rules.length + ')'), tab('effects', 'effects'), tab('try', 'try it')));
+    body.append(h('div', { class: 'tabs' }, tab('answer', 'The answer'), tab('rules', 'Rules (' + endpoint.rules.length + ')'), tab('effects', 'Effects'), tab('try', 'Try it')));
 
-    if (drawerTab === 'answer') body.append(...answerTab(service, endpoint));
-    else if (drawerTab === 'rules') body.append(...rulesTab(service, endpoint));
-    else if (drawerTab === 'effects') body.append(...effectsTab(service, endpoint));
-    else body.append(...tryTab(service, endpoint));
+    // `.filter(Boolean)` because a tab is allowed to answer "nothing here": `codeBox` is null when
+    // no pack is mounted and none is named, which is every fresh clone. `h()` drops a null child;
+    // `append` turns it into the text `null`, which is what the answer tab has been showing above
+    // its Response group.
+    const shown =
+      drawerTab === 'answer' ? answerTab(service, endpoint)
+      : drawerTab === 'rules' ? rulesTab(service, endpoint)
+      : drawerTab === 'effects' ? effectsTab(service, endpoint)
+      : tryTab(service, endpoint);
+    body.append(...shown.filter(Boolean));
 
     const foot = clear($('drawer-foot'));
     foot.append(
@@ -3604,21 +3664,21 @@
       toggle('Mounted', endpoint.enabled, (value) => { endpoint.enabled = value; commit(false); }),
 
       codeBox('handlers', endpoint.behavior, (value) => { endpoint.behavior = value; renderDrawer(service, endpoint); commit(false); }, {
-        title: 'backed by code',
-        pick: 'behaviour',
+        title: 'Backed by code',
+        pick: 'Behaviour',
         none: 'none — answer from the config below',
         hint: 'for logic no config should hold: the path, the faults and the map keep coming from here, and only the answer comes from the pack',
         tag: 'answered by code',
         why: 'The path, the faults and the map still come from here. The answer does not, and neither does anything that shapes one — the response, the rules, the effects and the latency above are all skipped.',
         absent: 'No mounted pack publishes that handler, so every call here answers 501. Mount the pack it belongs to, or answer from the config instead.',
-        detach: 'answer from the config',
+        detach: 'Answer from the config',
       }),
     ];
 
     if (endpoint.behavior) return out;
 
     out.push(
-      listBox('response', [
+      fixedBox('Response', [
         h(
           'div',
           { class: 'grid2' },
@@ -3626,15 +3686,15 @@
           field('Content type', respond.contentType, (value) => { respond.contentType = value; commit(false); }, { mono: true }),
         ),
         String(respond.contentType).includes('json')
-          ? jsonArea('body', respond.body, (value) => { respond.body = value; commit(false); }, {
+          ? jsonArea('Body', respond.body, (value) => { respond.body = value; commit(false); }, {
               rows: 12,
               hint: 'a template: {{ expressions }} anywhere, {"$if":...} and {"$map":...} for branches and lists, a key ending in ? dropped when it renders empty',
             })
-          : area('body', typeof respond.body === 'string' ? respond.body : JSON.stringify(respond.body ?? ''), (value) => { respond.body = value; commit(false); }, { rows: 6 }),
-        jsonArea('extra headers', respond.headers, (value) => { respond.headers = value ?? {}; commit(false); }, { rows: 2, emptyAs: {} }),
+          : area('Body', typeof respond.body === 'string' ? respond.body : JSON.stringify(respond.body ?? ''), (value) => { respond.body = value; commit(false); }, { rows: 6 }),
+        jsonArea('Extra headers', respond.headers, (value) => { respond.headers = value ?? {}; commit(false); }, { rows: 2, emptyAs: {} }),
       ]),
 
-      listBox('idempotency', [
+      fixedBox('Idempotency', [
         h(
           'p',
           { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
@@ -3687,11 +3747,11 @@
             {},
             h('b', {}, '#' + (index + 1)),
             h('input', { value: rule.name, style: { flex: 1 }, oninput: (event) => { rule.name = event.target.value; commit(false); } }),
-            h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { endpoint.rules.splice(index - 1, 0, endpoint.rules.splice(index, 1)[0]); renderDrawer(service, endpoint); commit(false); } }, 'up'),
+            h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { endpoint.rules.splice(index - 1, 0, endpoint.rules.splice(index, 1)[0]); renderDrawer(service, endpoint); commit(false); } }, 'Up'),
             h('button', { class: 'danger tiny', type: 'button', onclick: () => { endpoint.rules.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'Remove'),
           ),
           ...rule.when.map((clause, clauseIndex) =>
-            expression('when', clause, (value) => { rule.when[clauseIndex] = value; commit(false); }, {
+            expression('When', clause, (value) => { rule.when[clauseIndex] = value; commit(false); }, {
               service: service.key,
               hint: clauseIndex === 0 ? 'all of these must hold. For an either/or, write one expression with || in it.' : '',
             }),
@@ -3699,9 +3759,9 @@
           h(
             'div',
             { class: 'inline' },
-            h('button', { class: 'quiet tiny', type: 'button', onclick: () => { rule.when.push(''); renderDrawer(service, endpoint); } }, '+ condition'),
+            h('button', { class: 'quiet tiny', type: 'button', onclick: () => { rule.when.push(''); renderDrawer(service, endpoint); } }, '+ Condition'),
             rule.when.length > 1
-              ? h('button', { class: 'quiet tiny', type: 'button', onclick: () => { rule.when.pop(); renderDrawer(service, endpoint); commit(false); } }, 'drop last')
+              ? h('button', { class: 'quiet tiny', type: 'button', onclick: () => { rule.when.pop(); renderDrawer(service, endpoint); commit(false); } }, 'Drop last')
               : null,
           ),
           h(
@@ -3711,9 +3771,9 @@
             field('Content type', rule.respond.contentType, (value) => { rule.respond.contentType = value; commit(true); }, { mono: true }),
           ),
           String(rule.respond.contentType).includes('json')
-            ? jsonArea('body', rule.respond.body, (value) => { rule.respond.body = value; commit(false); }, { rows: 5 })
-            : area('body', typeof rule.respond.body === 'string' ? rule.respond.body : JSON.stringify(rule.respond.body ?? ''), (value) => { rule.respond.body = value; commit(false); }, { rows: 3 }),
-          mutationList(service, endpoint, rule.respond, 'what this rule changes'),
+            ? jsonArea('Body', rule.respond.body, (value) => { rule.respond.body = value; commit(false); }, { rows: 5 })
+            : area('Body', typeof rule.respond.body === 'string' ? rule.respond.body : JSON.stringify(rule.respond.body ?? ''), (value) => { rule.respond.body = value; commit(false); }, { rows: 3 }),
+          mutationList(service, endpoint, rule.respond, 'What this rule changes'),
         ),
       );
     });
@@ -3745,7 +3805,7 @@
         { class: 'muted', style: { fontSize: '12px' } },
         'What the call does besides answering. Changes run before the body is rendered, so an answer that reports the new state is telling the truth.',
       ),
-      mutationList(service, endpoint, endpoint.respond, 'what the call changes'),
+      mutationList(service, endpoint, endpoint.respond, 'What the call changes'),
       emitList(service, endpoint, endpoint.respond),
     ];
   }
@@ -3772,11 +3832,11 @@
               }),
               mutation.op === 'delete'
                 ? null
-                : jsonArea('value', mutation.value, (value) => { mutation.value = value; commit(false); }, {
+                : jsonArea('Value', mutation.value, (value) => { mutation.value = value; commit(false); }, {
                     rows: 3,
                     hint: 'a template. A bare "{{ expr }}" keeps the value\'s type.',
                   }),
-              expression('only when', mutation.when ?? '', (value) => { mutation.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
+              expression('Only when', mutation.when ?? '', (value) => { mutation.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
             ),
           )
         : [h('div', { class: 'empty' }, 'Nothing changes. Add one to make this endpoint stateful.')],
@@ -3792,7 +3852,7 @@
   function emitList(service, endpoint, respond) {
     const transports = [{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
     return listBox(
-      'what it sends elsewhere',
+      'What it sends elsewhere',
       respond.emit.length
         ? respond.emit.map((emit, index) =>
             h(
@@ -3812,8 +3872,8 @@
               ),
               field('Topic or queue', emit.target, (value) => { emit.target = value; commit(false); }, { mono: true }),
               field('Message key', emit.key ?? '', (value) => { emit.key = value || null; commit(false); }, { mono: true, hint: 'optional' }),
-              jsonArea('payload', emit.payload, (value) => { emit.payload = value; commit(false); }, { rows: 5 }),
-              expression('only when', emit.when ?? '', (value) => { emit.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
+              jsonArea('Payload', emit.payload, (value) => { emit.payload = value; commit(false); }, { rows: 5 }),
+              expression('Only when', emit.when ?? '', (value) => { emit.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
             ),
           )
         : [
@@ -3869,8 +3929,8 @@
         'A real run without a socket: the rules are evaluated and the changes are applied, exactly as a request would. It is skipped by the fault rules and it does not move the counters on the map.',
       ),
       field('Path', request.path, (value) => { request.path = value; }, { mono: true, hint: endpoint.match ? 'must match ' + endpoint.match : 'save first, then this shows the pattern it compiles to' }),
-      jsonArea('body', null, (value) => { request.body = value; }, { rows: 5, placeholder: '{ "accountId": "acc-1001" }' }),
-      jsonArea('headers', {}, (value) => { request.headers = value ?? {}; }, { rows: 2, emptyAs: {}, placeholder: '{ "Idempotency-Key": "k-1" }' }),
+      jsonArea('Body', null, (value) => { request.body = value; }, { rows: 5, placeholder: '{ "accountId": "acc-1001" }' }),
+      jsonArea('Headers', {}, (value) => { request.headers = value ?? {}; }, { rows: 2, emptyAs: {}, placeholder: '{ "Idempotency-Key": "k-1" }' }),
       h('button', { type: 'button', onclick: go }, 'Send it'),
       h('div', { style: { marginTop: '10px' } }, output),
     ];
