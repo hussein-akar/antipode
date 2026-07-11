@@ -1109,22 +1109,22 @@
   <button class="chip" id="chip-problems" type="button" title="what is wrong with this config, if anything">checking…</button>
   <span class="spacer"></span>
   <span class="menu">
-    <button class="quiet" id="btn-template" aria-haspopup="true" aria-expanded="false">template <i>&#9662;</i></button>
+    <button class="quiet" id="btn-template" aria-haspopup="true" aria-expanded="false">Template <i>&#9662;</i></button>
     <div class="sheet" id="template-menu" hidden>
-      <button type="button" id="btn-presets">presets<small>start from a world someone already built</small></button>
-      <button type="button" id="btn-import">import<small>paste a config into this page</small></button>
-      <button type="button" id="btn-export">export<small>take this one out as JSON</small></button>
+      <button type="button" id="btn-presets">Presets<small>start from a world someone already built</small></button>
+      <button type="button" id="btn-import">Import<small>paste a config into this page</small></button>
+      <button type="button" id="btn-export">Export<small>take this one out as JSON</small></button>
       <hr>
-      <button type="button" id="btn-history">version history<small>go back to an earlier save</small></button>
+      <button type="button" id="btn-history">Version history<small>go back to an earlier save</small></button>
     </div>
   </span>
   <span class="rule"></span>
   <span class="group">
-    <button class="ghost" id="btn-discard" hidden title="throw away the changes on this page">discard</button>
-    <button id="btn-save">save</button>
+    <button class="ghost" id="btn-discard" hidden title="throw away the changes on this page">Discard</button>
+    <button id="btn-save">Save</button>
   </span>
   <span class="rule"></span>
-  <a class="leave" href="/" title="the console — the map, live">console <i>&#8594;</i></a>
+  <a class="leave" href="/" title="the console — the map, live">Console <i>&#8594;</i></a>
 </header>
 
 <main>
@@ -1158,8 +1158,8 @@
     <div class="toolbar">
       <span id="canvas-note">drag a card to move it · click to edit · double-click a service to add an endpoint</span>
       <span class="spacer" style="flex:1"></span>
-      <button class="quiet tiny" id="btn-tidy" title="put every card back in its lane, evenly spaced">tidy</button>
-      <button class="quiet tiny" id="btn-fit" title="scale the map until the whole topology is on screen">fit</button>
+      <button class="quiet tiny" id="btn-tidy" title="put every card back in its lane, evenly spaced">Tidy</button>
+      <button class="quiet tiny" id="btn-fit" title="scale the map until the whole topology is on screen">Fit</button>
       <span class="seg">
         <button id="btn-zoom-out" title="zoom out">&#8722;</button>
         <button class="val" id="zoom-label" title="back to 100%">100%</button>
@@ -1185,7 +1185,7 @@
   <div class="head">
     <b id="drawer-title">Endpoint</b>
     <span class="chip" id="drawer-chip" hidden></span>
-    <button class="quiet tiny" id="drawer-close">close</button>
+    <button class="quiet tiny" id="drawer-close">Close</button>
   </div>
   <div class="body" id="drawer-body"></div>
   <div class="foot" id="drawer-foot"></div>
@@ -1322,7 +1322,7 @@
       const go = await confirmDialog(
         'That config changed underneath you',
         `The server's copy was last written ${live.meta.updatedAt ?? 'just now'}, which is not the version this page loaded. Saving replaces it with what is on screen.`,
-        'save anyway',
+        'Save anyway',
       );
       if (!go) return;
     }
@@ -1350,7 +1350,7 @@
     const go = await confirmDialog(
       'Move to the new port?',
       `This page is on ${servedPort()} and the config now says ${port}. Everything else is already live; only the port needs the server to rebind. Nothing in data/ is touched.`,
-      `rebind to ${port}`,
+      `Rebind to ${port}`,
     );
     if (!go) return;
     try {
@@ -1901,7 +1901,7 @@
               type: 'button',
               // Inside a `summary`, a click is the fold gesture until something says otherwise.
               onclick: (event) => { event.preventDefault(); event.stopPropagation(); onAdd(); },
-            }, addLabel ?? '+ add')
+            }, addLabel ?? '+ Add')
           : null,
       ),
       h('div', { class: 'sect-body' }, ...children),
@@ -2122,7 +2122,7 @@
   function keyField({ value, onKey, hint, derived, derivedTitle }) {
     const chip = keyChip(derived(value), derivedTitle);
     return [
-      field('key', value, (typed) => { chip.textContent = derived(onKey(typed)); }, { mono: true, hint }),
+      field('Key', value, (typed) => { chip.textContent = derived(onKey(typed)); }, { mono: true, hint }),
       h('div', { class: 'keyline derives' }, chip),
     ];
   }
@@ -2157,7 +2157,7 @@
           { class: 'muted', style: { fontSize: '12px' } },
           'The thing in the middle of the map. Everything on the left sends to it; everything on the right answers it.',
         ),
-        field('base URL', core.baseUrl, (value) => { core.baseUrl = value; commit(false); }, {
+        field('Base URL', core.baseUrl, (value) => { core.baseUrl = value; commit(false); }, {
           mono: true,
           hint: 'where deliveries are sent. Inside Docker the app is a different host: host.docker.internal:8080.',
         }),
@@ -2194,18 +2194,18 @@
       }),
       body: [
         listBox('this server', [
-          field('port', config.server.port, (value) => { config.server.port = value; commit(false); }, {
+          field('Port', config.server.port, (value) => { config.server.port = value; commit(false); }, {
             type: 'number',
             hint: 'currently served on ' + servedPort() + '. Changing it needs one rebind, offered after you save.',
           }),
-          field('request log size', config.server.requestLogLimit, (value) => { config.server.requestLogLimit = value; commit(false); }, {
+          field('Request log size', config.server.requestLogLimit, (value) => { config.server.requestLogLimit = value; commit(false); }, {
             type: 'number',
             hint: 'how many calls the log holds. The counters outlive it, so a burst is still counted exactly.',
           }),
           h(
             'div',
             { class: 'inline' },
-            h('button', { class: 'quiet tiny', type: 'button', onclick: () => offerRestart(config.server.port) }, 'rebind now'),
+            h('button', { class: 'quiet tiny', type: 'button', onclick: () => offerRestart(config.server.port) }, 'Rebind now'),
           ),
         ]),
         listBox('this document', [
@@ -2216,7 +2216,7 @@
           h(
             'div',
             { class: 'inline' },
-            h('button', { class: 'quiet tiny', type: 'button', onclick: showHistory }, 'version history'),
+            h('button', { class: 'quiet tiny', type: 'button', onclick: showHistory }, 'Version history'),
           ),
           h('p', { class: 'muted', style: { fontSize: '11.5px', margin: 0 } }, 'Every save keeps the previous document under config/history/, the last twenty of them.'),
         ]),
@@ -2344,7 +2344,7 @@
                 toast(e.message, 'bad');
               }
             },
-          }, 'apply to live state'),
+          }, 'Apply to live state'),
           h('button', {
             class: 'quiet tiny',
             type: 'button',
@@ -2358,7 +2358,7 @@
                 toast(e.message, 'bad');
               }
             },
-          }, 'take from live state'),
+          }, 'Take from live state'),
         ),
       ]),
 
@@ -2372,7 +2372,7 @@
           ? [h('div', { class: 'rowlist' }, ...service.endpoints.map((endpoint) => endpointRow(service, endpoint)))]
           : [h('div', { class: 'empty' }, 'Nothing reaches this service yet. Add the first call your app makes on it.')],
         () => addEndpoint(service),
-        '+ endpoint',
+        '+ Endpoint',
         service.endpoints.length,
       ),
 
@@ -2397,7 +2397,7 @@
               'div',
               { class: 'out' },
               h('span', { class: 'grow' }),
-              h('button', { class: 'quiet tiny', type: 'button', onclick: () => { service.behavior = null; commit(true); } }, 'clear it'),
+              h('button', { class: 'quiet tiny', type: 'button', onclick: () => { service.behavior = null; commit(true); } }, 'Clear it'),
             ),
           )
         : null,
@@ -2406,13 +2406,13 @@
         class: 'danger tiny',
         type: 'button',
         onclick: async () => {
-          const go = await confirmDialog('Remove ' + service.name + '?', 'Its endpoints stop answering. data/' + service.key + '.json is left on disk, so putting the service back finds its world where it was.', 'remove');
+          const go = await confirmDialog('Remove ' + service.name + '?', 'Its endpoints stop answering. data/' + service.key + '.json is left on disk, so putting the service back finds its world where it was.', 'Remove');
           if (!go) return;
           state.config.services = state.config.services.filter((entry) => entry !== service);
           state.selection = null;
           commit(true);
         },
-      }, 'remove service'),
+      }, 'Remove service'),
     };
   }
 
@@ -2492,7 +2492,7 @@
     });
 
     const parts = [
-      toggle('ad hoc', channel.adhoc, (value) => { channel.adhoc = value; commit(true); }, 'the escape hatch card: any method, any path, typed at send time'),
+      toggle('Ad hoc', channel.adhoc, (value) => { channel.adhoc = value; commit(true); }, 'the escape hatch card: any method, any path, typed at send time'),
     ];
 
     if (channel.adhoc) {
@@ -2511,7 +2511,7 @@
     // Where it goes is one question with one answer, so it is one group rather than five controls
     // loose in the column: the wire, then whatever that wire needs addressing.
     const destination = [
-      picker('kind', channel.kind, state.schema.channelKinds, (value) => { channel.kind = value; commit(true); }, { hint: 'the wire it goes down' }),
+      picker('Kind', channel.kind, state.schema.channelKinds, (value) => { channel.kind = value; commit(true); }, { hint: 'the wire it goes down' }),
     ];
 
     if (channel.kind === 'http') {
@@ -2519,8 +2519,8 @@
         h(
           'div',
           { class: 'grid2' },
-          picker('method', channel.request.method, state.schema.methods, (value) => { channel.request.method = value; commit(false); }),
-          field('content type', channel.request.contentType, (value) => { channel.request.contentType = value; commit(true); }, { mono: true }),
+          picker('Method', channel.request.method, state.schema.methods, (value) => { channel.request.method = value; commit(false); }),
+          field('Content type', channel.request.contentType, (value) => { channel.request.contentType = value; commit(true); }, { mono: true }),
         ),
         field('URL', channel.request.url, (value) => { channel.request.url = value; commit(false); }, {
           mono: true,
@@ -2530,9 +2530,9 @@
       );
     } else {
       destination.push(
-        picker('transport', channel.destination.transport, transports, (value) => { channel.destination.transport = value; commit(false); }, { mono: true }),
+        picker('Transport', channel.destination.transport, transports, (value) => { channel.destination.transport = value; commit(false); }, { mono: true }),
         field(channel.kind === 'kafka' ? 'topic' : 'queue', channel.destination.target, (value) => { channel.destination.target = value; commit(false); }, { mono: true }),
-        field('message key', channel.destination.key ?? '', (value) => { channel.destination.key = value || null; commit(false); }, {
+        field('Message key', channel.destination.key ?? '', (value) => { channel.destination.key = value || null; commit(false); }, {
           mono: true,
           hint: 'optional, an expression: {{ values.customerId }}',
         }),
@@ -2589,7 +2589,7 @@
       class: 'danger tiny',
       type: 'button',
       onclick: async () => {
-        const go = await confirmDialog('Remove ' + channel.name + '?', 'The card leaves the map and the send route stops answering.', 'remove');
+        const go = await confirmDialog('Remove ' + channel.name + '?', 'The card leaves the map and the send route stops answering.', 'Remove');
         if (!go) return;
         state.config.channels = state.config.channels.filter((entry) => entry !== channel);
         state.selection = null;
@@ -2613,16 +2613,16 @@
                   class: 'danger tiny',
                   type: 'button',
                   onclick: () => { channel.request.parts.splice(index, 1); commit(true); },
-                }, 'remove'),
+                }, 'Remove'),
               ),
               h(
                 'div',
                 { class: 'grid2' },
-                field('name', part.name, (value) => { part.name = value; commit(false); }, { mono: true }),
-                field('content type', part.contentType ?? 'application/json', (value) => { part.contentType = value; commit(false); }, { mono: true }),
+                field('Name', part.name, (value) => { part.name = value; commit(false); }, { mono: true }),
+                field('Content type', part.contentType ?? 'application/json', (value) => { part.contentType = value; commit(false); }, { mono: true }),
               ),
-              field('filename', part.filename ?? '', (value) => { part.filename = value || null; commit(false); }, { mono: true, hint: 'set this and the part is sent as a file' }),
-              field('value', typeof part.value === 'string' ? part.value : JSON.stringify(part.value ?? ''), (value) => { part.value = value; commit(false); }, {
+              field('Filename', part.filename ?? '', (value) => { part.filename = value || null; commit(false); }, { mono: true, hint: 'set this and the part is sent as a file' }),
+              field('Value', typeof part.value === 'string' ? part.value : JSON.stringify(part.value ?? ''), (value) => { part.value = value; commit(false); }, {
                 mono: true,
                 hint: '$body puts the rendered payload here; anything else is a template',
               }),
@@ -2633,7 +2633,7 @@
         channel.request.parts.push({ name: 'data', contentType: 'application/json', filename: null, value: '$body' });
         commit(true);
       },
-      '+ part',
+      '+ Part',
       channel.request.parts.length,
     );
   }
@@ -2739,7 +2739,7 @@
             ),
           ],
       () => addCollection(service),
-      '+ collection',
+      '+ Collection',
       service.collections.length,
     );
   }
@@ -2833,7 +2833,7 @@
       key ? service.collections.find((candidate) => candidate !== collection && candidate.key === key) : null;
 
     const naming = h('div', { class: 'cols naming' });
-    const keyBox = field('key', collection.key, (value) => {
+    const keyBox = field('Key', collection.key, (value) => {
       const was = collection.key;
       collection.key = slug(value, collection.key);
       pinned = true;
@@ -2857,7 +2857,7 @@
         : 'what the route ends in';
     };
 
-    const labelBox = field('label', collection.label, (value) => {
+    const labelBox = field('Label', collection.label, (value) => {
       collection.label = value;
       restate();
       commit(false);
@@ -2873,7 +2873,7 @@
     };
 
     naming.append(
-      field('where in the state', collection.at, (value) => {
+      field('Where in the state', collection.at, (value) => {
         const want = routeKey(value);
         collection.at = value;
         if (!pinned && want && want !== collection.key) {
@@ -2911,14 +2911,14 @@
       h(
         'div',
         { class: 'cols shaping' },
-        picker('shape', collection.shape, SHAPES, (value) => { collection.shape = value; redraw(true); }, {
+        picker('Shape', collection.shape, SHAPES, (value) => { collection.shape = value; redraw(true); }, {
           hint: 'an empty seed cannot say which, and guessing wrong puts the first record where nothing reads it',
         }),
-        field('id field', collection.id, (value) => { collection.id = value; commit(false); }, {
+        field('Id field', collection.id, (value) => { collection.id = value; commit(false); }, {
           mono: true,
           hint: collection.shape === 'map' ? 'what to call the key in the form' : 'the field that identifies a record',
         }),
-        field('columns', collection.columns.join(', '), (value) => {
+        field('Columns', collection.columns.join(', '), (value) => {
           collection.columns = value.split(',').map((column) => column.trim()).filter(Boolean);
           commit(false);
         }, { mono: true, hint: 'what the table shows; blank uses the fields' }),
@@ -2936,7 +2936,7 @@
           hint: 'optional. Leave blank and the record is the form\'s answers. Set it when the record is not an object of fields \u2014 a list of labels, say.',
         }),
       ),
-      toggle('read-only', collection.readOnly, (value) => { collection.readOnly = value; redraw(true); }, 'a table to look at; the app writes it, not you'),
+      toggle('Read-only', collection.readOnly, (value) => { collection.readOnly = value; redraw(true); }, 'a table to look at; the app writes it, not you'),
     );
 
     if (collection.readOnly) {
@@ -2960,10 +2960,10 @@
           service.collections = service.collections.filter((entry) => entry !== collection);
           closeDrawer();
         },
-      }, 'remove collection'),
+      }, 'Remove collection'),
       h('span', { style: { flex: 1 } }),
       keptOnClose(),
-      h('button', { type: 'button', onclick: closeDrawer }, 'done'),
+      h('button', { type: 'button', onclick: closeDrawer }, 'Done'),
     );
   }
 
@@ -3052,7 +3052,7 @@
     return h(
       'div',
       { class: 'extra' },
-      h('span', {}, 'invents'),
+      h('span', {}, 'Invents'),
       barePicker(
         entry.invent?.as ?? '',
         [{ value: '', label: 'nothing \u2014 sends the default as-is' }, ...catalogue.map((inventor) => inventor.name)],
@@ -3077,7 +3077,7 @@
           checked: entry.advanced === true,
           onchange: (event) => { entry.advanced = event.target.checked; commit(false); },
         }),
-        h('span', {}, 'folded'),
+        h('span', {}, 'Folded'),
       ),
       // Truncated to keep the row one line, so the whole sentence lives in the tooltip.
       chosen ? h('span', { class: 'why', title: chosen.hint }, chosen.hint) : null,
@@ -3122,7 +3122,7 @@
           ]
         : [h('div', { class: 'empty' }, hint ?? 'No form. The channel sends with whatever defaults the payload names.')],
       owner.fields.length ? null : open,
-      '+ field',
+      '+ Field',
       owner.fields.length,
     );
   }
@@ -3187,15 +3187,15 @@
               h(
                 'div',
                 { class: 'acts' },
-                h('button', { class: 'quiet tiny', type: 'button', title: 'move up', disabled: index === 0, onclick: () => move(index, index - 1) }, 'up'),
-                h('button', { class: 'quiet tiny', type: 'button', title: 'move down', disabled: index === owner.fields.length - 1, onclick: () => move(index, index + 1) }, 'down'),
-                h('button', { class: 'danger tiny', type: 'button', onclick: () => { owner.fields.splice(index, 1); redraw(true); fitDrawer(); } }, 'remove'),
+                h('button', { class: 'quiet tiny', type: 'button', title: 'move up', disabled: index === 0, onclick: () => move(index, index - 1) }, 'Up'),
+                h('button', { class: 'quiet tiny', type: 'button', title: 'move down', disabled: index === owner.fields.length - 1, onclick: () => move(index, index + 1) }, 'Down'),
+                h('button', { class: 'danger tiny', type: 'button', onclick: () => { owner.fields.splice(index, 1); redraw(true); fitDrawer(); } }, 'Remove'),
               ),
               entry.type === 'select'
                 ? h(
                     'div',
                     { class: 'extra' },
-                    h('span', {}, 'options'),
+                    h('span', {}, 'Options'),
                     bareInput(entry.options.map((option) => option.value).join(', '), (value) => {
                       entry.options = value.split(',').map((option) => ({ value: option.trim(), label: option.trim() })).filter((option) => option.value);
                       commit(false);
@@ -3226,7 +3226,7 @@
         fitDrawer();
         revealLastField();
       },
-    }, '+ field');
+    }, '+ Field');
 
   /**
    * The redraw above is synchronous, so the row is already on the page by the time this runs.
@@ -3266,7 +3266,7 @@
       addFieldButton(owner, redraw),
       h('span', { style: { flex: 1 } }),
       keptOnClose(),
-      h('button', { type: 'button', onclick: closeDrawer }, 'done'),
+      h('button', { type: 'button', onclick: closeDrawer }, 'Done'),
     );
   }
 
@@ -3347,10 +3347,10 @@
           service.endpoints = service.endpoints.filter((entry) => entry !== endpoint);
           closeDrawer();
         },
-      }, 'delete endpoint'),
+      }, 'Delete endpoint'),
       h('span', { style: { flex: 1 } }),
       h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'changes are kept when you close; save writes them to disk'),
-      h('button', { type: 'button', onclick: closeDrawer }, 'done'),
+      h('button', { type: 'button', onclick: closeDrawer }, 'Done'),
     );
   }
 
@@ -3361,12 +3361,12 @@
       h(
         'div',
         { class: 'grid3' },
-        picker('method', endpoint.method, state.schema.methods, (value) => { endpoint.method = value; renderDrawer(service, endpoint); commit(false); }),
-        field('path', endpoint.path, (value) => { endpoint.path = value; commit(false); }, {
+        picker('Method', endpoint.method, state.schema.methods, (value) => { endpoint.method = value; renderDrawer(service, endpoint); commit(false); }),
+        field('Path', endpoint.path, (value) => { endpoint.path = value; commit(false); }, {
           mono: true,
           hint: '{id} matches a segment, {id:uuid} only a UUID, {rest:*} the rest of the path. Read as params.id.',
         }),
-        field('latency', endpoint.latencyMs, (value) => { endpoint.latencyMs = value; commit(false); }, {
+        field('Latency', endpoint.latencyMs, (value) => { endpoint.latencyMs = value; commit(false); }, {
           type: 'number',
           // The behaviour check in lib/engine.mjs returns before the sleep, so this is one of the
           // things a code-backed endpoint stops honouring. Saying `ms before it answers` there is
@@ -3377,10 +3377,10 @@
       h(
         'div',
         { class: 'grid2' },
-        field('who calls it', endpoint.caller, (value) => { endpoint.caller = value; commit(false); }, { hint: 'shown on the map when the service is opened' }),
-        field('note', endpoint.note, (value) => { endpoint.note = value; commit(false); }, { hint: 'one line about what this call is' }),
+        field('Who calls it', endpoint.caller, (value) => { endpoint.caller = value; commit(false); }, { hint: 'shown on the map when the service is opened' }),
+        field('Note', endpoint.note, (value) => { endpoint.note = value; commit(false); }, { hint: 'one line about what this call is' }),
       ),
-      toggle('mounted', endpoint.enabled, (value) => { endpoint.enabled = value; commit(false); }),
+      toggle('Mounted', endpoint.enabled, (value) => { endpoint.enabled = value; commit(false); }),
 
       codeBox('handlers', endpoint.behavior, (value) => { endpoint.behavior = value; renderDrawer(service, endpoint); commit(false); }, {
         title: 'backed by code',
@@ -3401,8 +3401,8 @@
         h(
           'div',
           { class: 'grid2' },
-          field('status', respond.status, (value) => { respond.status = value; commit(false); }, { type: 'number' }),
-          field('content type', respond.contentType, (value) => { respond.contentType = value; commit(false); }, { mono: true }),
+          field('Status', respond.status, (value) => { respond.status = value; commit(false); }, { type: 'number' }),
+          field('Content type', respond.contentType, (value) => { respond.contentType = value; commit(false); }, { mono: true }),
         ),
         String(respond.contentType).includes('json')
           ? jsonArea('body', respond.body, (value) => { respond.body = value; commit(false); }, {
@@ -3419,7 +3419,7 @@
           { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
           'The most valuable thing you can give an endpoint. With it, a second call carrying the same key gets the first call\'s own answer back and changes nothing, so a retry is distinguishable from a duplicate.',
         ),
-        toggle('honour a key', !!endpoint.idempotency, (value) => {
+        toggle('Honour a key', !!endpoint.idempotency, (value) => {
           endpoint.idempotency = value ? { header: 'Idempotency-Key', store: 'replies', replayStatus: null, countAttempts: true } : null;
           renderDrawer(service, endpoint);
           commit(false);
@@ -3431,13 +3431,13 @@
               h(
                 'div',
                 { class: 'grid2' },
-                field('header', endpoint.idempotency.header, (value) => { endpoint.idempotency.header = value; commit(false); }, { mono: true }),
-                field('kept under', endpoint.idempotency.store, (value) => { endpoint.idempotency.store = value; commit(false); }, {
+                field('Header', endpoint.idempotency.header, (value) => { endpoint.idempotency.header = value; commit(false); }, { mono: true }),
+                field('Kept under', endpoint.idempotency.store, (value) => { endpoint.idempotency.store = value; commit(false); }, {
                   mono: true,
                   hint: 'a key in this service\'s state, so replays are visible in data/' + service.key + '.json',
                 }),
               ),
-              field('status on replay', endpoint.idempotency.replayStatus ?? '', (value) => { endpoint.idempotency.replayStatus = value === '' ? null : Number(value); commit(false); }, {
+              field('Status on replay', endpoint.idempotency.replayStatus ?? '', (value) => { endpoint.idempotency.replayStatus = value === '' ? null : Number(value); commit(false); }, {
                 hint: 'blank replays the original status; some systems answer 200 where they first said 201, or 409',
               }),
             )
@@ -3467,7 +3467,7 @@
             h('b', {}, '#' + (index + 1)),
             h('input', { value: rule.name, style: { flex: 1 }, oninput: (event) => { rule.name = event.target.value; commit(false); } }),
             h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { endpoint.rules.splice(index - 1, 0, endpoint.rules.splice(index, 1)[0]); renderDrawer(service, endpoint); commit(false); } }, 'up'),
-            h('button', { class: 'danger tiny', type: 'button', onclick: () => { endpoint.rules.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'remove'),
+            h('button', { class: 'danger tiny', type: 'button', onclick: () => { endpoint.rules.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'Remove'),
           ),
           ...rule.when.map((clause, clauseIndex) =>
             expression('when', clause, (value) => { rule.when[clauseIndex] = value; commit(false); }, {
@@ -3486,8 +3486,8 @@
           h(
             'div',
             { class: 'grid2' },
-            field('status', rule.respond.status, (value) => { rule.respond.status = value; commit(false); }, { type: 'number' }),
-            field('content type', rule.respond.contentType, (value) => { rule.respond.contentType = value; commit(true); }, { mono: true }),
+            field('Status', rule.respond.status, (value) => { rule.respond.status = value; commit(false); }, { type: 'number' }),
+            field('Content type', rule.respond.contentType, (value) => { rule.respond.contentType = value; commit(true); }, { mono: true }),
           ),
           String(rule.respond.contentType).includes('json')
             ? jsonArea('body', rule.respond.body, (value) => { rule.respond.body = value; commit(false); }, { rows: 5 })
@@ -3512,7 +3512,7 @@
           renderDrawer(service, endpoint);
           commit(false);
         },
-      }, '+ rule'),
+      }, '+ Rule'),
     );
     return out;
   }
@@ -3542,10 +3542,10 @@
                 'header',
                 {},
                 h('b', {}, mutation.op),
-                h('button', { class: 'danger tiny', type: 'button', onclick: () => { respond.mutate.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'remove'),
+                h('button', { class: 'danger tiny', type: 'button', onclick: () => { respond.mutate.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'Remove'),
               ),
-              picker('operation', mutation.op, ops, (value) => { mutation.op = value; renderDrawer(service, endpoint); commit(false); }),
-              field('where', mutation.target, (value) => { mutation.target = value; commit(false); }, {
+              picker('Operation', mutation.op, ops, (value) => { mutation.op = value; renderDrawer(service, endpoint); commit(false); }),
+              field('Where', mutation.target, (value) => { mutation.target = value; commit(false); }, {
                 mono: true,
                 hint: 'a place, not a value: state.accounts[body.accountId].balance, or services.ledger.accounts[...] to reach another service',
               }),
@@ -3564,7 +3564,7 @@
         renderDrawer(service, endpoint);
         commit(false);
       },
-      '+ change',
+      '+ Change',
     );
   }
 
@@ -3581,16 +3581,16 @@
                 'header',
                 {},
                 h('b', {}, emit.target || 'callback'),
-                h('button', { class: 'danger tiny', type: 'button', onclick: () => { respond.emit.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'remove'),
+                h('button', { class: 'danger tiny', type: 'button', onclick: () => { respond.emit.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'Remove'),
               ),
               h(
                 'div',
                 { class: 'grid2' },
-                picker('transport', emit.transport, transports, (value) => { emit.transport = value; commit(false); }, { mono: true }),
-                field('after (ms)', emit.afterMs, (value) => { emit.afterMs = value; commit(false); }, { type: 'number', hint: '0 sends before the response goes out' }),
+                picker('Transport', emit.transport, transports, (value) => { emit.transport = value; commit(false); }, { mono: true }),
+                field('After (ms)', emit.afterMs, (value) => { emit.afterMs = value; commit(false); }, { type: 'number', hint: '0 sends before the response goes out' }),
               ),
-              field('topic or queue', emit.target, (value) => { emit.target = value; commit(false); }, { mono: true }),
-              field('message key', emit.key ?? '', (value) => { emit.key = value || null; commit(false); }, { mono: true, hint: 'optional' }),
+              field('Topic or queue', emit.target, (value) => { emit.target = value; commit(false); }, { mono: true }),
+              field('Message key', emit.key ?? '', (value) => { emit.key = value || null; commit(false); }, { mono: true, hint: 'optional' }),
               jsonArea('payload', emit.payload, (value) => { emit.payload = value; commit(false); }, { rows: 5 }),
               expression('only when', emit.when ?? '', (value) => { emit.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
             ),
@@ -3607,7 +3607,7 @@
         renderDrawer(service, endpoint);
         commit(false);
       },
-      '+ callback',
+      '+ Callback',
     );
   }
 
@@ -3624,7 +3624,7 @@
 
     const go = async () => {
       if (dirty()) {
-        const save_first = await confirmDialog('Save first?', 'This runs the endpoint on the server, so it runs the last saved version. Save now and try that.', 'save and try');
+        const save_first = await confirmDialog('Save first?', 'This runs the endpoint on the server, so it runs the last saved version. Save now and try that.', 'Save and try');
         if (!save_first) return;
         await save();
       }
@@ -3647,10 +3647,10 @@
         { class: 'muted', style: { fontSize: '12px' } },
         'A real run without a socket: the rules are evaluated and the changes are applied, exactly as a request would. It is skipped by the fault rules and it does not move the counters on the map.',
       ),
-      field('path', request.path, (value) => { request.path = value; }, { mono: true, hint: endpoint.match ? 'must match ' + endpoint.match : 'save first, then this shows the pattern it compiles to' }),
+      field('Path', request.path, (value) => { request.path = value; }, { mono: true, hint: endpoint.match ? 'must match ' + endpoint.match : 'save first, then this shows the pattern it compiles to' }),
       jsonArea('body', null, (value) => { request.body = value; }, { rows: 5, placeholder: '{ "accountId": "acc-1001" }' }),
       jsonArea('headers', {}, (value) => { request.headers = value ?? {}; }, { rows: 2, emptyAs: {}, placeholder: '{ "Idempotency-Key": "k-1" }' }),
-      h('button', { type: 'button', onclick: go }, 'send it'),
+      h('button', { type: 'button', onclick: go }, 'Send it'),
       h('div', { style: { marginTop: '10px' } }, output),
     ];
   }
@@ -3677,8 +3677,8 @@
         resolve(answer);
       };
       openDialog(title, h('p', { style: { margin: 0, lineHeight: '1.6' } }, message), [
-        h('button', { class: 'quiet', type: 'button', onclick: () => done(false) }, 'cancel'),
-        h('button', { type: 'button', onclick: () => done(true) }, confirmLabel ?? 'yes'),
+        h('button', { class: 'quiet', type: 'button', onclick: () => done(false) }, 'Cancel'),
+        h('button', { type: 'button', onclick: () => done(true) }, confirmLabel ?? 'Yes'),
       ]);
     });
   }
@@ -3743,7 +3743,7 @@
     }
 
     openDialog(errors.length ? 'This config would not be served' : expressions.length ? 'It would save, but not run' : 'Checked', list, [
-      h('button', { type: 'button', onclick: closeDialog }, 'close'),
+      h('button', { type: 'button', onclick: closeDialog }, 'Close'),
     ]);
   }
 
@@ -3826,7 +3826,7 @@
               class: 'tiny',
               type: 'button',
               onclick: () => applyPreset(preset, false),
-            }, 'load it'),
+            }, 'Load it'),
             // A world with nothing in it has nothing to add beside what is here, and a button that
             // would do nothing is worse than no button: it is a button you press twice to find out.
             preset.services + preset.channels === 0
@@ -3836,13 +3836,13 @@
                   type: 'button',
                   title: 'keep what is configured and add this beside it',
                   onclick: () => applyPreset(preset, true),
-                }, 'add to this one'),
+                }, 'Add to this one'),
           ),
         ),
       );
     });
 
-    openDialog('Presets', list, [h('button', { class: 'quiet', type: 'button', onclick: closeDialog }, 'close')]);
+    openDialog('Presets', list, [h('button', { class: 'quiet', type: 'button', onclick: closeDialog }, 'Close')]);
   }
 
   async function applyPreset(preset, merge) {
@@ -3851,7 +3851,7 @@
       merge
         ? 'Its services and channels are added beside what is already here. Anything whose key is taken is skipped.'
         : 'This replaces the whole topology, and each service\'s state file is reset to the seed the preset carries. The document you have now is kept under config/history/.',
-      merge ? 'add' : 'load it',
+      merge ? 'Add' : 'Load it',
     );
     if (!go) return;
     closeDialog();
@@ -3880,8 +3880,8 @@
             toast('select and copy');
           }
         },
-      }, 'copy'),
-      h('button', { type: 'button', onclick: closeDialog }, 'close'),
+      }, 'Copy'),
+      h('button', { type: 'button', onclick: closeDialog }, 'Close'),
     ]);
     setTimeout(() => area.focus(), 50);
   }
@@ -3890,7 +3890,7 @@
     const area = h('textarea', { rows: 16, placeholder: '{ "core": { ... }, "services": [ ... ] }', style: { width: '100%' } });
     const note = h('p', { class: 'muted', style: { fontSize: '12px', margin: '8px 0 0' } }, 'Loaded into this page, not saved. Look at it, then press save.');
     openDialog('Paste a config', h('div', {}, area, note), [
-      h('button', { class: 'quiet', type: 'button', onclick: closeDialog }, 'cancel'),
+      h('button', { class: 'quiet', type: 'button', onclick: closeDialog }, 'Cancel'),
       h('button', {
         type: 'button',
         onclick: () => {
@@ -3906,7 +3906,7 @@
             note.className = 'bad';
           }
         },
-      }, 'load'),
+      }, 'Load'),
     ]);
     setTimeout(() => area.focus(), 50);
   }
@@ -3931,7 +3931,7 @@
             class: 'quiet tiny',
             type: 'button',
             onclick: async () => {
-              const go = await confirmDialog('Restore this version?', 'It becomes the live config, and the one you have now is archived in its place.', 'restore');
+              const go = await confirmDialog('Restore this version?', 'It becomes the live config, and the one you have now is archived in its place.', 'Restore');
               if (!go) return;
               closeDialog();
               try {
@@ -3942,11 +3942,11 @@
                 toast(e.message, 'bad');
               }
             },
-          }, 'restore'),
+          }, 'Restore'),
         ),
       );
     });
-    openDialog('Version history', list, [h('button', { type: 'button', onclick: closeDialog }, 'close')]);
+    openDialog('Version history', list, [h('button', { type: 'button', onclick: closeDialog }, 'Close')]);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -3975,7 +3975,7 @@
   item('btn-history', showHistory);
   $('btn-tidy').addEventListener('click', tidy);
   $('btn-discard').addEventListener('click', async () => {
-    if (!(await confirmDialog('Throw away the changes on this page?', 'The server\'s copy is loaded back in. Anything already saved is untouched — this only drops what has not been.', 'discard'))) return;
+    if (!(await confirmDialog('Throw away the changes on this page?', 'The server\'s copy is loaded back in. Anything already saved is untouched — this only drops what has not been.', 'Discard'))) return;
     await load('reloaded from the server');
   });
   $('btn-add-transport').addEventListener('click', () => {

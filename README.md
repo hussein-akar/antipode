@@ -131,7 +131,7 @@ left, the systems it calls on the right, each with a lamp — all of them read f
 map is whatever you configured and never a second copy of it. Every call travels its wire as it
 happens, at the speed it actually took, so a slow system is something you watch rather than read —
 and it travels **in both directions**, because a document pushed in is traffic too: the core counts
-`in` and `out` separately, and `reset counts` zeroes them. A delivery that got no answer — the app is
+`in` and `out` separately, and `Reset counts` zeroes them. A delivery that got no answer — the app is
 not up, the port is wrong, a broker would not take it — is drawn and not counted: the dot goes red on
 the wire, and `in` stays where it was, since the one thing the map must not do is report an arrival
 at a service that never heard from anybody.
@@ -151,10 +151,12 @@ full, idempotency key included. **The first button on the card opens what it *ho
 what it answers: a table per declared collection with an `add` form, the raw state file under them,
 and `reset to seed` / `take as seed` beside that. A system is a world first and a failure second, and
 the card said nothing at all about the world until that button. The power button breaks a call, or the
-whole system if you press the one on its card; the clock makes it slow; `down` and `slow` in the bar decide *how* (a `504` behaves
-nothing like the `422` an app accepts as an answer, and 3s versus 8s straddles its own read timeout).
-Clicking again brings it back — worth doing while traffic is flowing, because the call you just broke
-visibly dies short of the node. `Esc` closes the system again.
+whole system if you press the one on its card; the clock makes it slow. Each one **asks how**: a panel
+opens beside the card with the statuses a break can answer with, in the two bands the app tells apart
+(a `504` it retries behaves nothing like the `422` it accepts as an answer), or the delays a slow call
+can be held for, straddling the app's own read timeout. Pressing the answer a card already has brings
+it back — worth doing while traffic is flowing, because the call you just broke visibly dies short of
+the node. `Esc` closes the panel, and again closes the system.
 
 **A channel carries two buttons**: the sliders open **what it sends**, the triangle **sends it**. The
 panel is that channel's own form, built from the fields the config declares for it, moved up beside
@@ -619,7 +621,7 @@ and the console hides the cards that post to them. See the pack's own README for
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to the seed that service carries in the config |
 | `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, last 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery goes in, not when it comes back, so what the app does answering it can never be logged first; until it answers the row reads `"status": null`, which is a delivery still inside the app |
 | `GET /__admin/stats` | the numbers alone: `in`, `out`, and both per system, from counters the log's window cannot roll past |
-| `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind the console's `reset counts` |
+| `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind the console's `Reset counts` |
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
 | `GET /__admin/channels` · `POST /__admin/channels/{key}` | the configured channels, and sending one down its own transport |
 | `GET /__admin/designer` | [the topology, with hands on it](#configuring-a-world) |
