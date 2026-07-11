@@ -1335,6 +1335,28 @@
   let seen = {}; // the same, as of the previous tick — the difference is what to draw
   let lastSeq = -1;
   const totals = { in: 0, out: 0 };
+
+  /**
+   * The same two numbers as the picture has them, which is not as the server has them.
+   *
+   * `totals` and `counts` are true the instant a tick lands — the server answered those calls and
+   * its counters say so. But their dots are still going down the wire, and a number that has
+   * counted a call whose dot has not arrived is the picture disagreeing with itself, in the one
+   * place on this map that is meant to be past doubting. So what is *painted* is what has landed:
+   * every dot credits what it was carrying when it touches the card it was heading for, and the
+   * gap between these and the counters is exactly what is still in the air.
+   *
+   * They cannot drift apart. A wire is queued the whole of its group and credits every one of it,
+   * anything the picture will never draw is snapped across instead of waited for, and a number that
+   * has somehow gone *past* the counters — dots still landing from before a reset — is snapped back
+   * on the next tick. Lagging them is the point; leading them is a bug.
+   */
+  let shown = { in: 0, out: 0 };
+  let shownCounts = {};
+  const snapTelemetry = () => {
+    shown = { ...totals };
+    shownCounts = Object.fromEntries(Object.entries(counts).map(([key, bucket]) => [key, { ...bucket }]));
+  };
   const lastCall = new Map();
   const endpointStats = new Map(); // endpoint id -> { count, last }
   const beats = []; // when each call landed, for the sparkline
@@ -1388,6 +1410,13 @@
   // any member with an outcome of its own replaces it and a group of only in-flight ones keeps it.
   const worse = { pending: 0, ok: 1, warn: 2, bad: 3 };
   const edgeIdFor = (service, inbound) => (inbound ? 'edge-in-' : 'edge-out-') + service;
+
+  /** The same read backwards, because a dot in flight knows only which wire it is on. A kid wire is
+   *  nobody's: its dots are the calls its parent's beam is already carrying the count of. */
+  const wireAt = (edgeId) => {
+    const cut = edgeId.startsWith('edge-in-') ? 8 : edgeId.startsWith('edge-out-') ? 9 : 0;
+    return cut ? { inbound: cut === 8, service: edgeId.slice(cut) } : null;
+  };
 
   /**
    * How many calls a wire draws as themselves before it starts combining them.
@@ -1488,13 +1517,26 @@
     const load = takeFrom(wire, alone ? 1 : Math.ceil(wire.waiting / SPREAD));
     // Only a dot that is one call holds a place in the budget — the budget is about how many
     // separate things are on the wire, and a dot carrying forty is one of them.
+    const flight = flightMs(load.took);
     if (load.n === 1) {
       wire.solo += 1;
       setTimeout(() => {
         wire.solo -= 1;
-      }, flightMs(load.took));
+      }, flight);
     }
     topoPulse(edgeId, load.outcome, load.took, load.n);
+    setTimeout(() => land(edgeId, load.n), flight);
+  }
+
+  /** A dot arriving is a number moving. Whatever it was carrying is on the picture from here. */
+  function land(edgeId, n) {
+    const at = wireAt(edgeId);
+    if (!at) return;
+    const direction = at.inbound ? 'in' : 'out';
+    shown[direction] += n;
+    const bucket = shownCounts[at.service] ?? (shownCounts[at.service] = { in: 0, out: 0 });
+    bucket[direction] += n;
+    paintSoon();
   }
 
   /**
@@ -1626,21 +1668,38 @@
         i += 1;
       }
     }
+    // Numbers no dot will ever bring: the tick a reload inherits is history and is adopted rather
+    // than replayed, a reduced-motion session has no dots at all, and a tally standing above the
+    // counters is one still being credited by dots from before a reset emptied them.
+    if (!primed || reducedMotion || shown.in > totals.in || shown.out > totals.out) snapTelemetry();
     paintTelemetry();
     primed = true;
   }
 
-  /** A key is a channel or a system, never both, so the two directions add up to its one number. */
-  const countOf = (key) => (counts[key]?.in ?? 0) + (counts[key]?.out ?? 0);
+  /** A key is a channel or a system, never both, so the two directions add up to its one number.
+   *  Off the landed tally, not the counters — see `shown`. */
+  const countOf = (key) => (shownCounts[key]?.in ?? 0) + (shownCounts[key]?.out ?? 0);
 
   /** What each channel's count last read, so the name beside it is re-measured when the room it has
    *  changes and not once a second for the rest of the session. */
   const drawnCounts = new Map();
 
+  /** Dots land on their own timers and several can land in one frame — on one wire and on four. One
+   *  repaint for the frame rather than one per arrival, since a number redrawn twice between two
+   *  frames was only ever read once. */
+  let repaint = 0;
+  const paintSoon = () => {
+    if (repaint) return;
+    repaint = requestAnimationFrame(() => {
+      repaint = 0;
+      paintTelemetry();
+    });
+  };
+
   /** Every number the log put on the picture — redrawn whole, since a system opens without a call. */
   function paintTelemetry() {
-    inCount.textContent = totals.in;
-    outCount.textContent = totals.out;
+    inCount.textContent = shown.in;
+    outCount.textContent = shown.out;
     for (const channel of CHANNELS) {
       const count = countOf(channel.key);
       const text = count ? '×' + count : '';
@@ -2834,6 +2893,7 @@
     endpointStats.clear();
     beats.length = 0;
     primed = false;
+    snapTelemetry();
     paintTelemetry();
     drawSpark();
     await topoTick();
