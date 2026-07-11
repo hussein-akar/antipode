@@ -990,6 +990,9 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
+    /* A grid item is `min-width: auto` by default, which means "as wide as what is in it" — and a
+       row that refuses to be narrower than its own text widens the panel instead of clipping. */
+    min-width: 0;
     padding: 6px 9px;
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
@@ -998,7 +1001,10 @@
     font-size: 12px;
   }
   .fieldsum > .item:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
-  .fieldsum > .item code { font: 11px var(--mono); color: var(--muted); flex: 1; }
+  /* One line each is the whole point of a summary, and a value can be a paragraph: clipped at
+     whatever width the panel has been dragged to, with `min-width: 0` so the flex child is allowed
+     to be narrower than its text. */
+  .fieldsum > .item code { font: 11px var(--mono); color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fieldsum > .item span { font: 10.5px var(--mono); color: var(--muted); }
   .drawer > .head {
     display: flex;
@@ -2365,52 +2371,11 @@
       body: [
       collectionsBox(service),
 
-      listBox('seed state', [
-        h(
-          'p',
-          { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
-          'The world this service starts in. It is copied to data/' + service.key + '.json on first use and on every reset, and expressions read it as ',
-          h('code', {}, 'state'),
-          '. The collections above are the parts of it that are records; the rest is yours to shape.',
-        ),
-        jsonArea('', service.seed, (value) => { service.seed = value ?? {}; commit(false); }, { rows: 10, emptyAs: {}, placeholder: seedShape(service) }),
-        h(
-          'div',
-          { class: 'inline' },
-          h('button', {
-            class: 'quiet tiny',
-            type: 'button',
-            title: 'write this seed over the live state file now',
-            onclick: async () => {
-              try {
-                await api('PUT', '/__admin/config/services/' + service.key + '/seed', service.seed);
-                await load('seeded ' + service.key);
-              } catch (e) {
-                toast(e.message, 'bad');
-              }
-            },
-          }, 'Apply to live state'),
-          h('button', {
-            class: 'quiet tiny',
-            type: 'button',
-            title: 'read the live state file back in as the seed',
-            onclick: async () => {
-              try {
-                service.seed = await api('GET', '/__admin/state/' + service.key);
-                commit(true);
-                toast('seed taken from the live state');
-              } catch (e) {
-                toast(e.message, 'bad');
-              }
-            },
-          }, 'Take from live state'),
-        ),
-      ]),
-
-      // The calls come after the world they answer out of. An endpoint's rules and its respond body
-      // are expressions over a scope that holds `state` (lib/engine.mjs), so what a collection
-      // declares is what a response has to say — and reading the panel top to bottom is now reading
-      // that dependency in the order it runs.
+      // The calls first, because they are what a service *is* to the app: nobody opens Balances to
+      // read its opening balances, they open it to find `GET /accounts/:id`. The world those
+      // answers are drawn out of is under them, which is the order they are written in anyway —
+      // you declare the collections, you write the endpoints over them, and the seed is the last
+      // thing you fill in and the thing you come back to least.
       listBox(
         'endpoints',
         service.endpoints.length
@@ -2420,6 +2385,8 @@
         '+ Endpoint',
         service.endpoints.length,
       ),
+
+      seedBox(service),
 
       // Not a `codeBox`: the other two describe something the server acts on, and this one cannot.
       // `service.behavior` is normalised (lib/config.mjs) and counted when deciding which packs to
@@ -2771,6 +2738,65 @@
     return Object.keys(shape).length ? JSON.stringify(shape, null, 2) : '{\n  "customers": []\n}';
   }
 
+  /**
+   * In the rail: what the world holds, not the JSON that holds it.
+   *
+   * A seed is ten rows of JSON on a good day and fifty on an ordinary one, and the panel is a
+   * single column about 400px wide. As a textarea in that column it was the tallest thing on the
+   * page — the endpoints, which is what anybody opens a service to look at, began below the fold of
+   * the state they answer out of, and the state itself was being edited through a slot. It is the
+   * argument the field editor and the collections both already had: the rail says what is there,
+   * the drawer has the room to change it.
+   *
+   * The summary is the top level and nothing deeper, because that is the part a seed is *organised*
+   * by — `customers`, `nextId`, `rates` — and one line each is enough to recognise the world.
+   */
+  function seedBox(service) {
+    const keys = Object.keys(service.seed ?? {});
+    const open = () => openSeed(service);
+    const shown = keys.slice(0, 8);
+    return listBox(
+      'seed state',
+      keys.length
+        ? [
+            h(
+              'div',
+              { class: 'fieldsum' },
+              ...shown.map((key) => {
+                const written = describeSeed(service.seed[key]);
+                return h(
+                  'div',
+                  { class: 'item', onclick: open, title: 'edit the seed' },
+                  h('b', {}, key),
+                  // A `comment` key holding a paragraph is an ordinary thing for a seed to have, and
+                  // a summary that takes five lines to give one is not a summary. The row clips it
+                  // (see `.fieldsum > .item code`), the tooltip has the rest, and the drawer has all
+                  // of it — so the clipping is never where the text goes missing.
+                  h('code', { title: written.length > 40 ? written : null }, written),
+                );
+              }),
+              keys.length > shown.length
+                ? h('div', { class: 'item', onclick: open, title: 'edit the seed' }, h('b', {}, '\u2026'), h('code', {}, keys.length - shown.length + ' more'))
+                : null,
+            ),
+          ]
+        : [h('div', { class: 'empty' }, 'Empty. This service answers out of nothing until you write the world its first call reads.')],
+      keys.length ? null : open,
+      '+ Seed',
+      keys.length || null,
+    );
+  }
+
+  /** One line for whatever is under a top-level key: how much of it there is, or what it is. */
+  const describeSeed = (value) => {
+    if (Array.isArray(value)) return value.length === 1 ? '1 record' : value.length + ' records';
+    if (value && typeof value === 'object') {
+      const keys = Object.keys(value).length;
+      return keys === 1 ? '1 key' : keys + ' keys';
+    }
+    return JSON.stringify(value);
+  };
+
   function collectionsBox(service) {
     return listBox(
       'collections',
@@ -2831,6 +2857,7 @@
 
   function openCollection(service, collection) {
     fieldsTarget = null;
+    seedTarget = null;
     collectionTarget = { service, collection };
     renderCollectionDrawer();
     $('drawer').classList.add('wide');
@@ -3012,6 +3039,92 @@
     );
   }
 
+  /**
+   * In the drawer: the state itself, at a width JSON is readable at.
+   *
+   * Held by key rather than by object. `Apply to live state` ends in `load()`, which replaces
+   * `state.config` and every object hanging off it — a captured `service` would be an orphan the
+   * moment that lands, and the next keystroke in the box would be edited into a copy that nothing
+   * saves and nothing draws.
+   */
+  let seedTarget = null;
+
+  function openSeed(service) {
+    fieldsTarget = null;
+    collectionTarget = null;
+    seedTarget = service.key;
+    renderSeedDrawer();
+    $('drawer').classList.add('wide');
+    $('scrim').hidden = false;
+    $('drawer').hidden = false;
+    fitDrawer();
+  }
+
+  function renderSeedDrawer() {
+    const service = find('service', seedTarget);
+    // Renamed or removed under the drawer — by a discard, a template, another tab's save.
+    if (!service) return closeDrawer();
+
+    $('drawer-title').textContent = service.name + ' - seed state';
+    const chip = $('drawer-chip');
+    chip.hidden = false;
+    chip.textContent = 'data/' + service.key + '.json';
+
+    const body = clear($('drawer-body'));
+    body.append(
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px', margin: '0 0 12px' } },
+        'The world this service starts in. It is copied to data/' + service.key + '.json on first use and on every reset, and expressions read it as ',
+        h('code', {}, 'state'),
+        '. The collections in the panel are the parts of it that are records; the rest is yours to shape.',
+      ),
+      jsonArea('', service.seed, (value) => { service.seed = value ?? {}; commit(false); }, {
+        rows: 16,
+        emptyAs: {},
+        placeholder: seedShape(service),
+      }),
+    );
+
+    // The two buttons that reach past the document to the running server, kept out of the box they
+    // used to sit under: neither of them edits the seed, and one of them overwrites a live world.
+    const foot = clear($('drawer-foot'));
+    foot.append(
+      h('button', {
+        class: 'quiet tiny',
+        type: 'button',
+        title: 'write this seed over the live state file now',
+        onclick: async () => {
+          try {
+            await api('PUT', '/__admin/config/services/' + service.key + '/seed', service.seed);
+            await load('seeded ' + service.key);
+            renderSeedDrawer();
+          } catch (e) {
+            toast(e.message, 'bad');
+          }
+        },
+      }, 'Apply to live state'),
+      h('button', {
+        class: 'quiet tiny',
+        type: 'button',
+        title: 'read the live state file back in as the seed',
+        onclick: async () => {
+          try {
+            service.seed = await api('GET', '/__admin/state/' + service.key);
+            commit(true);
+            renderSeedDrawer();
+            toast('seed taken from the live state');
+          } catch (e) {
+            toast(e.message, 'bad');
+          }
+        },
+      }, 'Take from live state'),
+      h('span', { style: { flex: 1 } }),
+      keptOnClose(),
+      h('button', { type: 'button', onclick: closeDrawer }, 'Done'),
+    );
+  }
+
   /** Bare controls, for the row editor: the column heading is stated once, so the cell is the input
    *  and nothing else. `field()` and `picker()` still carry their own labels everywhere else. */
   /**
@@ -3182,6 +3295,7 @@
 
   function openFields(owner, title, hint, context) {
     collectionTarget = null;
+    seedTarget = null;
     fieldsTarget = { owner, title, hint, context };
     renderFieldsDrawer();
     $('drawer').classList.add('wide');
@@ -3325,6 +3439,7 @@
     drawerTab = 'answer';
     fieldsTarget = null;
     collectionTarget = null;
+    seedTarget = null;
     $('drawer').classList.remove('wide');
     renderDrawer(service, endpoint);
     $('scrim').hidden = false;
@@ -3340,6 +3455,7 @@
     $('drawer').style.height = '';
     fieldsTarget = null;
     collectionTarget = null;
+    seedTarget = null;
     renderAll(true);
   }
 
