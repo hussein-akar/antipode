@@ -518,33 +518,35 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.21 10.02L22.21 13.98L19.65 13.98L18.81 16.01L20.62 17.82L17.82 20.62L16.01 18.81L13.98 19.65L13.98 22.21L10.02 22.21L10.02 19.65L7.99 18.81L6.18 20.62L3.38 17.82L5.19 16.01L4.35 13.98L1.79 13.98L1.79 10.02L4.35 10.02L5.19 7.99L3.38 6.18L6.18 3.38L7.99 5.19L10.02 4.35L10.02 1.79L13.98 1.79L13.98 4.35L16.01 5.19L17.82 3.38L20.62 6.18L18.81 7.99L19.65 10.02Z"/><circle cx="12" cy="12" r="3.3"/></svg>
     </a>
     <div class="right">
+      <!-- Alone on the left, because it is the only thing in this row that is about the page rather
+           than the map — and because the sentence it carries when the reads fail needs the width.
+           The dot goes red and the reason sits beside it, one statement in one place, instead of a
+           red line stranded at the far end of the row from the lamp it belonged to. -->
+      <span class="beat" id="topo-poll" title="reading this mock server every 1.2s — its faults, its request log and its counters — and again the moment you send. Green while the reads land, red when they do not, grey when paused."><i id="topo-beat"></i><span>Polling</span><b id="topo-note"></b></span>
       <!-- The lamps a card can show, and nothing else. The status a break answers with and the
            delay a slow one waits used to be two pickers here, one decision for the whole map. They
            are on the card now — pressing its power or clock button asks — because a switch set
            here and read at some later press is a setting you have to remember having chosen, and
            the one thing everybody did with it was change it while a system was already broken and
-           wonder why nothing moved. -->
-      <span class="key live" title="answering normally"><i></i><span>Live</span></span>
+           wonder why nothing moved.
+
+           `wide` starts here, so the four of them are pushed across to sit over the lane they
+           describe: every card that can wear one of these lamps is in `systems we call`, on the
+           right of the map, and a legend on the far side of the page from the things it names is a
+           legend you read by looking away from them. -->
+      <span class="key live wide" title="answering normally"><i></i><span>Live</span></span>
       <span class="key slow" title="every call to it is held before the handler runs"><i></i><span>Slow</span></span>
       <span class="key down" title="every call to it answers with the status the break was made with"><i></i><span>Down</span></span>
       <!-- The one key that carries a number, because it is the one thing the map cannot be read
            for. A lamp is already a count you can take yourself — four red cards are four red cards
            — but a rule narrowed to a path lives *inside* a system, behind a card that has to be
            opened to show it, and two of them on one system look exactly like one. It says what it
-           counts as well as how many, since `(4)` beside a blue lamp counts cards to every reader
-           who has not been told otherwise, and cards is the one thing it is not counting. -->
+           counts as well as how many, since `(4)` beside a lamp counts cards to every reader who
+           has not been told otherwise, and cards is the one thing it is not counting. -->
       <span class="key rule" title="the system itself is live, and a rule claims some of the calls on it — open it to see which"><i></i><span>Per call</span><b id="topo-narrowed"></b></span>
-      <!-- Past a rule, because everything before it describes the map and this describes the page
-           reading it: a lamp saying `Live` is worth nothing if the poll that drew it has stopped.
-           Last rather than first, though, and this is why — `no answer from the mock server` used
-           to be a red sentence stranded at the far end of the row, four items away from the dot it
-           was about, so the bar said the same thing twice in two places and neither said it whole.
-           It is a parenthetical on the lamp now. The dot goes red, the reason sits beside it, and
-           they are one statement in one place. -->
+      <!-- The rule between what this row says and what it does. -->
       <i class="sep"></i>
-      <span class="beat" id="topo-poll" title="reading this mock server every 1.2s — its faults, its request log and its counters — and again the moment you send. Green while the reads land, red when they do not, grey when paused."><i id="topo-beat"></i><span>Polling</span><b id="topo-note"></b></span>
-      <!-- `wide` is the whole gap between what this row says and what it does. -->
-      <button class="tbtn wide" type="button" id="topo-pause" aria-pressed="false">Pause</button>
+      <button class="tbtn" type="button" id="topo-pause" aria-pressed="false">Pause</button>
       <button class="tbtn" type="button" id="topo-reset" title="empty the request log — the counts are its length, so this is where they come from">Reset counts</button>
       <button class="tbtn" type="button" id="topo-heal">All live</button>
     </div>
