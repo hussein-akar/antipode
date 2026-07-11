@@ -131,7 +131,10 @@ left, the systems it calls on the right, each with a lamp — all of them read f
 map is whatever you configured and never a second copy of it. Every call travels its wire as it
 happens, at the speed it actually took, so a slow system is something you watch rather than read —
 and it travels **in both directions**, because a document pushed in is traffic too: the core counts
-`in` and `out` separately, and `reset counts` zeroes them.
+`in` and `out` separately, and `reset counts` zeroes them. A delivery that got no answer — the app is
+not up, the port is wrong, a broker would not take it — is drawn and not counted: the dot goes red on
+the wire, and `in` stays where it was, since the one thing the map must not do is report an arrival
+at a service that never heard from anybody.
 
 **A burst is one dot, not a hail of them**: more than five calls down the same wire in the same tick
 arrive as a single larger dot carrying `×43`, because forty-three identical dots is not forty-three
