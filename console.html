@@ -1108,6 +1108,11 @@
   const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: CONFIG.core.layout.h - 38 };
   /** One open system's calls, in a column of their own to the right of it. */
   const KID = { x: Math.max(1104, Math.max(...SERVICES.map((service) => service.layout.x + SV.w), 0) + 88), w: 340, h: 58, gap: 14, pad: 30 };
+  /** The middle of a lane, measured across the cards actually in it — leftmost edge to rightmost,
+   *  which is not the same as the middle of any one card once two of them have been dragged apart.
+   *  An empty lane has no middle, so it keeps the lane's own left edge and the label sits there. */
+  const laneMid = (xs, w) => (xs.length ? (Math.min(...xs) + Math.max(...xs.map((x) => x + w))) / 2 : 0);
+
   /** Where a call card's two top lines have to stop: its buttons sit at the same height as them. */
   const KID_WIDTH = textRight(KID.w, 2) - KID.pad;
   /**
@@ -1223,9 +1228,13 @@
     '<path d="M26 0H0V26" fill="none" stroke="rgba(126,166,204,.055)"/></pattern>' +
     '</defs>' +
     '<rect x="-400" y="-40" width="2000" height="560" fill="url(#topo-grid)"/>' +
-    '<text class="lane" x="24" y="16">channels that call us</text>' +
-    '<text class="lane" x="1016" y="16" text-anchor="end">systems we call</text>' +
-    '<text class="lane" id="topo-lane-kids" x="' + KID.x + '" y="16" opacity="0">the calls we make on it</text>' +
+    // Over the middle of the column each one names, rather than at a hand-written x. The old
+    // numbers were the lane edges of a topology somebody had in front of them at the time — `24`
+    // and a literal `1016` — and a card is placed by dragging it in the designer, so the moment a
+    // lane moved, its label stayed where that reader had left it.
+    '<text class="lane" x="' + laneMid(CHANNELS.map((c) => c.layout.x), CH.w) + '" y="16" text-anchor="middle">channels that call us</text>' +
+    '<text class="lane" x="' + laneMid(SERVICES.map((sv) => sv.layout.x), SV.w) + '" y="16" text-anchor="middle">systems we call</text>' +
+    '<text class="lane" id="topo-lane-kids" x="' + (KID.x + KID.w / 2) + '" y="16" text-anchor="middle" opacity="0">the calls we make on it</text>' +
 
     // Wires first, so the cards sit on top of where they land.
     '<g id="topo-wires">' +
