@@ -124,24 +124,20 @@
     position: relative;
     z-index: 30;
   }
-  /* The core service, drawn: a ring with everything else around it. Small enough to be a mark and
-     not a picture. */
+  /* The application icon, at mark size — assets/antipode-icon.jpeg, cropped to the badge.
+
+     Inline rather than a file because these pages are served as one string read off disk
+     (server.mjs), and there is no static route to hang an image on: 3.5 kB of WebP is cheaper than
+     the route plus the binary write path `writeResult` would need. Regenerate with
+       sips -c 1200 1200 assets/antipode-icon.jpeg --out /tmp/c.png
+       sips -Z 128 /tmp/c.png --out /tmp/m.png && cwebp -q 88 /tmp/m.png -o /tmp/m.webp
+       base64 -i /tmp/m.webp | tr -d '\n' */
   header .mark {
     width: 23px;
     height: 23px;
-    border-radius: 7px;
+    border-radius: 6px;
     flex: none;
-    display: grid;
-    place-items: center;
-    background: linear-gradient(150deg, var(--accent), color-mix(in srgb, var(--out) 65%, var(--accent)));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 1px 3px color-mix(in srgb, var(--accent) 45%, transparent);
-  }
-  header .mark::after {
-    content: '';
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, .94);
+    background: url("data:image/webp;base64,UklGRtINAABXRUJQVlA4IMYNAADQMwCdASqAAIAAPj0aikQiIaEVCgV0IAPEoAuGP3DfSkLX/tOD6OX3Rz6Nxt5rf2A9YToXepV9ADzXPWItI9rHru/B4h/VXmf2VP7nwnmWGZPP3mg+CvNK9OPBBoDeKX/5een6o9hf9futcY1s6Q/T40KN5bugvAiuZw/gVNawy73QX/t1yM9hxmUniMJBPkJLPZnM/ji4L61Sh4zTODILYaWrB+1qrDXHFh7Q4AHTMJeRjEismdHVWQsLYVPk4HixwY/mbsKR4WSLqBB7z1SNBYQN2r2XDmDcqCRW4GKym5ehY62oyXIZRk3vORS0e9P4XT8YzZHjQK8+IORh2nVTpc0O3aRwwySPPVXyPWzvUCIFr4G/7kATcq8dITuZ8UY8aI+P1Sxsyi36QvAjmbOTZKzenLN3bvisC13s3YZbtXEyzzhdSc+pOZF98TdbWbiCOJWAWv3RVt4DkVlb2n4kRt1jXzVRfb/tR/nd0p/I5GGXGJV32+6TpOe71mNznv9z1Zh6ENQR9ylAfn6GeAXYy60vVLBq31q4ezCXNnwZ69pfbp39fAAA/v+ddbvgHE/p36lP/gRN3Da+YZJ0OG6db66Tl/00n6pXxrccPfe6i9ojLgBbegEgE3Sh2jJewlqndIB2H+CBxnj/lJ+evoODlqX0jUukfXKrtoPywVspEXDQNcUrzSrc1GjEK+7ru759dro0EJq8kgbJhWhrxdbjtay0NezS6RuZQPNKHxV+rpe5GPHsjOO7uo3/L3CJrS7XF81s5kdMZqN69atcKNK0y1slET4q+0xazIRy6aVBOzfW04ECAOU92eKKec6Wkdz/e9FNVjaltvzhq6C8e3loajvfUwdBfB6SFeVzfQ/wkEM63noAuJSOdFh1G60AH+x5HVv3wWuBpg1xLQqNSo20epw6IpXW4BvOggl1FkE79fvF9e2uuFdn2ryn+yjgDHlC9IIa0owC3oWEkXD66SmIO6tlmZ2ATvzu0qRR3b7faJcqtSQ0uRKpycU71WH1zlev+/C/f8ELQ9uvm34/2or1bl/xqfHHsYNqfXz+cCo5tkn1i1JLCcA1N3+1jL4dCQNj9K/eqemIAOxkGt6EbREkT2L2S+CMaCZiuZzwARynZUTA/PS67To9hGrficDGo2+sqQLuolmsZy28kwqcHjzxcuR3zeugRF4ixams2uP3Ha9O02oM933H9XmM5LpxqGH1Yth36PdabYUq+LKoeeKWowWw3nOi3vqG6Tlem2qk1qKsB0EYe62PgFS0HkQ0kKfLkCHeI2mfnKEMK4x95gxT19l7m2xiW6ksCQOsYcQDpX1FlZz9+Bj5aRtxseqJ94tcwhJPtTXZSjRMtKPlRje84qOtzZoi+Yud+DBbljKz0GQaEqKwcJbNLcXG1cPNiEKhYgBj5ra422AG4n13eWqEFlI9Kf3Uki5TzvLDYQUxnA5+hFyWtaYXxUvnfC0VFqgsPZhX35VEDAeJGk6wr1x7aBp/v6TQ5YWBBeBjfccDw54RnwoIcK1AHXzPpAeg61BXkQdwRObEcTmw6oQuXOjvCmG1QPX7uz8zeTZnR9Hnn/kyzjnyxyKlGMfltEi+V+oAV16M5ciEoRGfm1NZtcosoLec8kwbvPNDzh8UwlK5IJwSXSxK6bqNE5S4Mtg/4HcVJZWqD+BdvEcT3gnp+frXY0ccZ2yxa tracked decision8ST/tGVcuJ/b2NlRsVGwu6D76JKqAqyJpaLeevf0sD849DEJJNxnX1rNgxUiK1vnGvROKSwAGkIjO5W4hAkFXH2fj9iR3QXSf4xl1hUJsNqJloLJIYt89pvn+o/dwppNrjnB+LC347z2m4whmLnTY1uH+LE6Eq3osn99brJOf2pY9z7Rr2ZdUz0ng8/d3+ix9E9j76ZQ5zzoI++DTNQldqXEwRr4EQ/MaHkG0Wzbp6MepwTyc4BeeImaN65EQ+XSIuSc3EKlqm8jSRRPOpt01xDwUdob0Z59qF4+eGMUTITDkHa7akqkZbDntPckSlNBDgFmzzoELoCuUuW4RqbjtscV9taowxw7FOLXpyGYha6qS2g7l2piipoQlHuh/aZUGFaBYSY7irDl5rz83S6wwUu9n1GVY9IGanSC3T9VCrlu6fydMTGNYf9yrW9vkR7hZYip7hs7JH03HfNWBN04GvWFoDV9wQK84IKxrb2F8AIia4KI3tH/GooZOA6Yh2InpieAG+q6oF8qn9D6McEYmsHwc+AwSw063QaeFsoughk3OuWI812gVuYfsJms78IHjK7Ewa7EAejb+35+7O6cnKaX1cXUX18JEUldPSweXn7XNvfSjG+nsNI2jYQp/SjGKIZuS3xrYsAK4D605eGRg9Ac5zDu2D1yWUX4g+gioqvR/oAGuBbjqhGR17AJyZ78eTKlQTFIn4boCsBAIozEL6DVrn9JXUVMQI1uTsD9y+uBomC0hgBJp5Z7Lmv4tit3i37jVPQb/E+EaA+fY/T05tisd3Gc3s3ubGO9pFv5OLNAWZxz9Ox89Z1f2g/DnUSX/f7L3U5ShauX1m/a tracked decisionwMGCIH/RFBuhuNdJJ1IgcYhkvdjXfxoH0lZWLmZX87Ixq4MARReXBoHMvHHViPzVKo2GXBRXWvf98uhF/xBshwTsegwl1Hk5vz1JStHtXdCaKYCr+rn7keFQjzq/3GizXq/1r8wT3Z+y758CjrBvoKRGi8OG5y14Ch7/m3107CyPi8QG6x0B2NIzharu+ZntnI8gP8HLn7wtA/CPfutoCPIlNRFTPAtfLNIpVCUVacCbUvyfWUsElXZGH7jOO6jB7AfVbRPUh9flvq45EO/vGJATsjkJo7wAb2YNGDnNQUYZwya2GGVvTcOoNpB7FN+PeoMxZMYUZBYgUI8eVGDLUCE+4RhQvEd34FlLEHmYER+/eHnN9IILJ/oepxZ08G+fxlgLn1AKM5O4wSY2e2hs2DNiSRdaK2sRuLgAtK4JIJISheAt3zK6WulP13yuNk1HLuZVib+O4TIpWuotDpm9Q+s8YbUu7dFD31sFSOxalnPrQvbQfY2joFTCO7cyvkAsXr8+f2p3KBXgJupbIcHJCYjNSOKWF29QuvFoM1X1pb2sX7PEJO8rdyU0O/05kEpFF2zYzVYuYYjaBcauKFZYy0uS8XifGIsNs3DscYl0bjqm7gTr7/ZwYBVEDNSDmVe8KbIEF/MLgyGV3aW4fT7OiNWsLL3JRKwmf0ya56vxnGOyWsRb+slU5nuhgIXkdWOpobIorhGWXeBNKKnG3pct1SDxDsJk2mukBiZydh7srEEH8NPJkV+ge9atKV3o66Ar8+djs8nPZODVftEtAxIjiha+107n76Y7Q3dJUtAQGmlh+RfLDj9z8OyoeHK0PKUR58Gd6tmQnXQsAc/2InabbEdxCqaSZR/VtyLhLw3dvtD9YwUdfWgyXOaGf/gVISs7+LwosJLaFj+Z3MAC5RWmmVcDv6RA3cC3x5Rkmx5ACImER37rHsmY0PAipLG1yP4Vwrlon8B4bRIXihyArqvihd+wqpuZeDFsg73KL6Mzr6I5zNvtMVZ1T8YVPS0KKin29xy9QvruMnR0L9UDoG9H/cY9+IycQsmpLvzG9MRB8hf6seG73+g44KmYAuERupIdSTO1vGYwshzi1zdbjGc1c3lnRjWPgC4g2vfRhA0bs7/sqKzNKN6AvMJ7M6jnh5xAUDcazF4dbwtZEUZC+inJfbzcf1y2tj53uHJfnPahBwxjgZ5eomd01tdy0cZ2dQ5/4qwcNnmuFQYq1KM5ceU29ZmJ5lnZjVx8RwMm/EGqUJ9V9fmdJDGdAWimvj/RqXZ7F6RNsECC3T3mhEkWZzPYz31g3CEwrXWncB9B9nK4ehh+9yUvO82YiKjw3HqPRIib5WYauXWHynmZ2G7J0hu+JEI5BX0JKOd6xfMA1K2PzutE3DwMsyHXnNlm/g9ADAb3fgLq7fZyOaxyeYb5xxPHgKLxhEzP3kmnLRFZVLIMzLN9ZWql36/1S+0Mh+fDWaa tracked decision3vvNELQx80AwnJGuDx5PzylISQof7MN1CFq4m8jo/piUvcnpY6plu3+eMWL5Zn1tNzHQiBOHTQxzjlL4fhdPJfCzzDtfKrbsX8+IPE40U+atbiCMSWVOa3SF/pbzobh0KS3GmPFzoQX6NIsM+RxmdjxWgZMBYYRXlJqcUa5BsG1olnOmxhrhee0YHeTNGh4mGDkj1+IHw1+jJx96VRUOiaq2bUZ4AjJM+ivZtLNytjxEzQ/uQEp8QT8x9pTfXvy1iMc04O/SpdJF3iyHqHPo4ka7g5AdU8Xfq+rU4xoi0Fh4YpHLnsKjsNMpcs8yzhLV3nAgFwBzGP/v+vaROSmuzUXycSG9HnzDyAe4Z+4BiuVupgbIR8WyO/LXzePKhjQ4zydBpNcqk6xHF7Hq/P1drUqbt3Al539rnV60f3VEHLIt6OcJE4t6bMv9GkzvaC+iVxNif/aA+h/5+R85AHyIrvYUiaajQPRpQTNdFLscq1TsjsI3+9Y8XHbC43aUG7acs1Pl4HfYQjicz3nXLWyvmmjOx9EsLbEhVXw2d2oJYlxWMgsda6JtWotxSFlyPws+2C/LsvR/4mgsjELBZVJTGJpinFhGourDVEi2EHpjs3wy2G6xHi6Mve51zWInYiZXnes9M/pWOHfqJvYAH6z7MV3gy2JPUCF5hYtB0UAAAA") center / cover no-repeat;
   }
   header h1 { font-size: 14px; margin: 0 6px 0 3px; letter-spacing: -.01em; font-weight: 650; white-space: nowrap; }
   header h1 span { color: var(--muted); font-weight: 400; }
@@ -292,7 +288,16 @@
   .splitter::after { content: ''; position: absolute; inset: 0 -4px; }
   body.resizing { cursor: col-resize; user-select: none; }
 
-  .inspector { background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
+  /* One scroll, with two bands that stay put inside it. It used to be three boxes where only the
+     middle one scrolled, which put the scrollbar *inside* the panel: the sections lost a gutter's
+     width to it and the head and foot did not, so the name, the key and `Remove service` all ran
+     wider than everything they were about. The panel scrolls now and they stick to its edges, so
+     one gutter is taken out of one box and every band is the same width as every other. */
+  /* `scrollbar-gutter` so the gutter is the same whether this panel scrolls or not: with the
+     scrollbar always shown, a service that overflows and a transport that does not would otherwise
+     lay their fields out 15px apart, and switching between two cards would shift the whole column.
+     Reserves nothing where scrollbars are overlays, which is most machines. */
+  .inspector { background: var(--bg); display: flex; flex-direction: column; overflow: auto; scrollbar-gutter: stable; }
 
   h2.section {
     font-size: 10.5px;
@@ -658,14 +663,21 @@
   .ok { color: var(--ok); }
 
   /* ---- the panel on the right ---------------------------------------------------------------
-     Three bands, and only the middle one scrolls. What is selected stays named at the top however
-     far down its seed state you are, and the one button that destroys the thing stays at the
-     bottom instead of being the reward for scrolling to the end. */
+     Three bands, and only the head holds still: what is selected stays named at the top however far
+     down its seed state you are. It is `sticky` inside the panel's own scroll rather than a box
+     beside it — see `.inspector` — so every band is one width. */
   .panel-head {
     flex: none;
+    position: sticky;
+    top: 0;
+    z-index: 2;
     padding: 12px 16px 13px;
     background: var(--card);
-    border-bottom: 1px solid var(--line);
+    border: 1px solid var(--line);
+    /* The panel's top edge is the window's, so there is nothing up there to round away from. The
+       other two corners are a band's corners, the same as every band under it. */
+    border-top: 0;
+    border-radius: 0 0 var(--r-xl) var(--r-xl);
   }
   .panel-head .top { display: flex; align-items: center; gap: 8px; min-height: 20px; }
   .eyebrow {
@@ -713,8 +725,10 @@
     padding: 1px 7px;
   }
   .panel-body {
-    flex: 1;
-    overflow: auto;
+    /* As tall as what is in it and no taller. It used to grow into whatever the head and foot left,
+       to hold the foot down on the bottom edge; the foot is not a band any more and belongs under
+       the last section rather than at the far end of an empty column. */
+    flex: none;
     padding: 14px 16px 20px;
     display: grid;
     gap: 11px;
@@ -722,14 +736,53 @@
   }
   .panel-body > label.field, .panel-body > .switch, .panel-body > .box, .panel-body > .inline { margin-bottom: 0; }
   .panel-body > p { margin: 0; }
+  /* A group is a band of the panel, not a card floating on it.
+     The head is a band the full width of the panel and the groups under it were cards inset from
+     both edges, so the two things a panel is made of never agreed on where its left edge was. The
+     groups take the whole width now — the body's 16px is cancelled on them and spent inside them
+     instead, which lines their titles and rows up with the name and the key above. Everything that
+     is a control rather than a group (a field, a toggle, a codebox) keeps the inset: those are
+     things standing on the panel, and a band the width of the window for one checkbox would be a
+     drum roll for a toggle. The foot is a band already, so it becomes one of these by saying
+     nothing new. */
+  .panel-body > .sect {
+    margin-inline: -16px;
+    /* Rounder than the rows inside it (9px), so the band reads as the thing that holds them rather
+       than a bigger one of them. The corners are the only place the panel's own colour gets in
+       between two bands, which is what keeps a column of them from reading as one long box. */
+    border-radius: var(--r-xl);
+    box-shadow: none;
+  }
+  .panel-body > .sect > summary { border-radius: var(--r-xl); padding-inline: 16px; }
+  .panel-body > .sect[open] > summary { border-radius: var(--r-xl) var(--r-xl) 0 0; }
+  .panel-body > .sect > .sect-body { padding-inline: 16px; }
+  /* A control that is not inside a group answers to the panel's edges rather than to a group's, so
+     its box is a band's width too — one `kind` picker on the panel and one `host` field inside a
+     band are at two different levels, and the level is what the width says. Only the box moves: the
+     label above it and the hint under it stay on the text line, which every other word in the panel
+     is also on. */
+  .panel-body > label.field > input,
+  .panel-body > label.field > select,
+  .panel-body > label.field > textarea { width: calc(100% + 32px); margin-inline: -16px; }
+  .panel-body > .switch,
+  .panel-body > .codebox { margin-inline: -16px; padding-inline: 16px; }
+  /* Not a band: a button under the last one. Pinned to the bottom edge it was a red button held in
+     front of you for the whole of an edit — always the nearest thing to the pointer, and the one
+     thing in the panel nobody is looking for. In a card of its own it was worse: a band the width
+     of the panel, drawn like a section, for one button that is not a section. So it scrolls with
+     everything else and stands on the background, a gap under the last group, on the right — where
+     the column ends rather than where a row starts, leaving the left margin the eye goes to first
+     for the things you came here to read. */
+  .panel-body:has(+ .panel-foot) { padding-bottom: 0; }
   .panel-foot {
     flex: none;
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 8px;
-    padding: 10px 16px;
-    border-top: 1px solid var(--line);
-    background: var(--card);
+    /* The same 11px the groups above are spaced by, so it belongs to the last one rather than
+       floating between it and the bottom of the panel. */
+    padding: 11px 16px 20px;
   }
   .panel-foot .said { flex: 1; font-size: 11px; color: var(--faint); }
 
@@ -2100,12 +2153,14 @@
   // ---------------------------------------------------------------------------------------------
 
   /**
-   * Three bands, and only the middle one moves.
+   * Three bands, and the head is the one that holds still.
    *
-   * The panel used to be one scroll: the name of the thing you were editing left the top of it as
-   * soon as you opened a seed state, and the button that removes the thing was whatever happened to
-   * be at the end. Pinning the first and the last means the two questions you ask a panel — *what am
-   * I looking at* and *get rid of it* — are answered from wherever you have scrolled to.
+   * The name of the thing you are editing used to leave the top of the panel as soon as you opened
+   * a seed state, which is the one question a panel has to be able to answer from anywhere: *what
+   * am I looking at*. So the head is `sticky` — inside the panel's own scroll rather than a box
+   * beside it, so all three bands share one scrollbar and one width. The foot is not: `Remove
+   * service` is the panel's one destructive act and it can be at the end, where you arrive on
+   * purpose rather than pass on the way.
    */
   function renderInspector() {
     const panel = clear($('inspector'));
