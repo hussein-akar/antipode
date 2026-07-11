@@ -150,6 +150,11 @@
     --slow: #ffc25c;
     --down: #ff5d6e;
     --beam: #5cb8ff;
+    /* `beam` is the colour of a call in flight: every dot on a wire, the triangle that sends one,
+       the `in` count, a card lit as one lands. So a *lamp* in that same blue read as "traffic here"
+       rather than "a rule claims some of this system's calls" — the one state on the map that is
+       about configuration and not about a request. Purple is nothing else on this page. */
+    --rule: #b98cff;
     margin: 16px 16px 0;
     padding: 0;
     overflow: hidden;
@@ -190,7 +195,7 @@
   section.topo .key.live { color: var(--live); }
   section.topo .key.slow { color: var(--slow); }
   section.topo .key.down { color: var(--down); }
-  section.topo .key.rule { color: var(--beam); }
+  section.topo .key.rule { color: var(--rule); }
   section.topo .key span { color: var(--tmuted); }
   section.topo button.tbtn, section.topo a.tbtn {
     font: inherit;
@@ -392,7 +397,7 @@
   .topo .is-down .card { fill: rgba(255, 93, 110, 0.07); stroke: rgba(255, 93, 110, 0.55); }
   .topo .is-down .nm { fill: #ffb3bb; }
   .topo .is-down .btn.power .ic { stroke: var(--down); }
-  .topo .is-rule .led { fill: var(--beam); }
+  .topo .is-rule .led { fill: var(--rule); }
   .topo .edge.is-down { stroke: rgba(255, 93, 110, 0.5); stroke-dasharray: 4 5; }
   .topo .edge.is-slow { stroke: rgba(255, 194, 92, 0.4); stroke-dasharray: 1 4; }
   .topo .btn circle { fill: rgba(140, 180, 220, 0.07); stroke: rgba(126, 166, 204, 0.22); }
