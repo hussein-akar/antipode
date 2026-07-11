@@ -1212,12 +1212,14 @@
       '<text class="tel" x="' + textRight(SV.w, 3) + '" y="27" text-anchor="end" id="count-' + s.key + '"></text>' +
       '<text class="tel" x="31" y="45" id="tel-' + s.key + '">' + s.sub + '</text>' +
       '<title>' + s.key + ' — ' + ENDPOINTS[s.key].length + ' endpoint' + (ENDPOINTS[s.key].length === 1 ? '' : 's') +
-      '. Click to see them; the first button opens what it holds, the power button takes the whole ' +
-      'system down, the clock makes it slow.</title>' +
+      '. Click to see them; the first button opens what it holds, the power button breaks the whole ' +
+      'system, the clock makes it slow.</title>' +
       // What it holds, before the two ways to break it: a system is a world first and a failure
       // second, and the card said nothing at all about the world until now.
       button('state', btnX(SV.w, 0, 3), SV.h / 2, STACK, s.name + ': what it holds') +
-      button('power', btnX(SV.w, 1, 3), SV.h / 2, POWER, s.name + ': down / live') +
+      // `broken`, not `down`: what it answers with is the Status picker's to say, and that list runs
+      // from 503 to 422 — a system refusing a document is not a system that is off.
+      button('power', btnX(SV.w, 1, 3), SV.h / 2, POWER, s.name + ': broken / live') +
       button('slow', btnX(SV.w, 2, 3), SV.h / 2, CLOCK, s.name + ': slow / live') +
       '</g>').join('') +
 
@@ -1262,7 +1264,7 @@
     '<text class="ep-who" x="' + KID.pad + '" y="36">' + endpoint.caller + '</text>' +
     '<text class="ep-stat" x="' + KID.pad + '" y="50">not called yet</text>' +
     '<title>' + endpoint.method + ' ' + endpoint.path + ' — ' + endpoint.caller + '. ' + endpoint.note + '</title>' +
-    button('power', btnX(KID.w, 0, 2), 29, POWER, endpoint.path + ': down / live') +
+    button('power', btnX(KID.w, 0, 2), 29, POWER, endpoint.path + ': broken / live') +
     button('slow', btnX(KID.w, 1, 2), 29, CLOCK, endpoint.path + ': slow / live') +
     '</g>';
 
