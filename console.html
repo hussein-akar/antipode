@@ -207,9 +207,11 @@
      it — same border, same height — and pays for the glyph with square padding, because a cog in a
      box sized for `Reset counts` reads as a button somebody forgot to label. */
   section.topo a.tbtn { display: inline-flex; align-items: center; text-decoration: none; padding: 4px 6px; }
-  /* `.hint` below takes a whole line of its own, so the heading's line has room for exactly one more
-     thing — and `margin-left: auto` puts it in the corner without anything being positioned or
-     measured. */
+  /* The heading's line holds the heading and this, nothing else: `margin-left: auto` puts it in the
+     corner, and `.right` below claims a whole line of its own, so there is never a third thing
+     competing for the row. Until recently a paragraph of instructions did that job — every button on
+     the map carries its own tooltip, so a sentence restating all of them was one more thing to keep
+     true and nothing to learn from. */
   section.topo .bar > a.cog { margin-left: auto; }
   section.topo a.tbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   section.topo button.tbtn[aria-pressed="true"] { color: var(--slow); border-color: rgba(255, 194, 92, 0.45); }
@@ -510,21 +512,7 @@
     <a class="tbtn cog" href="/__admin/designer" target="_blank" title="the designer — where these cards, their endpoints and their state are configured" aria-label="designer">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.21 10.02L22.21 13.98L19.65 13.98L18.81 16.01L20.62 17.82L17.82 20.62L16.01 18.81L13.98 19.65L13.98 22.21L10.02 22.21L10.02 19.65L7.99 18.81L6.18 20.62L3.38 17.82L5.19 16.01L4.35 13.98L1.79 13.98L1.79 10.02L4.35 10.02L5.19 7.99L3.38 6.18L6.18 3.38L7.99 5.19L10.02 4.35L10.02 1.79L13.98 1.79L13.98 4.35L16.01 5.19L17.82 3.38L20.62 6.18L18.81 7.99L19.65 10.02Z"/><circle cx="12" cy="12" r="3.3"/></svg>
     </a>
-    <p class="hint" id="topo-hint">
-      Click a system to fan out <b>the calls we make on it</b> — the power button breaks one (or the
-      whole system) and the clock slows it, each asking <b>how</b> as you press it. On a channel the loop
-      says <b>how many go</b>, the sliders say <b>what one carries</b>, and the triangle sends them —
-      including on <b>Custom call</b>, which sends any method and any path on the app you like.
-    </p>
     <div class="right">
-      <!-- What this page is doing, before anything it is showing. It was a bare dot at the far end
-           of the row, next to the button that stops it, which said what it was to whoever already
-           knew — and to everybody else it was a fifth lamp in a row of four. It has the name of the
-           thing it is now, and a rule after it, because the difference between this dot and the
-           four beyond it is the difference between the page and the map: a lamp reading `Live` is
-           worth nothing if the poll that drew it has stopped. -->
-      <span class="beat" title="polling /__admin/requests — grey when paused"><i id="topo-beat"></i><span>Polling</span></span>
-      <i class="sep"></i>
       <!-- The lamps a card can show, and nothing else. The status a break answers with and the
            delay a slow one waits used to be two pickers here, one decision for the whole map. They
            are on the card now — pressing its power or clock button asks — because a switch set
