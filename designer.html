@@ -624,7 +624,10 @@
      made it a question — see `.named` in the collection drawer. */
   .cols.naming { grid-template-columns: minmax(240px, 2fr) minmax(150px, 1fr); }
   .cols.naming.named { grid-template-columns: minmax(240px, 2fr) minmax(150px, 1fr) minmax(140px, 1fr); }
-  .cols.shaping { grid-template-columns: minmax(230px, 1.2fr) minmax(130px, 1fr) minmax(230px, 1.8fr); }
+  /* A picker whose options are sentences, and a short name. `Columns` used to be the third of
+     these and stretched the row to the drawer's full width for a comma list nobody has to write;
+     it is in the overrides band now, and these two cap out instead of growing. */
+  .cols.shaping { grid-template-columns: minmax(230px, 320px) minmax(150px, 220px); }
 
   .grid2, .grid3, .cols { align-items: start; }
   @supports (grid-template-rows: subgrid) {
@@ -2998,9 +3001,35 @@
      * in place on every keystroke and the box you are typing into is never one of the casualties.
      */
     const routeChip = keyChip('', 'what reads and writes these records');
+
+    /**
+     * The shape, drawn rather than described.
+     *
+     * `list` and `map` are the one genuinely new idea in this drawer, and the hint under the picker
+     * argued for why the question exists instead of saying what the two answers look like. Nobody
+     * seeing it for the first time knows what a map is, and the id makes it worse: on a list it is
+     * a field *inside* the record and on a map it is the key the record is filed *under*, which is
+     * two meanings behind one word. One line of the state file says both at a glance.
+     *
+     * Built from the path and the id as they stand, so it is this collection's own JSON and not an
+     * example of somebody else's — and rewritten from `restate` on every keystroke, along with the
+     * title and the route, for the reason that function exists at all.
+     */
+    const shapeChip = keyChip('', 'what this collection writes into data/' + service.key + '.json');
+    const shapeExample = () => {
+      const leaf = String(collection.at || '').split('.').filter(Boolean).pop() || 'records';
+      const id = collection.id || 'id';
+      // The key is angle-bracketed on a map because it is a *value* there — an accountId standing
+      // where a property name goes — and quoted-and-named on a list because it is a field.
+      return collection.shape === 'map'
+        ? '"' + leaf + '": { "<' + id + '>": { \u2026 } }'
+        : '"' + leaf + '": [ { "' + id + '": "\u2026", \u2026 } ]';
+    };
+
     const restate = () => {
       $('drawer-title').textContent = service.name + ' - ' + (collection.label || collection.key);
       routeChip.textContent = '/__admin/state/' + service.key + '/' + (collection.key || '\u2026');
+      shapeChip.textContent = shapeExample();
       sayKey();
     };
 
@@ -3083,12 +3112,37 @@
         commit(false);
       }, {
         mono: true,
-        hint: 'a dotted path into this service\'s own state \u2014 customers, or regions.de.customers. Its last segment names the route and the table.',
+        // What this field is for, and nothing about what it derives: the route it makes is on the
+        // chip directly under it, and the `Key` box explains itself in its own hint on the day it
+        // has to appear. Saying all three here was asking somebody to hold a path, a URL and a
+        // heading in mind to fill in one box.
+        hint: 'where these records sit in data/' + service.key + '.json \u2014 customers means state.customers, which is the same state an endpoint reads. Nest it as deep as you like: regions.de.customers.',
       }),
       labelBox,
     );
     if (pinned) showKeyBox();
     restate();
+
+    /**
+     * What a blank `Columns` box already means, put where blank is.
+     *
+     * It was a hint saying "blank uses the fields" about fields three hundred pixels further down,
+     * so an empty box read as one nobody had got to yet. `columnsFor` in lib/collections.mjs is the
+     * rule: the names you typed, or the fields capped at five, or the keys of whatever record turns
+     * up first. Showing the answer it would give makes blank a decision rather than an omission —
+     * and makes the cap something you can see instead of something you discover at column six.
+     */
+    const derivedColumns =
+      collection.readOnly || !collection.fields.length ? null : collection.fields.map((one) => one.name).slice(0, 5).join(', ');
+    const columnsHint = collection.readOnly
+      ? 'what the table shows. Read-only, so there is no add form to take them from \u2014 name them here.'
+      : collection.fields.length > 5
+        ? 'what the table shows. Blank shows the first five fields; name them here to show the rest.'
+        : 'what the table shows; blank uses the fields';
+
+    /** The one control that decides whether there is a form at all, so it stands with the form and
+     *  not between two expression boxes that have nothing to do with it. */
+    const readOnly = toggle('Read-only', collection.readOnly, (value) => { collection.readOnly = value; redraw(true); }, 'a table to look at; the app writes it, not you');
 
     const body = clear($('drawer-body'));
     body.append(
@@ -3100,35 +3154,55 @@
         picker('Shape', collection.shape, SHAPES, (value) => { collection.shape = value; redraw(true); }, {
           hint: 'an empty seed cannot say which, and guessing wrong puts the first record where nothing reads it',
         }),
-        field('Id field', collection.id, (value) => { collection.id = value; commit(false); }, {
+        // Not `Id field` on a map, because on a map it is not a field: it is the property name the
+        // record is filed under, and `build` takes it back out of the value (lib/collections.mjs).
+        // A field declared with this name would vanish from every record and nothing would say why.
+        field(collection.shape === 'map' ? 'Key name' : 'Id field', collection.id, (value) => { collection.id = value; restate(); commit(false); }, {
           mono: true,
-          hint: collection.shape === 'map' ? 'what to call the key in the form' : 'the field that identifies a record',
+          hint: collection.shape === 'map'
+            ? 'what to call the key in the form. It is the key, so it is not stored inside the record.'
+            : 'the field that identifies a record',
         }),
+      ),
+      h('div', { class: 'keyline derives' }, shapeChip),
+      /**
+       * The three that have an answer already.
+       *
+       * `Columns`, `Mint an id with` and `The record` all derive something sensible from what is
+       * above them — the fields, a random uuid, the form's own answers — and all three sat in rows
+       * of the same weight as the four that genuinely have to be answered. Seven boxes with nothing
+       * separating the necessary from the optional is the whole of what made this drawer hard to
+       * read cold. A band rather than a fold, because folding here is for the things a config
+       * accumulates and a setting is not a list — see `fixedBox`.
+       */
+      fixedBox('When the defaults are wrong', [
         field('Columns', collection.columns.join(', '), (value) => {
           collection.columns = value.split(',').map((column) => column.trim()).filter(Boolean);
           commit(false);
-        }, { mono: true, hint: 'what the table shows; blank uses the fields' }),
-      ),
-      h(
-        'div',
-        { class: 'grid2' },
-        expression('Mint an id with', collection.newId ?? '', (value) => { collection.newId = value || null; commit(false); }, {
-          service: service.key,
-          placeholder: 'derived("' + service.key + '", values.lastName)',
-          hint: 'used when a record is added without one. A derived id is the same on every run; a random one is not.',
-        }),
-        jsonArea('The record itself', collection.value, (value) => { collection.value = value; commit(false); }, {
-          rows: 2,
-          hint: 'optional. Leave blank and the record is the form\'s answers. Set it when the record is not an object of fields \u2014 a list of labels, say.',
-        }),
-      ),
-      toggle('Read-only', collection.readOnly, (value) => { collection.readOnly = value; redraw(true); }, 'a table to look at; the app writes it, not you'),
+        }, { mono: true, placeholder: derivedColumns ?? 'the keys of the first record', hint: columnsHint }),
+        h(
+          'div',
+          { class: 'grid2' },
+          expression('Mint an id with', collection.newId ?? '', (value) => { collection.newId = value || null; commit(false); }, {
+            service: service.key,
+            placeholder: 'derived("' + service.key + '", values.lastName)',
+            hint: 'used when a record is added without one. A derived id is the same on every run; a random one is not.',
+          }),
+          // `The record itself` read like the box the record goes in, which is why its hint had to
+          // open by taking the label back. The name says when to reach for it instead.
+          jsonArea('The record, when it is not the answers', collection.value, (value) => { collection.value = value; commit(false); }, {
+            rows: 2,
+            hint: 'leave blank and a record is the form\'s answers. Set it when a record is not an object of fields \u2014 a list of labels, say.',
+          }),
+        ),
+      ]),
     );
 
     if (collection.readOnly) {
-      body.append(h('p', { class: 'muted', style: { fontSize: '12px' } }, 'Read-only, so there is no add form to describe. The table still shows whatever the app writes there.'));
+      body.append(readOnly, h('p', { class: 'muted', style: { fontSize: '12px' } }, 'Read-only, so there is no add form to describe. The table still shows whatever the app writes there.'));
     } else {
       body.append(
+        readOnly,
         h('div', { class: 'rowhead' }, h('h2', { class: 'section' }, 'fields on a record')),
         collection.fields.length
           ? fieldsTable(collection, redraw)
