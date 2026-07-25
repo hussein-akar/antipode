@@ -3989,7 +3989,7 @@
               h(
                 'header',
                 {},
-                h('b', {}, mutation.op + (mutation.each ? ' \u00b7 once per element' : '')),
+                h('b', {}, mutation.op + (mutation.each ? ' \u00b7 once per element' : '') + (mutation.afterMs ? ' \u00b7 ' + mutation.afterMs + 'ms later' : '')),
                 h('button', { class: 'danger tiny', type: 'button', onclick: () => { respond.mutate.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'Remove'),
               ),
               picker('Operation', mutation.op, ops, (value) => { mutation.op = value; renderDrawer(service, endpoint); commit(false); }),
@@ -4030,13 +4030,20 @@
                   }),
               expression('Only when', mutation.when ?? '', (value) => { mutation.when = value || null; commit(false); }, {
                 service: service.key,
-                hint: mutation.each ? 'optional, judged per element' : 'optional',
+                hint: mutation.afterMs
+                  ? 'optional, judged when the timer fires rather than now'
+                  : mutation.each ? 'optional, judged per element' : 'optional',
+              }),
+              // Last, because it is the sentence's final clause and the rarest thing in the box.
+              field('After', mutation.afterMs ?? 0, (value) => { mutation.afterMs = Number(value) || 0; renderDrawer(service, endpoint); commit(false); }, {
+                type: 'number',
+                hint: 'ms. 0 changes it with the answer; anything else is a timer \u2014 the world is read again when it fires, and a restart drops it.',
               }),
             ),
           )
         : [h('div', { class: 'empty' }, 'Nothing changes. Add one to make this endpoint stateful.')],
       () => {
-        respond.mutate.push({ op: 'set', target: 'state.', value: null, when: null, each: null, as: null });
+        respond.mutate.push({ op: 'set', target: 'state.', value: null, when: null, each: null, as: null, afterMs: 0 });
         renderDrawer(service, endpoint);
         commit(false);
       },

@@ -452,6 +452,24 @@ one mutation per account, typed out, agreeing with a four-template config and qu
 with a five-template one. `when` is judged per element, so "for each of these, if it is still open,
 close it" is one change rather than a filter in the list expression.
 
+**`afterMs` makes the change happen later**, which is what the systems that answer `202` and finish
+the work afterwards are made of:
+
+```json
+{ "op": "merge", "afterMs": 10000, "target": "state.fees[body.reference]",
+  "when": "state.fees[body.reference].status == 'REQUESTED'",
+  "value": { "status": "CHARGED", "chargedAt": "{{ now() }}" } }
+```
+
+The world is read again when the timer fires rather than held from the call — a store re-reads its
+file whenever it changes, so the state this call saw may have been replaced by a hand-edit or a
+reset, and writing into the old one would land in an object nothing persists. The request and any
+`let` names are carried across, so the change means the same fee it meant when the `202` went out.
+`when` is judged then too, which is the useful half: *charge it, unless somebody already has*.
+
+A pending change dies with the process, exactly as a delayed `emit` does. Work that has to survive a
+restart needs something durable, which this is not.
+
 An emit with `afterMs: 0` is awaited, so a broker that is down is in the log before the response goes
 out; a delayed one is a timer.
 
