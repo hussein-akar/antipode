@@ -217,7 +217,12 @@
      reading it, and a lamp saying `Live` two items along means nothing if this one has stopped. */
   section.topo .beat { display: inline-flex; align-items: center; gap: 5px; color: var(--tmuted); }
   section.topo .key { display: inline-flex; align-items: center; gap: 5px; }
-  section.topo .key i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  /* The same lamp the map draws, so the legend is a sample of the thing it names rather than a
+     smaller, flatter cousin of it. The map's LEDs glow through `#topo-glow` — a 2.4 Gaussian merged
+     under the source — which is an SVG filter and these are HTML, so the halo is a `box-shadow` at
+     roughly the blur that sigma comes out at. `currentColor` on both means the four keys below set
+     the hue once and the dot and its glow follow. */
+  section.topo .key i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 5px currentColor; }
   section.topo .key.live { color: var(--live); }
   section.topo .key.slow { color: var(--slow); }
   section.topo .key.down { color: var(--down); }
