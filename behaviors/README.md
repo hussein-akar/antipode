@@ -2,22 +2,36 @@
 
 Empty on purpose. This is where **behaviour packs** go — and none of them belong to Antipode.
 
-The engine is declarative and reaches a long way: rules, templates, state, idempotency, callbacks,
-emitted messages. It does not reach everywhere. Some stand-ins are genuinely programs — a ledger
-whose available balance is `balance - held` across two other systems, a hold checked against it and
-refused with a sentence, a fee that answers `202` now and publishes `CHARGED` ten seconds later.
-Writing those as a thousand lines of JSON expressions would be a worse artefact than writing them as
-a hundred lines of JavaScript, and pretending otherwise is how config formats turn into bad
-programming languages.
+This file used to argue that some stand-ins are genuinely programs, and gave three examples: a
+ledger whose available balance is `balance - held` across two other systems, a hold checked against
+it and refused with a sentence, a fee that answers `202` now and publishes `CHARGED` ten seconds
+later. All three are in `presets/myservice.json` now, in config, and that preset is the six systems
+that made the argument in the first place. The engine grew `each`, `let` and delayed changes, and
+what was left of the case for handwriting an *answer* went with them.
 
-So a pack publishes **named handlers**, and an endpoint in the config points at one:
+So the line is somewhere else, and it is worth stating plainly: **a pack is for what is not an
+answer.**
+
+- **Acting on the world outside this process.** Uploading to a presigned URL, writing to a real
+  database, rendering a PDF, winding the app's clock back with SQL. An expression reads and writes
+  the state in `data/`; that is the whole of what it can touch.
+- **Making the traffic that comes *in*.** A document simulator with a seeded RNG, scenario axes and
+  a corpus of names is a test-data generator wearing a channel's clothes. It publishes a
+  **generator** rather than a handler, and it belongs in code for the same reason a fixture factory
+  does.
+- **Admin routes a product brings with it.** Putting an account back to a known balance, charging a
+  pending fee by hand, building one customer across four systems at once.
+- **An answer that has to call something else on the way.** The engine can send a message and change
+  the world; it cannot yet make a request and use what comes back. Until it can, that one is code.
+
+An endpoint still names a handler the same way, and everything *around* it is still config — the
+path, the port, the latency, where it sits on the map, which faults reach it:
 
 ```json
-{ "method": "POST", "path": "/api/holds", "behavior": "myservice/holds.hold" }
+{ "method": "POST", "path": "/api/documents", "behavior": "mine/documents.upload" }
 ```
 
-Everything *around* the handler is still config — the path, the port, the latency, where it sits on
-the map, which faults reach it, what the console says about it. Only the answer comes from code.
+Before writing one, try the config. The four bullets above are a shorter list than they look.
 
 ## A file, or a directory
 

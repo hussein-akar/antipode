@@ -25,11 +25,17 @@ how far the config alone reaches.
 curl -X POST localhost:8090/__admin/config/presets/starter/apply
 ```
 
-A product whose systems the config genuinely cannot describe ships a **behaviour pack** from its own
-repository and mounts it in — a directory under `behaviors/` with an `index.mjs` and, usually, a
-`preset.json` beside it. `myservice/antipode-pack/` is the worked example: six stateful systems, four
-intake channels and an movement feed, in the repository of the service they stand in for.
-See [`behaviors/README.md`](behaviors/README.md).
+`presets/myservice.json` is the longer demonstration: six stateful systems for one product — customer
+search that can auto-register, an account master that invents a customer's accounts and registers
+them with the ledger, a ledger, holds checked across it, a fee that answers `202` and charges itself
+ten seconds later — and no JavaScript in any of them either. They were handwritten modules until the
+engine could answer them.
+
+A product that needs more than an answer ships a **behaviour pack** from its own repository and
+mounts it in — a directory under `behaviors/` with an `index.mjs` and, usually, a `preset.json`
+beside it. That is for acting on the world outside this process (a presigned URL, a real database, a
+PDF), for generating the traffic that comes *in*, and for admin routes a product brings with it. See
+[`behaviors/README.md`](behaviors/README.md).
 
 ## Why not a canned stub
 
@@ -202,6 +208,343 @@ it — these stay because a container is sometimes the only thing you can reach.
 | `ANTIPODE_KAFKA_BROKER` | `kafka:9092` | the fallback for a `kafka` transport that names none |
 | `ANTIPODE_APP_URL` | `http://host.docker.internal:8080` | the fallback for `core.baseUrl` |
 | `ANTIPODE_S3_CONNECT` | `host.docker.internal:9000` in compose | where to reach the object storage the app's presigned URLs name; unset, the URL's own host |
+
+## A world, step by step
+
+Everything below is one world, built from nothing, one feature at a time. Each step is a `curl` you
+can paste and a line about where the same thing lives in the designer. Nothing here needs a
+behaviour pack; the finished world is the shape of `presets/starter.json` with more of the engine
+showing.
+
+Start empty and keep the server running:
+
+```bash
+curl -X POST localhost:8090/__admin/config/presets/empty/apply
+```
+
+Every `/__admin/config/…` route answers with the whole document and what validating it said, so add
+` | python3 -m json.tool` when you want to read one, and `-o /dev/null -w '%{http_code}\n'` when you
+do not. Routes are live on the next request; nothing needs a restart.
+
+### 1. A system your service calls
+
+```bash
+curl -X POST localhost:8090/__admin/config/services -H 'Content-Type: application/json' -d '{
+  "key": "ledger", "name": "Ledger", "sub": "balances · payments",
+  "seed": { "currency": "EUR", "defaultBalance": "1000.00", "provisionUnknown": true,
+            "accounts": {}, "payments": {}, "fees": {} }
+}'
+```
+
+`key` names its state file (`data/ledger.json`), its fault rules and its row in the log. `seed` is
+the world it starts in — copied to that file on first use and on every reset, and read by every
+expression on this service as `state`.
+
+*In the designer:* drag **External service** onto the right-hand lane, name it, write the seed.
+
+### 2. An endpoint that answers out of the state
+
+```bash
+curl -X POST localhost:8090/__admin/config/services/ledger/endpoints -H 'Content-Type: application/json' -d '{
+  "method": "GET", "path": "/api/accounts/{accountId}",
+  "note": "read · available is balance minus what is held",
+  "respond": { "status": 200, "body": {
+    "accountId": "{{ params.accountId }}",
+    "available": "{{ decimal(amount(cents(state.accounts[params.accountId].balance ?? state.defaultBalance) - cents(state.accounts[params.accountId].held ?? 0))) }}",
+    "currency": "{{ state.currency }}"
+  } }
+}'
+
+curl localhost:8090/api/accounts/acc-1001
+```
+
+`{id}` matches one segment, `{id:uuid}` only a UUID, `{n:int}` only digits, `{rest:*}` the remainder
+including slashes. Money never goes through a float: `cents()` in, `amount()` out, `decimal()` to put
+it on the wire as a number with its scale intact.
+
+*In the designer:* double-click the card, or `+ Endpoint` in its panel.
+
+### 3. A branch, for the case worth showing
+
+An endpoint is edited by the `id` the server gave it — every endpoint in `GET /__admin/config` has
+one — so pick it up first:
+
+```bash
+ID=$(curl -s localhost:8090/__admin/config | python3 -c \
+  'import json,sys; print(next(e["id"] for s in json.load(sys.stdin)["services"] if s["key"]=="ledger" \
+   for e in s["endpoints"] if e["path"].endswith("{accountId}")))')
+
+curl -X PUT localhost:8090/__admin/config/services/ledger/endpoints/$ID \
+  -H 'Content-Type: application/json' -d '{
+  "rules": [
+    { "name": "unknown account",
+      "when": ["!has(state.accounts, params.accountId) && !state.provisionUnknown"],
+      "respond": { "status": 404, "contentType": "text/plain", "body": "No account {{ params.accountId }}" } }
+  ]
+}'
+```
+
+Now `GET /api/accounts/nope` still answers a default balance, because the seed says
+`provisionUnknown`; flip that to `false` in the seed and the same call is a 404. Rules are checked in
+order and the first whose conditions **all** hold answers the call; `respond` is what happens when
+none of them do. A rule is where the interesting half of a stub lives — not found,
+would not fit, already exists — and each has its own status, body, changes and messages.
+
+*In the designer:* the endpoint drawer's **Rules** tab.
+
+### 4. Making part of the state a table
+
+```bash
+curl -X PUT localhost:8090/__admin/config/services/ledger -H 'Content-Type: application/json' -d '{
+  "collections": [
+    { "at": "accounts", "shape": "map", "id": "accountId", "columns": ["balance", "held"],
+      "fields": [
+        { "name": "balance", "type": "text", "default": "1000.00" },
+        { "name": "held", "type": "text", "default": "0.00" }
+      ] }
+  ]
+}'
+
+curl -X POST localhost:8090/__admin/state/ledger/accounts -H 'Content-Type: application/json' \
+  -d '{"accountId":"acc-1001","balance":"1250.00","held":"0.00"}'
+```
+
+`shape` is the difference between an array whose records carry their own id (`list`) and an object
+keyed by it (`map`) — an empty seed cannot say which, and guessing wrong writes the first record
+where nothing reads it. The console draws a table with an add form for each collection, and the four
+`/__admin/state/{service}/{collection}` routes appear without anybody writing them.
+
+### 5. A call that changes the world, and names what it minted
+
+```bash
+curl -X POST localhost:8090/__admin/config/services/ledger/endpoints -H 'Content-Type: application/json' -d '{
+  "method": "POST", "path": "/api/payments",
+  "respond": {
+    "status": 200,
+    "let": { "paymentReference": "{{ ref(\"PAY\") }}" },
+    "mutate": [
+      { "op": "set", "target": "state.payments[paymentReference]", "value": {
+          "consigneeIban": "{{ body.consigneeIban ?? null }}",
+          "amount": "{{ amount(cents(body.amount ?? 0)) }}",
+          "executedAt": "{{ now() }}" } },
+      { "op": "decimalSubtract", "target": "state.accounts[body.accountId].balance", "value": "{{ amount(cents(body.amount ?? 0)) }}" }
+    ],
+    "body": { "paymentReference": "{{ paymentReference }}" }
+  }
+}'
+
+curl -X POST localhost:8090/api/payments -H 'Content-Type: application/json' \
+  -d '{"accountId":"acc-1001","consigneeIban":"DE89…","amount":"250.00"}'
+```
+
+`let` is why the payment written down and the payment answered are the same one: an expression is
+evaluated where it stands, so `ref("PAY")` in the target and `ref("PAY")` in the body would be two
+references. `mutate` runs before the body renders, so an answer that reports the new balance is
+telling the truth. `op` is one of `set`, `merge`, `push`, `delete`, `increment`, `decimalAdd`,
+`decimalSubtract`.
+
+*In the designer:* **Named once per call** and the **Effects** tab.
+
+### 6. The second call under the same key
+
+```bash
+PAY=$(curl -s localhost:8090/__admin/config | python3 -c \
+  'import json,sys; print(next(e["id"] for s in json.load(sys.stdin)["services"] if s["key"]=="ledger" \
+   for e in s["endpoints"] if e["path"]=="/api/payments"))')
+
+curl -X PUT localhost:8090/__admin/config/services/ledger/endpoints/$PAY \
+  -H 'Content-Type: application/json' \
+  -d '{"idempotency": {"header": "Idempotency-Key", "store": "replies", "replayStatus": 200, "countAttempts": true}}'
+
+curl -X POST localhost:8090/api/payments -H 'Idempotency-Key: k-1' -H 'Content-Type: application/json' -d '{"accountId":"acc-1001","amount":"10.00"}'
+curl -X POST localhost:8090/api/payments -H 'Idempotency-Key: k-1' -H 'Content-Type: application/json' -d '{"accountId":"acc-1001","amount":"10.00"}'
+```
+
+The second call gets the *first call's own answer* and changes nothing — no second payment, no second
+`decimalSubtract` — and `data/ledger.json` shows the attempt counted under `replies`. This is the
+single most valuable thing a stub can do and the one a canned mapping cannot: it is the difference
+between "the retry was recognised" and "we just did it again". `replayStatus` exists because systems
+disagree about what a replay answers — the original status, or 200, or 409.
+
+### 7. Two systems that agree with each other
+
+```bash
+curl -X POST localhost:8090/__admin/config/services -H 'Content-Type: application/json' -d '{
+  "key": "accounts", "name": "Account master",
+  "seed": { "templates": [ {"category":"MAIN","opening":"1250.00"}, {"category":"SAVINGS","opening":"8400.00"} ], "customers": {} },
+  "endpoints": [{
+    "method": "GET", "path": "/api/customers/{customerId:uuid}/accounts",
+    "respond": {
+      "status": 200,
+      "mutate": [
+        { "op": "set", "target": "state.customers[params.customerId]", "value": {
+            "$map": "{{ state.templates }}", "$as": "template",
+            "$do": { "accountId": "{{ derived(params.customerId, \"account\", i) }}", "category": "{{ template.category }}" } } },
+        { "op": "set", "each": "state.templates", "as": "template",
+          "target": "services.ledger.accounts[derived(params.customerId, \"account\", i)]",
+          "value": { "balance": "{{ template.opening }}", "held": "0.00" } }
+      ],
+      "body": { "accounts": "{{ state.customers[params.customerId] }}" }
+    }
+  }]
+}'
+
+curl localhost:8090/api/customers/11111111-1111-1111-1111-111111111111/accounts
+curl localhost:8090/__admin/state/ledger | head -c 300
+```
+
+`services.<key>` reaches another service's state, for reading and for writing, which is what lets two
+stand-ins agree without either faking it. `each` makes one change **per element** of a list, with the
+element in scope and its index in `i` — so a world whose size is a number in the config is written
+down at whatever that number is, rather than by repeating the mutation by hand. `derived()` mints an
+id that is the same on every run, so a reset does not orphan every reference to it.
+
+### 8. Work that finishes later
+
+```bash
+curl -X POST localhost:8090/__admin/config/transports -H 'Content-Type: application/json' \
+  -d '{"key": "rabbit", "kind": "amqp", "url": "http://rabbitmq:15672", "username": "guest", "password": "guest"}'
+
+curl -X POST localhost:8090/__admin/config/services/ledger/endpoints -H 'Content-Type: application/json' -d '{
+  "method": "POST", "path": "/api/fees",
+  "respond": {
+    "status": 202,
+    "let": { "feeReference": "{{ ref(\"FEE\") }}" },
+    "mutate": [
+      { "op": "set", "target": "state.fees[body.reference]", "value": { "status": "REQUESTED", "at": "{{ now() }}" } },
+      { "op": "merge", "afterMs": 10000, "target": "state.fees[body.reference]",
+        "when": "state.fees[body.reference].status == \"REQUESTED\"",
+        "value": { "status": "CHARGED", "feeReference": "{{ feeReference }}", "chargedAt": "{{ now() }}" } }
+    ],
+    "emit": [
+      { "transport": "rabbit", "target": "fees.notifications", "afterMs": 10000,
+        "when": "state.fees[body.reference].status == \"CHARGED\"",
+        "payload": { "event": "CHARGED", "reference": "{{ body.reference }}" } }
+    ]
+  }
+}'
+```
+
+The systems worth mocking are not all request/response: this one answers `202` now and is `CHARGED`
+ten seconds later, in its own state and on a queue. Both halves are written to `data/pending.json`
+when the answer goes out and re-armed at boot, so a restart in between does not swallow them; both
+are judged and rendered **when they fire**, against the world as it is then, which is why `when` can
+say "unless somebody already dealt with it".
+
+### 9. Something that calls *your* service
+
+```bash
+curl -X POST localhost:8090/__admin/config/channels -H 'Content-Type: application/json' -d '{
+  "key": "orders", "name": "Partner orders", "kind": "http",
+  "request": {
+    "method": "POST", "url": "{{ core.baseUrl }}/api/orders", "contentType": "application/json",
+    "body": { "orderId": "{{ uuid() }}", "customer": "{{ values.customerName }}", "amount": "{{ values.amount }}", "n": "{{ i }}" }
+  },
+  "fields": [
+    { "name": "customerName", "invent": "fullName", "locale": "DE" },
+    { "name": "amount", "invent": "amount", "min": 500, "max": 25000 },
+    { "name": "type", "type": "select", "options": ["PLACED", "CANCELLED"], "default": "PLACED" }
+  ]
+}'
+
+curl -X POST localhost:8090/__admin/channels/orders -H 'Content-Type: application/json' -d '{"count": 20}'
+curl -X POST localhost:8090/__admin/channels/orders -H 'Content-Type: application/json' -d '{"count": 3, "dryRun": true}'
+```
+
+A real delivery goes to your service, so `core.baseUrl` has to be answering for the first of those
+two to do anything — `{"dryRun": true}` is the one to run when it is not. A channel is a card on the
+left of the map and a form in the console. `fields` is what it asks before
+sending and the answers arrive as `values`; a field with `invent` fills itself in when nobody
+answered, differently per delivery and identically for the same run seed. The body is rendered **per
+delivery** with `i` in scope, so `{"count": 200}` is two hundred different messages rather than one
+sent two hundred times. `{"dryRun": true}` renders them and sends nothing — it answers with the
+`target`, the `values` it invented and the `payloads` themselves, which is the fastest way to see
+whether a template says what you meant. Every run answers with its `seed`, so one you liked happens
+again with `{"seed": "…"}`.
+
+A `kafka` or `amqp` channel sends down a transport instead of over HTTP:
+
+```json
+{ "key": "feed", "kind": "kafka",
+  "destination": { "transport": "kafka", "target": "orders.events", "key": "{{ values.customerId }}" },
+  "request": { "body": { "type": "ORDER_PLACED" } } }
+```
+
+An `http` channel with a `multipart/…` content type declares its `parts` — the common shape is one
+JSON part and one file part, where `"value": "$body"` means "this part is the rendered document":
+
+```json
+"parts": [
+  { "name": "metadata", "contentType": "application/json", "value": "$body" },
+  { "name": "file", "contentType": "application/pdf", "filename": "order.pdf", "value": "{{ values.document }}" }
+]
+```
+
+And a channel marked `"adhoc": true` has no shape of its own: it is the escape hatch card, any method
+and any path typed at send time, which posts to `POST /__admin/call` and is offered every path your
+service's OpenAPI document publishes.
+
+### 10. Breaking it on purpose
+
+```bash
+# the next two payment attempts fail with a 503
+curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
+  -d '{"service":"ledger","method":"POST","path":"^/api/payments$","status":503,"times":2}'
+
+# or make it slow enough for the caller to give up, while it still lands
+curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
+  -d '{"service":"ledger","path":"/api/payments","delayMs":8000,"times":1}'
+```
+
+`service`, `method` and `path` (a regex) each narrow and all are optional; `times` limits how often
+the rule fires. A rule with only `delayMs` is latency rather than failure — the handler still runs —
+which is how you drive a client timeout against a call that *does* land, the ambiguous case
+idempotency keys exist for. The console's map has both buttons on every card and every endpoint.
+
+### And back to a known world
+
+```bash
+curl -X POST localhost:8090/__admin/reset                  # every service back to its seed
+curl -X POST localhost:8090/__admin/config/validate -H 'Content-Type: application/json' -d @config/antipode.json
+curl localhost:8090/__admin/config/presets                 # worlds you can load whole
+curl localhost:8090/__admin/config/history                 # the last twenty saves
+```
+
+`validate` is what the designer's chip runs and what a save runs before writing: it parses every
+expression in the document, so a typo in a rule is found at save time rather than as a 500 on the one
+call that exercised it days later.
+
+### The transports, in full
+
+A transport is named once and used by any channel or `emit` that names it. `kind` decides which
+fields it takes:
+
+| kind | fields | used for |
+|---|---|---|
+| `kafka` | `brokers` — `host:port`, one is enough | channels and emits that publish to a topic |
+| `amqp` | `url` (the management API, e.g. `http://rabbitmq:15672`), `username`, `password`, `vhost`, `exchange` | channels and emits that publish to a queue |
+| `http` | `timeoutMs` | an emit that posts somewhere; a channel names its URL directly |
+| `postgres` | `host`, `port`, `username`, `password`, `database` | a behaviour pack that reads a real database |
+| `s3` | `connect` — `host:port`, when the signed URL names one this container cannot reach | a behaviour pack that uploads |
+
+`postgres` and `s3` are connection details for a pack to read, not wires this server publishes down;
+pointing a channel at one is the mistake `validate` catches.
+
+### The fields a form can ask for
+
+| type | what it is |
+|---|---|
+| `text` | a line |
+| `number` | a number, sent as a number |
+| `select` | `options: ["A", "B"]`, or `[{"value":"a","label":"A"}]` |
+| `checkbox` | true/false, `default` is a boolean |
+| `textarea` | several lines |
+| `json` | an object typed in, sent as an object |
+
+Every field also takes `label`, `hint`, `default`, `width`, `showWhen` (an expression over the form's
+own `values`, for a field only some answers make sense with) and `advanced: true`, which folds it
+behind a disclosure — which is what most invented fields want to be: a knob that exists so a value
+*can* be pinned, not one anybody sets on the way past.
 
 ## Configuring a world
 
@@ -589,13 +932,18 @@ means "this part is the rendered document" — the common shape, one JSON part p
 
 ### Behaviour packs: where the config stops
 
-The declarative engine reaches a long way and it does not reach everywhere. Some stand-ins are
-genuinely programs, and writing those as a thousand lines of JSON expressions would be a worse
-artefact than writing them as a hundred lines of JavaScript. So a module under `behaviors/` publishes
-named handlers, and an endpoint can name one:
+Further out than it used to. `POST /api/holds` — a hold checked against a balance two systems away
+and refused with a sentence — was this section's example of something that had to be code, and it is
+config in `presets/myservice.json` now. What is left is not "stand-ins that are programs" but **what
+is not an answer**: acting on the world outside this process (uploading to a presigned URL, a real
+database, a PDF), making the traffic that comes *in*, admin routes a product brings with it, and an
+answer that has to call something else on the way — the engine can send a message and change the
+world, but not yet make a request and use what comes back.
+
+So a module under `behaviors/` publishes named handlers, and an endpoint can name one:
 
 ```json
-{ "method": "POST", "path": "/api/holds", "behavior": "myservice/holds.hold" }
+{ "method": "POST", "path": "/api/documents", "behavior": "mine/documents.upload" }
 ```
 
 The endpoint's *topology* still comes from the config — its path, its latency, where it sits on the
@@ -677,8 +1025,7 @@ configured service's key.
 A **behaviour pack** can add rows of its own — a way to put an account back to a known balance, to
 publish a notification nobody asked for, to wind the app's clock back. They are the pack's, not this
 API's: a config that does not use that pack does not answer them, `GET /__admin` does not list them,
-and the console hides the cards that post to them. See the pack's own README for what it brings —
-`myservice/antipode-pack/` adds fifteen.
+and the console hides the cards that post to them. See the pack's own README for what it brings.
 
 | | |
 |---|---|
