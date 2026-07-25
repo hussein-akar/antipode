@@ -392,6 +392,26 @@ so an unanswered `overrides` field does not erase the document it was going to a
 …and a key ending in `?` is **dropped** when its value renders empty, which is how an optional field
 stays absent rather than becoming an explicit `null` the app then has to read.
 
+### Naming something once
+
+An expression is evaluated where it stands, which is right for reading the world and wrong for
+minting: `ref("PAY")` in a change's target and `ref("PAY")` in the body are two different
+references, so the payment gets written down under one and answered with another. `let` names it
+first, and everything after — the changes, the body, the emits — means the same value by it:
+
+```json
+"respond": {
+  "let": { "paymentReference": "{{ ref('BALANCES-PAY') }}" },
+  "mutate": [{ "op": "set", "target": "state.payments[paymentReference]", "value": { "at": "{{ now() }}" } }],
+  "body": { "paymentReference": "{{ paymentReference }}" }
+}
+```
+
+Bindings are worked out in the order they are written and each may be built out of the ones above
+it, exactly as `{"$let": …}` works inside a template — this is the same idea one level up, where the
+writes can reach it. A name the world already has (`state`, `body`, `now`) is refused rather than
+shadowed, loudly, on the call that named it.
+
 ### What a call changes, and what it sends
 
 `mutate` runs before the body is rendered, so an answer that reports the new state is telling the

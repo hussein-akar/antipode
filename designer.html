@@ -3767,6 +3767,8 @@
     if (endpoint.behavior) return out;
 
     out.push(
+      bindingList(service, endpoint, respond, 'Named once per call'),
+
       fixedBox('Response', [
         h(
           'div',
@@ -3862,6 +3864,7 @@
           String(rule.respond.contentType).includes('json')
             ? jsonArea('Body', rule.respond.body, (value) => { rule.respond.body = value; commit(false); }, { rows: 5 })
             : area('Body', typeof rule.respond.body === 'string' ? rule.respond.body : JSON.stringify(rule.respond.body ?? ''), (value) => { rule.respond.body = value; commit(false); }, { rows: 3 }),
+          bindingList(service, endpoint, rule.respond, 'This rule names'),
           mutationList(service, endpoint, rule.respond, 'What this rule changes'),
         ),
       );
@@ -3877,7 +3880,7 @@
             name: 'rule ' + (endpoint.rules.length + 1),
             enabled: true,
             when: [''],
-            respond: { status: 404, contentType: 'application/json', headers: {}, body: { error: 'not found' }, delayMs: 0, mutate: [], emit: [] },
+            respond: { let: {}, status: 404, contentType: 'application/json', headers: {}, body: { error: 'not found' }, delayMs: 0, mutate: [], emit: [] },
           });
           renderDrawer(service, endpoint);
           commit(false);
@@ -3897,6 +3900,81 @@
       mutationList(service, endpoint, endpoint.respond, 'What the call changes'),
       emitList(service, endpoint, endpoint.respond),
     ];
+  }
+
+  /**
+   * Names this answer works out once, before it changes anything or writes a word.
+   *
+   * The list a config author reaches for after their first minted reference comes out wrong: an
+   * expression is evaluated where it stands, so `ref("PAY")` in the change and `ref("PAY")` in the
+   * body are two references. Named here, it is one — and the same name is what the change writes
+   * under and what the body answers with.
+   */
+  function bindingList(service, endpoint, respond, title) {
+    const named = Object.entries(respond.let ?? {});
+    const rename = (from, to) => {
+      // Rebuilt in order rather than deleted and re-added: bindings may be built out of the ones
+      // above them, so the order of these keys is part of what they mean.
+      respond.let = Object.fromEntries(Object.entries(respond.let).map(([key, value]) => [key === from ? to : key, value]));
+    };
+
+    return listBox(
+      title,
+      named.length
+        ? named.map(([name, template]) => {
+            let key = name;
+            const heading = h(
+              'header',
+              {},
+              h('b', {}, name),
+              h('button', {
+                class: 'danger tiny',
+                type: 'button',
+                onclick: () => { delete respond.let[key]; renderDrawer(service, endpoint); commit(false); },
+              }, 'Remove'),
+            );
+            return h(
+              'div',
+              { class: 'box', style: { background: 'var(--bg)' } },
+              heading,
+              // Not `slug`: a name here is read back by the expression parser, which takes
+              // `[A-Za-z_$][A-Za-z0-9_$]*` and is case-sensitive — `settledAt` typed is `settledAt`
+              // meant, and lower-casing it would quietly rename the thing the body refers to.
+              field('Called', name, (value) => {
+                const next = String(value).replace(/[^A-Za-z0-9_$]/g, '').replace(/^[0-9]/, '_$&');
+                if (!next || next === key) return;
+                rename(key, next);
+                key = next;
+                // Written where it stands rather than by redrawing: a redraw on every keystroke
+                // would take the caret out of the box being typed into.
+                heading.querySelector('b').textContent = next;
+                commit(false);
+              }, { mono: true, hint: 'what the change and the body call it. A name the world already has \u2014 state, body, now \u2014 is refused.' }),
+              // A template rather than a bare expression, so a name can be a whole record and not
+              // only a string — which is why the box asks for `{{ }}` rather than adding them. An
+              // object binding keeps the JSON box it needs; a string one gets a line.
+              typeof template === 'string' || template === null || template === undefined
+                ? field('Is', typeof template === 'string' ? template : '', (value) => { respond.let[key] = value; commit(false); }, {
+                    mono: true,
+                    placeholder: '{{ "PAY-" + upper(substr(uuid(), 0, 8)) }}',
+                    hint: 'worked out once, in the order these are written. An expression goes in {{ }}.',
+                  })
+                : jsonArea('Is', template, (value) => { respond.let[key] = value; commit(false); }, {
+                    rows: 3,
+                    hint: 'a template, worked out once — this one is not a string, so it is edited as JSON',
+                  }),
+            );
+          })
+        : [h('div', { class: 'empty' }, 'Nothing named. Name a minted reference here and the change and the body will agree about it.')],
+      () => {
+        const taken = Object.keys(respond.let ?? {}).map((key) => ({ key }));
+        respond.let = { ...(respond.let ?? {}), [freeKey(taken, 'reference')]: '' };
+        renderDrawer(service, endpoint);
+        commit(false);
+      },
+      '+ Name',
+      named.length,
+    );
   }
 
   function mutationList(service, endpoint, respond, title) {
