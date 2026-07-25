@@ -467,8 +467,19 @@ reset, and writing into the old one would land in an object nothing persists. Th
 `let` names are carried across, so the change means the same fee it meant when the `202` went out.
 `when` is judged then too, which is the useful half: *charge it, unless somebody already has*.
 
-A pending change dies with the process, exactly as a delayed `emit` does. Work that has to survive a
-restart needs something durable, which this is not.
+**A pending change survives a restart.** It is written to `data/pending.json` when the answer goes
+out and struck off when it fires, and the next boot re-arms whatever is left — with the delay it has
+still to run, or at once if it fell due while the process was down. A fee that answers `202` and
+charges itself ten seconds later would otherwise stay `REQUESTED` for ever if you restarted in
+between, with the app on the other side waiting for a confirmation nobody was going to send.
+
+The change itself is written down, not a pointer at the config slot it came from: it is a promise
+made by the config as it was, and editing that slot should not make a *different* change to somebody
+else's fee ten seconds later. The endpoint is looked up rather than stored, so a promise whose
+endpoint has left the config is dropped with a line in the log — that world is gone. A reset drops
+all of them, and `POST /__admin/reset/<service>` drops that system's.
+
+A delayed `emit` is still only a timer, and still dies with the process.
 
 An emit with `afterMs: 0` is awaited, so a broker that is down is in the log before the response goes
 out; a delayed one is a timer.

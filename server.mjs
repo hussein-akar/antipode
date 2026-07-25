@@ -41,7 +41,7 @@ import { bootPacks, loadPacks, packsUsedBy } from './lib/behaviors.mjs';
 import { channelRoutes } from './lib/channels.mjs';
 import { collectionRoutes } from './lib/collections.mjs';
 import { config, configFile, onChange } from './lib/config.mjs';
-import { buildBehaviorAdmin, buildServices } from './lib/engine.mjs';
+import { armPending, buildBehaviorAdmin, buildServices, forgetPending } from './lib/engine.mjs';
 import { empty, html, json, readBody, text, writeResult } from './lib/http.mjs';
 import { clear, entries, push, stats } from './lib/log.mjs';
 import { dataDir, forgetStore, knownStores, setSeedProvider, storeFor } from './lib/store.mjs';
@@ -75,7 +75,7 @@ function rebuild(live = config()) {
   // service reusing the key does not inherit a world it never asked for.
   const configured = new Set(live.services.map((service) => service.key));
   knownStores()
-    .filter((name) => name !== 'faults' && !configured.has(name))
+    .filter((name) => name !== 'faults' && name !== 'pending' && !configured.has(name))
     .forEach(forgetStore);
   return live;
 }
@@ -129,10 +129,16 @@ const coreAdmin = [
       const keys = config().services.map((service) => service.key);
       keys.forEach((key) => storeFor(key).reset());
       faults().reset();
+      // A world starting again cannot still owe the last one a charge in ten seconds.
+      forgetPending();
       return json(200, { reset: keys });
     },
   },
-  { method: 'POST', pattern: /^\/__admin\/reset\/([\w-]+)$/, handler: ({ params }) => withSystem(params[0], (store) => json(200, store.reset())) },
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/reset\/([\w-]+)$/,
+    handler: ({ params }) => withSystem(params[0], (store) => { forgetPending(params[0]); return json(200, store.reset()); }),
+  },
 
   {
     method: 'GET',
@@ -438,8 +444,12 @@ function announce() {
 // Where every store's starting state comes from — see lib/store.mjs. Installed before anything reads
 // a store, because the first read is what creates `data/<name>.json` from it. A service's seed lives
 // in the config beside its endpoints; `faults` is not a service, so it is answered here.
-setSeedProvider((name) =>
-  (name === 'faults' ? NO_FAULTS : config().services.find((service) => service.key === name)?.seed ?? null));
+setSeedProvider((name) => {
+  if (name === 'faults') return NO_FAULTS;
+  // What the engine still owes: delayed changes that outlived the process that promised them.
+  if (name === 'pending') return { changes: [] };
+  return config().services.find((service) => service.key === name)?.seed ?? null;
+});
 
 mkdirSync(dataDir, { recursive: true });
 await loadPacks();
@@ -447,6 +457,9 @@ const live = rebuild(config());
 live.services.forEach((service) => storeFor(service.key).read()); // materialise data/ from the seeds on boot
 faults().read();
 await bootPacks(live);
+// Last, because a change that fires the moment it is re-armed should find the routes and the packs
+// already there.
+armPending(live);
 
 /**
  * A config change is a rebuild, not a restart.
