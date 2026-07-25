@@ -418,6 +418,20 @@ a temporary reads in the config exactly like one that worked. `services.<key>` r
 service's state, which is what lets a hold placed here be missing from the balance read over there
 without either of them faking it.
 
+**`each` makes the change once per element of a list**, with the element in scope under `as` (`it`
+by default) and its index in `i` — the same pair `{"$map": …}` hands a template:
+
+```json
+{ "op": "set", "each": "state.accountTemplates", "as": "template",
+  "target": "services.ledger.accounts[derived(params.customerId, 'account', i)]",
+  "value": { "balance": "{{ template.openingBalance }}", "held": "0.00" } }
+```
+
+Without it, a world whose size is a number in the config could be *answered* but not *written down*:
+one mutation per account, typed out, agreeing with a four-template config and quietly disagreeing
+with a five-template one. `when` is judged per element, so "for each of these, if it is still open,
+close it" is one change rather than a filter in the list expression.
+
 An emit with `afterMs: 0` is awaited, so a broker that is down is in the log before the response goes
 out; a delayed one is a timer.
 

@@ -1674,7 +1674,9 @@
         onclick: () => { if (!cameFromDrag()) select('service', service.key); },
         ondblclick: () => addEndpoint(service),
       },
-      h('span', { class: 'tag' }, endpoints ? `${endpoints} call${endpoints === 1 ? '' : 's'}` : 'no calls'),
+      // `endpoint`, the word the rail on the left uses for the same number on the same screen. A
+      // call is what arrives at one; the card is counting the things that answer, not the traffic.
+      h('span', { class: 'tag' }, endpoints ? `${endpoints} endpoint${endpoints === 1 ? '' : 's'}` : 'no endpoints'),
       h('b', {}, service.name),
       h('span', {}, service.sub || service.key),
     );
@@ -3909,26 +3911,54 @@
               h(
                 'header',
                 {},
-                h('b', {}, mutation.op),
+                h('b', {}, mutation.op + (mutation.each ? ' \u00b7 once per element' : '')),
                 h('button', { class: 'danger tiny', type: 'button', onclick: () => { respond.mutate.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'Remove'),
               ),
               picker('Operation', mutation.op, ops, (value) => { mutation.op = value; renderDrawer(service, endpoint); commit(false); }),
+              // Before `Where`, because it is the sentence's first clause: *for each of these*, set
+              // *that* to *this*. A list here makes the two boxes below it a template run once per
+              // element rather than a single write.
+              expression('For each', mutation.each ?? '', (value) => {
+                const had = !!mutation.each;
+                mutation.each = value || null;
+                commit(false);
+                // Only when it appears or goes: a redraw on every keystroke would take the caret
+                // out of the box being typed into.
+                if (had !== !!mutation.each) renderDrawer(service, endpoint);
+              }, {
+                service: service.key,
+                placeholder: 'state.accountTemplates',
+                hint: 'optional. A list — this change is made once per element, with the element in scope and its index in i.',
+              }),
+              mutation.each
+                ? field('Each one is called', mutation.as ?? 'it', (value) => { mutation.as = slug(value, 'it').replace(/-/g, '') || 'it'; commit(false); }, {
+                    mono: true,
+                    hint: 'what to call the element in the boxes below \u2014 it, unless a name reads better',
+                  })
+                : null,
               field('Where', mutation.target, (value) => { mutation.target = value; commit(false); }, {
                 mono: true,
-                hint: 'a place, not a value: state.accounts[body.accountId].balance, or services.ledger.accounts[...] to reach another service',
+                hint: mutation.each
+                  ? 'a place, once per element: services.ledger.accounts[derived(params.customerId, "account", i)]'
+                  : 'a place, not a value: state.accounts[body.accountId].balance, or services.ledger.accounts[...] to reach another service',
               }),
               mutation.op === 'delete'
                 ? null
                 : jsonArea('Value', mutation.value, (value) => { mutation.value = value; commit(false); }, {
                     rows: 3,
-                    hint: 'a template. A bare "{{ expr }}" keeps the value\'s type.',
+                    hint: mutation.each
+                      ? 'a template, rendered once per element \u2014 ' + (mutation.as ?? 'it') + ' is the element, i its index.'
+                      : 'a template. A bare "{{ expr }}" keeps the value\'s type.',
                   }),
-              expression('Only when', mutation.when ?? '', (value) => { mutation.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
+              expression('Only when', mutation.when ?? '', (value) => { mutation.when = value || null; commit(false); }, {
+                service: service.key,
+                hint: mutation.each ? 'optional, judged per element' : 'optional',
+              }),
             ),
           )
         : [h('div', { class: 'empty' }, 'Nothing changes. Add one to make this endpoint stateful.')],
       () => {
-        respond.mutate.push({ op: 'set', target: 'state.', value: null, when: null });
+        respond.mutate.push({ op: 'set', target: 'state.', value: null, when: null, each: null, as: null });
         renderDrawer(service, endpoint);
         commit(false);
       },
