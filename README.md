@@ -479,10 +479,14 @@ else's fee ten seconds later. The endpoint is looked up rather than stored, so a
 endpoint has left the config is dropped with a line in the log — that world is gone. A reset drops
 all of them, and `POST /__admin/reset/<service>` drops that system's.
 
-A delayed `emit` is still only a timer, and still dies with the process.
+A delayed `emit` is written down the same way, and is the same promise: rendered against the world
+as it is when it goes rather than the world that answered the call, `when` judged then, re-armed at
+boot. What that costs is a message sent twice if the process dies between the send and the record
+being struck off — the right way round for a stand-in, since the app under test has to cope with a
+duplicate anyway, and a delivery that never arrives is the thing nobody notices until production.
 
 An emit with `afterMs: 0` is awaited, so a broker that is down is in the log before the response goes
-out; a delayed one is a timer.
+out, and its `when` is judged there and then. A delayed one is a promise: see above.
 
 ### Idempotency
 
