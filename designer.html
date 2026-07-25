@@ -2113,20 +2113,24 @@
   // ---------------------------------------------------------------------------------------------
 
   /**
-   * Select a thing — and, for a channel, put its form on the table.
+   * Select a thing. Filling the panel is the whole of it.
    *
-   * A channel's fields *are* the channel, from the console's point of view: everything else about it
-   * (where it sends, over what wire) is set once and never looked at again, while the form is what
-   * you come back to. Making that one click away, behind an `edit` button on a summary of the thing
-   * it summarises, put the work one step further from the thing you clicked to do it.
+   * A channel used to open its form drawer on the way through, and the argument was that a
+   * channel's fields *are* the channel: everything else about it — where it sends, over what wire
+   * — is set once and never looked at again, while the form is what you come back to. That is
+   * still true, and it is an argument for where the form sits in the panel rather than for opening
+   * it over the panel unasked.
+   *
+   * What it cost was the one rule anybody infers in the first minute: a card fills the right-hand
+   * panel. That held for services, transports, the core and the server, and for a channel it held
+   * only when the channel happened to have no fields — so the same gesture on two cards in the
+   * same lane did two different things, and the panel you had just asked for was covered before you
+   * could read it. The rail names the fields in the panel and a row opens them, which is how every
+   * other list in this designer already works.
    */
   function select(kind, key) {
     state.selection = { kind, key };
     renderAll(true);
-    if (kind !== 'channel') return;
-    const channel = find('channel', key);
-    // A channel with no form has nothing to show yet; the rail's `+ field` starts one.
-    if (channel?.fields.length) openFields(channel, FORM_TITLE, undefined, channel.name);
   }
 
   const resolveSelection = () => {
@@ -2668,6 +2672,16 @@
       );
     }
 
+    /**
+     * The form first, because it is the one part of a channel anybody comes back to.
+     *
+     * Everything under it — the wire, the address, the payload — is answered once when the card is
+     * made and then left alone; the fields are what you edit on the day you want the console to ask
+     * a different question. It used to be last, which was survivable only because selecting the
+     * channel opened the form drawer over the panel and you never had to find it. It does not any
+     * more (see `select`), so the panel has to put it where the work is.
+     */
+    parts.push(fieldsBox(channel, undefined, undefined, channel.name));
     parts.push(fixedBox('Where it sends', destination));
 
     if (channel.kind === 'http' && String(channel.request.contentType).startsWith('multipart/')) {
@@ -2681,7 +2695,7 @@
         none: 'none (use the body template below)',
         hint: 'a payload maker from a behaviour pack \u2014 the last resort, for a document that has to read another service, upload a file, or make several calls in order. A body template whose fields invent themselves reaches most of the rest.',
         tag: 'payload made by code',
-        why: 'Where it sends, which transport it goes down and the form below still come from here; only the payload comes from the pack, so there is no body template to write.',
+        why: 'Where it sends, which transport it goes down and the form it asks still come from here; only the payload comes from the pack, so there is no body template to write.',
         absent: 'No mounted pack publishes that generator, so sending answers 501. Mount the pack it belongs to, or write a body template instead.',
         detach: 'Use the body template',
       }),
@@ -2697,7 +2711,7 @@
             h('code', {}, 'values'),
             ' and the delivery number in ',
             h('code', {}, 'i'),
-            '. Sending 200 renders 200 different payloads, not one payload 200 times \u2014 give the fields below an ',
+            '. Sending 200 renders 200 different payloads, not one payload 200 times \u2014 give the form\'s fields an ',
             h('code', {}, 'invents'),
             ' and the answers vary too, reproducibly from the run seed.',
           ),
@@ -2709,7 +2723,6 @@
       );
     }
 
-    parts.push(fieldsBox(channel, undefined, undefined, channel.name));
     return { head, body: parts, foot: removeChannelButton(channel) };
   }
 
@@ -3439,10 +3452,10 @@
    * 400px column. Six fields was a page of scrolling to compare two names, which is the one thing you
    * are always doing when you write a form. The rail now names them and the drawer edits them.
    *
-   * There is no `edit` button on it: selecting a channel opens its form already, and a collection's
-   * rows open theirs. A button whose only job is to reach the thing directly under it is a step you
-   * have to take to get where you already were. `+ field` stays for the empty case, because a form
-   * with nothing in it has no row to click.
+   * There is no `edit` button on it: every row is the way in, the way a collection's rows are. A
+   * button whose only job is to reach the thing directly under it is a step you have to take to get
+   * where you already were. `+ field` stays for the empty case, because a form with nothing in it
+   * has no row to click.
    */
   function fieldsBox(owner, title, hint, context) {
     const name = title ?? FORM_TITLE;
