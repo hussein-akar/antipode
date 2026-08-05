@@ -1233,7 +1233,7 @@
     <h2 class="section">settings</h2>
     <div class="tree" id="tree-settings">
       <button data-select="core"><i class="dot core"></i><span class="name">Your service</span></button>
-      <button data-select="server"><i class="dot"></i><span class="name">Server &amp; document</span></button>
+      <button data-select="server"><i class="dot"></i><span class="name">Server</span></button>
     </div>
   </aside>
 
@@ -2326,7 +2326,9 @@
         onName: (value) => { core.name = value; commit(false); },
         sub: core.sub,
         onSub: (value) => { core.sub = value; commit(false); },
-        keys: [keyChip(core.baseUrl || 'no base URL', 'where deliveries are sent')],
+        // No base-URL chip. A key chip is for something you cannot type here — a state file's name,
+        // the port this page came from. The base URL is a field a few lines down, and a read-only
+        // copy of a box in the same scroll is the panel saying one thing twice.
       }),
       body: [
         h(
@@ -2363,44 +2365,38 @@
     };
   }
 
+  /**
+   * The one panel that is not about the topology: the process this map is served by.
+   *
+   * It used to hold four things and three of them were a trap. **The port** is the one you are
+   * reading this page on, so a box offering to change it is a box offering to cut the branch you
+   * are sitting on — and it was two clicks from a rebind that moves the page out from under you.
+   * It is a fact about this session, so it is stated on a chip and nothing more. **The name and the
+   * description** are labels a preset carries, not settings the server acts on; editing them here
+   * put document metadata in a panel headed `This server`, where the one number that does change
+   * what the server does had to share a band with them. And **Version history** is in the Template
+   * menu, which is where the rest of the document-level actions already are.
+   *
+   * What is left is that one number. A config whose port is wrong is still fixable — by a preset, an
+   * import, or the file — and `save()` still offers the rebind when one of those changes it.
+   */
   function serverInspector() {
     const config = state.config;
     return {
       head: panelHead({
         eyebrow: 'settings',
         tint: 'plain',
+        // Static: the document's name is what this panel is *about*, not something it sets.
         name: config.meta.name || 'This world',
-        onName: (value) => { config.meta.name = value; commit(false); },
-        sub: 'the server it is served by, and the document it is written in',
-        keys: [keyChip('config/antipode.json'), keyChip(':' + servedPort(), 'the port this page came from')],
+        sub: 'the process this map is served by',
+        keys: [keyChip('config/antipode.json'), keyChip(':' + servedPort(), 'the port this page came from, and the one the config says')],
       }),
       body: [
         fixedBox('This server', [
-          field('Port', config.server.port, (value) => { config.server.port = value; commit(false); }, {
-            type: 'number',
-            hint: 'currently served on ' + servedPort() + '. Changing it needs one rebind, offered after you save.',
-          }),
           field('Request log size', config.server.requestLogLimit, (value) => { config.server.requestLogLimit = value; commit(false); }, {
             type: 'number',
             hint: 'how many calls the log holds. The counters outlive it, so a burst is still counted exactly.',
           }),
-          h(
-            'div',
-            { class: 'inline' },
-            h('button', { class: 'quiet tiny', type: 'button', onclick: () => offerRestart(config.server.port) }, 'Rebind now'),
-          ),
-        ]),
-        fixedBox('This document', [
-          area('Description', config.meta.description, (value) => { config.meta.description = value; commit(false); }, {
-            rows: 3,
-            hint: 'shown in the preset list, if you save this as one.',
-          }),
-          h(
-            'div',
-            { class: 'inline' },
-            h('button', { class: 'quiet tiny', type: 'button', onclick: showHistory }, 'Version history'),
-          ),
-          h('p', { class: 'muted', style: { fontSize: '11.5px', margin: 0 } }, 'Every save keeps the previous document under config/history/, the last twenty of them.'),
         ]),
       ],
     };
