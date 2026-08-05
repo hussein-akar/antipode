@@ -1503,6 +1503,14 @@
   const LANE = { channel: { x: 24, top: 58, gap: 15 }, service: { x: 766, top: 30, gap: 16 } };
   const PADDING = 90;
 
+  /** The middle of a lane, across the cards actually in it — leftmost edge to rightmost, which is
+   *  not the middle of any one card once two have been dragged apart. An empty lane has no cards to
+   *  measure, so it falls back to where the lane itself starts. */
+  const laneMid = (cards, w, fallbackX) =>
+    (cards.length
+      ? (Math.min(...cards.map((card) => card.layout.x)) + Math.max(...cards.map((card) => card.layout.x + w))) / 2
+      : fallbackX + w / 2);
+
   const curve = (x1, y1, x2, y2) => {
     const bend = Math.max(40, Math.abs(x2 - x1) * 0.42);
     return `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`;
@@ -1631,8 +1639,15 @@
     world.append(
       h('div', { class: 'lane-drop', id: 'drop-channel', 'data-lane': 'channel', style: { left: '0px', top: '30px', width: `${core.layout.x - 24}px`, height: `${height - 60}px` } }),
       h('div', { class: 'lane-drop', id: 'drop-service', 'data-lane': 'service', style: { left: `${core.layout.x + core.layout.w + 24}px`, top: '30px', width: `${width - core.layout.x - core.layout.w - 48}px`, height: `${height - 60}px` } }),
-      h('div', { class: 'lane-label', style: { left: '26px', top: '12px' } }, 'what calls it'),
-      h('div', { class: 'lane-label', style: { left: `${core.layout.x + core.layout.w + 26}px`, top: '12px' } }, 'what it calls'),
+      // The console's words, and the console's placement. `what calls it` / `what it calls` named
+      // the same two lanes in a second vocabulary, so the two pages described one topology twice —
+      // and these are the labels somebody reads on both screens in the same minute.
+      //
+      // Centred over the cards rather than pinned beside the core: the right-hand one was measured
+      // from the core's edge, which is not where that lane is. A card is placed by dragging it, so
+      // the label has to be measured from the cards or it drifts the moment one moves.
+      h('div', { class: 'lane-label', style: { left: `${laneMid(config.channels, SIZE.channel.w, LANE.channel.x)}px`, top: '12px', transform: 'translateX(-50%)' } }, 'channels that call us'),
+      h('div', { class: 'lane-label', style: { left: `${laneMid(config.services, SIZE.service.w, LANE.service.x)}px`, top: '12px', transform: 'translateX(-50%)' } }, 'systems we call'),
     );
 
     renderWires({ width, height });
