@@ -148,7 +148,7 @@ things happening, it is one thing happening forty-three times, and it reads as a
 watching. Five and under stay separate and unlabelled — a few dots trailing down a wire *is* what a
 few calls look like, each keeping its own flight time, which is its own latency. The numbers beside
 the cards come from the server's own counters rather than from counting rows, so `count=100` says
-`×100` — the log holds the last 500 calls, and a hundred documents plus everything the app does about
+`×100` — the log holds the last 1000 calls, and a few hundred documents plus everything the app does about
 them rolls straight past that.
 
 **Clicking a system fans out the calls we make on it**, each on its own wire to the right: what it is,
@@ -1033,7 +1033,7 @@ and the console hides the cards that post to them. See the pack's own README for
 | `GET|POST /__admin/state/{system}/{collection}` | [the records in one part of it](#the-records-inside-a-service), and adding one |
 | `PUT|DELETE /__admin/state/{system}/{collection}/{id}` | one record |
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to the seed that service carries in the config |
-| `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, last 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery goes in, not when it comes back, so what the app does answering it can never be logged first; until it answers the row reads `"status": null`, which is a delivery still inside the app |
+| `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, last 1000 by default — `server.requestLogLimit`). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery goes in, not when it comes back, so what the app does answering it can never be logged first; until it answers the row reads `"status": null`, which is a delivery still inside the app |
 | `GET /__admin/stats` | the numbers alone: `in`, `out`, and both per system, from counters the log's window cannot roll past |
 | `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind the console's `Reset counts` |
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
@@ -1049,7 +1049,7 @@ and the console hides the cards that post to them. See the pack's own README for
 test made to one of the configured systems (with its `request`, `response` and `idempotencyKey`),
 `"in"` is something pushed into it down a channel, one entry **per delivery** — `count=3` is three —
 and named by that channel's key. Inbound entries carry no bodies: a send echoes the whole payload
-back, and 500 of those is a heap, not a log. Every entry has a `seq`, which is what a reader should dedupe on; two
+back, and a thousand of those is a heap, not a log. Every entry has a `seq`, which is what a reader should dedupe on; two
 deliveries of one simulate call agree in every other field.
 
 An inbound entry is written **as the delivery leaves here**, and `status` is filled in when the app
