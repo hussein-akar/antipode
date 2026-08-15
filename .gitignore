@@ -23,8 +23,8 @@ config/antipode.json
 config/history/
 
 # Behaviour packs belong to the products that own them and are mounted in here, so this repository is
-# their mount point and never their home. `behaviors/README.md` explains what goes here; a directory
-# Docker created to hang a bind mount on is not something to commit — nor is somebody's checkout of
-# their own pack, which has a repository of its own to be reviewed in.
-behaviors/*
-!behaviors/README.md
+# their mount point and never their home — see README.md § Behaviour packs. A directory Docker created
+# to hang a bind mount on is not something to commit, nor is somebody's checkout of their own pack,
+# which has a repository of its own to be reviewed in. The directory is created by whoever mounts
+# something into it; a missing one is a supported state and boots to `packs: none`.
+behaviors/

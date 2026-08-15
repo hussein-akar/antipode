@@ -34,7 +34,7 @@ A product that needs more than an answer ships a **behaviour pack** from its own
 mounts it in — a directory under `behaviors/` with an `index.mjs` and, usually, a `preset.json`
 beside it. That is for acting on the world outside this process (a presigned URL, a real database, a
 PDF), for generating the traffic that comes *in*, and for admin routes a product brings with it. See
-[`behaviors/README.md`](behaviors/README.md).
+[behaviour packs](#behaviour-packs-where-the-config-stops).
 
 ## Why not a canned stub
 
@@ -655,13 +655,39 @@ Uploading a file to a presigned URL, making eight calls in order, writing a comp
 another service before delivering — those are programs, and this is where programs go.
 
 ```js
-export const key = 'mine';
+export const key = 'mine';                 // defaults to the file or directory name
+export const title = 'My systems';         // and description — for the designer's picker
 export const handlers = { 'accounts.read': (ctx) => json(200, { … }) };
 export const generators = { order: ({ config, channel, options }) => … };
 export const admin = [ { method: 'POST', pattern: /^\/__admin\/mine\/reset$/, handler: … } ];
+export function boot(config) { /* re-arm anything a restart dropped */ }
 ```
 
-`GET /__admin/config/schema` lists every pack, handler and generator the server found.
+`GET /__admin/config/schema` lists every pack, handler and generator the server found. **A pack
+nobody names costs nothing**: its admin routes are not mounted and its `boot` is never called unless
+a configured endpoint, service or channel points at it.
+
+**A file, or a directory.** `behaviors/mine.mjs` is a handful of handlers with nothing else to carry;
+`behaviors/mine/index.mjs` is a pack with its own modules and, beside it, an optional `preset.json` —
+which appears on the preset shelf under the directory's name, because a topology that names handlers
+and a pack that publishes them are no use apart. A directory without an `index.mjs` is ignored rather
+than refused, since a bind mount Docker created and a half-moved checkout both look like one.
+
+**A pack belongs in the repository of the service it stands in for**, and is mounted here — a mock
+server has no business shipping somebody else's ledger, and a stand-in belongs where the person
+changing the contract can change both in one commit:
+
+```yaml
+antipode:
+  volumes:
+    - '../antipode:/app'
+    - './antipode-pack:/app/behaviors/mine'
+```
+
+Mounted rather than pointed at, because a pack imports this server's own toolkit — `../../lib/store.mjs`,
+`../../lib/http.mjs`, `../../lib/money.mjs` — and a path that only resolves when two checkouts happen
+to sit beside each other is not a seam, it is a coincidence. (`ANTIPODE_BEHAVIOR_DIR` moves the whole
+directory elsewhere; the same reasoning applies to wherever you point it.)
 
 ### The transports, in full
 
@@ -725,7 +751,6 @@ keeps the topology it already had.
 config/antipode.json  the world: the core, the systems, their endpoints and seeds, the channels
 config/history/       the last twenty documents, gitignored
 presets/              worlds you can load whole
-behaviors/            where a product mounts its own pack — empty here, and see its README
 skill/antipode-config/ the skill that writes a config by reading a service's source, served at /__admin/skill
 designer.html         the topology with hands on it, served at /__admin/designer
 console.html          the admin API with buttons on it, served at /
