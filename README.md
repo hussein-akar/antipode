@@ -339,7 +339,7 @@ PUT|DELETE /__admin/state/{service}/{collection}/{id}
 - **`newId`** is worth writing. A derived id is the same on every run, so a reference to a record
   survives a reset and adding the same person twice replaces them rather than making a twin; a random
   one does neither.
-- **`value`** shapes the record when it is not simply the form's answers. Compliance labels are a
+- **`value`** shapes the record when it is not simply the form's answers. Labels are a
   *list of strings* keyed by customer, which no amount of `fields` describes:
   `"value": "{{ map(split(values.labels, \",\"), trim(it)) }}"`.
 - **`readOnly`** is for the collections the app writes and you only read — holds, payments, fees. A
@@ -581,10 +581,10 @@ answer *looks like* instead of what it is:
 
 ```json
 "fields": [
-  { "name": "subjectName", "invent": "fullName", "locale": "DE" },
+  { "name": "customerName", "invent": "fullName", "locale": "DE" },
   { "name": "iban",       "invent": "iban",     "locale": "DE" },
   { "name": "amount",     "invent": "amount",   "min": 500, "max": 25000 },
-  { "name": "subject",     "invent": "record",   "of": "directory.customers" }
+  { "name": "customer",   "invent": "record",   "of": "directory.customers" }
 ]
 ```
 
@@ -608,7 +608,7 @@ The inventors are the `lib/fake.mjs` corpus — `person`, `party`, `firstName`, 
 `address`, `city`, `company`, `birthDate`, `words`, `sentence` — plus the structural ones a form needs:
 `uuid`, `derived`, `ref`, `digits`, `letters`, `alnum`, `int`, `amount`, `date`, `instant`, `oneOf`,
 `bool`, `maybe`, and `record`, which draws one entry already in a service's state. `person` and
-`party` return whole coherent objects, so `{{ values.subject.city }}` and `{{ values.subject.zipCode }}`
+`party` return whole coherent objects, so `{{ values.customer.city }}` and `{{ values.customer.zipCode }}`
 agree with each other. `GET /__admin/config/schema` lists them all with their arguments, which is
 where the designer's picker comes from.
 
@@ -651,7 +651,7 @@ mounted only for a config that actually uses that pack.
 
 A generator is now the *last* resort rather than the first. A body template whose fields invent
 themselves reaches everything a generator used to be reached for except one thing: **acting**.
-Uploading a file to a presigned URL, making eight calls in order, writing a compliance label into
+Uploading a file to a presigned URL, making eight calls in order, writing a label into
 another service before delivering — those are programs, and this is where programs go.
 
 ```js
