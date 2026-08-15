@@ -21,11 +21,83 @@ Run this **in the service's repository**, not in Antipode's. The output is one f
 
 1. Confirm you are in the service repo: a `build.gradle.kts` / `pom.xml` and `src/main/kotlin|java`.
    In a multi-module build, ask which module is the service under test.
-2. Find whether an Antipode is reachable — try `curl -s localhost:8090/__admin/health`. If it answers,
-   **fetch `GET /__admin/config/schema`** and prefer it over anything written here: it is the live list
-   of mutation ops, field types, inventors, expression functions and param shapes for that build. This
-   file carries the shape; the server carries the vocabulary.
+2. Find whether an Antipode is reachable, and **ask which port** rather than assuming. 8090 is the
+   default, and it is also where a colleague's Antipode with somebody else's world loaded will be
+   sitting; `PUT /__admin/config` over that one replaces their config. `GET /__admin/health` reports
+   the *configured* port, not the one you reached it on, so it cannot confirm you have the right
+   instance — check `GET /__admin/config` and expect an empty or familiar world before writing.
+   Once you have the right one, **fetch `GET /__admin/config/schema`**: it is the live list of mutation
+   ops, field types, inventors, expression functions and param shapes for that build. This file carries
+   the shape; the server carries the vocabulary.
 3. Decide where the output goes. Default `antipode/antipode.json` in the repo root.
+
+## The document, in full
+
+Everything below adds to this shape. **Read it before writing anything**, because a key in the wrong
+place is not an error: unknown keys are dropped during normalisation and the save still answers
+`{"ok":true,"errors":[],"warnings":[]}`. An endpoint whose `mutate` sat one level too high validates
+perfectly and changes nothing.
+
+```json
+{
+  "version": 1,
+  "meta": { "name": "orders-service", "description": "…" },
+  "server": { "port": 8090, "requestLogLimit": 1000 },
+  "core": { "name": "orders-service", "baseUrl": "http://host.docker.internal:8080", "openApi": "/v3/api-docs" },
+  "transports": [],
+  "services": [
+    {
+      "key": "ledger",
+      "name": "Ledger",
+      "sub": "ledger.base-url",
+      "seed": { "accounts": { "acc-1": { "accountId": "acc-1", "available": "1250.00", "currency": "EUR" } }, "holds": {} },
+      "collections": [
+        { "key": "accounts", "label": "Accounts", "at": "accounts", "shape": "map", "id": "accountId",
+          "columns": ["available", "currency"],
+          "fields": [ { "name": "available", "label": "available", "type": "text", "invent": "amount" } ] }
+      ],
+      "endpoints": [
+        {
+          "method": "POST",
+          "path": "/api/accounts/{accountId:uuid}/holds",
+          "caller": "LedgerGateway.placeHold",
+          "note": "write · honours Idempotency-Key",
+          "idempotency": { "header": "Idempotency-Key", "store": "replies", "replayStatus": null, "countAttempts": true },
+          "rules": [
+            { "name": "no such account",
+              "when": ["!state.accounts[params.accountId]"],
+              "respond": { "status": 404, "body": { "error": "ACCOUNT_NOT_FOUND" } } }
+          ],
+          "respond": {
+            "let": { "holdId": "{{ uuid() }}" },
+            "status": 201,
+            "body": { "holdId": "{{ holdId }}", "amount": "{{ decimal(amount(cents(body.amount))) }}" },
+            "mutate": [
+              { "op": "set", "target": "state.holds[holdId]",
+                "value": { "holdId": "{{ holdId }}", "amount": "{{ body.amount }}" } },
+              { "op": "decimalSubtract", "target": "state.accounts[params.accountId].available",
+                "value": "{{ body.amount }}" }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "channels": []
+}
+```
+
+Four things in there are load-bearing and easy to get wrong:
+
+- **`let`, `mutate` and `emit` live inside `respond`**, not beside it on the endpoint. The full set is
+  `respond: { let, status, contentType, headers, body, delayMs, mutate, emit }`.
+- **A mutation's path key is `target`**, not `at` or `path`. The whole entry is
+  `{ op, target, value, when, each, as, afterMs }`, and `op` is one of `set`, `merge`, `push`,
+  `delete`, `increment`, `decimalAdd`, `decimalSubtract`.
+- **Every `let` value is a template.** `"holdId": "uuid()"` binds the literal string `uuid()`; only
+  `"{{ uuid() }}"` evaluates. A mutation's `target`, uniquely, is a bare expression with no braces.
+- **A `collection` needs `fields`**, or the console has no form to add a record with and validation
+  warns. `readOnly: true` is the alternative when a collection is only ever looked at.
 
 ---
 
@@ -122,7 +194,10 @@ resource so the console can edit it: `at` is the path in state, `shape` is `list
 the identifying field.
 
 Write the 404 as a **rule**, not an `if` in the body — rules are first-match-wins and the endpoint's
-own `respond` is the fallback:
+own `respond` is the fallback. A matching rule **replaces the endpoint's whole answer, its `mutate`
+included**, which is exactly what you want for a refusal: a 404 that still moved the balance would be
+a worse mock than no mock. A rule's `respond` takes the same keys, so a rule can carry its own `let`
+and `mutate` when a refusal does need to record something.
 
 ```json
 "rules": [
@@ -187,13 +262,21 @@ the spec.
 ## Phase 3 — write it, prove it, hand it over
 
 1. Write the file.
-2. **Validate before claiming anything.** With a container: `POST /__admin/config/validate`. Then
-   `PUT /__admin/config` to load it, and `POST /__admin/config/services/{key}/endpoints/{id}/try` to
-   dry-run an endpoint without leaving the config.
+2. **Validate, then read it back.** `POST /__admin/config/validate`, then `PUT /__admin/config`. But
+   validation only judges the keys it recognises — a misplaced or misspelled one is dropped in silence
+   and still answers `ok:true`. So `GET /__admin/config` afterwards and **diff it against what you
+   sent**. Anything that vanished was a key Antipode does not have. This is the only check that catches
+   the whole class, and it costs one request.
 3. **Exercise the arithmetic.** For any endpoint that moves a number, actually make the calls: read the
    balance, take the hold, read it again. A config that validates can still be wrong in a way only a
-   second request shows.
-4. Report what you could not resolve — a base URL built at runtime, a path from a variable you could
+   second request shows. `POST /__admin/config/services/{key}/endpoints/{id}/try` runs one endpoint
+   against a made-up request without a socket — but it is **not** a dry run: it applies the mutations
+   and persists them like any other call, so a `try` on a hold really does move the balance. Give it a
+   `path`, not a `params` object; parameters are matched out of the path, and a `params` key is
+   ignored, which silently tries the endpoint's sample path instead of yours.
+4. **Reset before handing over**: `POST /__admin/reset` puts every service back to its seed, so the
+   team starts from the world you described rather than the wreckage of your testing.
+5. Report what you could not resolve — a base URL built at runtime, a path from a variable you could
    not follow — rather than inventing a plausible endpoint. A missing endpoint is a `404` the developer
    will notice; a wrong one is a bug they will chase.
 
@@ -222,22 +305,32 @@ every mutation and the body see them.
 
 These six cost real debugging time. Every one of them fails **quietly**.
 
-1. **`amount()` is not "make this an amount".** It converts *minor units* to a decimal string, so
-   `amount(body.amount)` turns `300.00` into `3.00`. To echo a decimal back, use **`decimal(...)`** —
-   it also makes the value serialize as a JSON number with its scale intact, which
-   `JSON.stringify(1250.00)` would otherwise flatten to `1250`.
-2. **Store plain, answer with `decimal`.** Keep `"1250.00"` in `seed` and in anything you write to
-   state; wrap in `decimal()` only in the response body. A marked decimal written into state leaks
-   `@@dec:…@@` into the state file.
+1. **To echo an amount back, write `decimal(amount(cents(x)))`.** All three, in that order. Each one
+   alone is a trap:
+   - `amount(x)` converts *minor units* to a decimal string, so `amount(body.amount)` turns `300.00`
+     into `3.00`.
+   - `decimal(x)` is right for a decimal *string* and wrong by a factor of 100 for a *number* —
+     `decimal("25.50")` is `25.50`, but `decimal(25.50)` is `0.26`. Jackson serialises a `BigDecimal`
+     as a JSON number, so a body from a real Spring service takes the wrong branch every time. A
+     hand-written `curl` sending `"25.50"` takes the right one, which is how this survives testing.
+   - `cents(x)` parses either form to an integer, `amount()` formats it back, and `decimal()` marks it
+     to serialize as a JSON **number with its scale kept** — `JSON.stringify(1250.00)` would otherwise
+     flatten to `1250` and Jackson would build a `BigDecimal` of scale 0.
+
+   `decimal(amount(cents(x)))` gives `25.50` for `25.50`, `"25.50"`, `1250` and `"1250.00"` alike.
+2. **Store plain, answer with the sandwich.** Keep `"1250.00"` in `seed` and in anything you write to
+   state; convert only in the response body. A marked decimal written into state leaks `@@dec:…@@`
+   into the state file.
 3. **A `let` name that collides fails the whole call.** `size`, `sum`, `now`, `count`, `first`, `last`,
    `map`, `filter` are functions; `state`, `body`, `params`, `query` are scope. `"let": {"size": …}`
    throws. Use `pageSize`.
 4. **A mutation only persists if its target starts with `state.` or `services.`** — that prefix is how
    Antipode knows which file to write. Mutating a `let`-bound object changes it in memory and saves
    nothing.
-5. **There is no substring function.** `contains(a, b)` is list membership and will silently say false
-   for a string. Use `len(split(lower(haystack), lower(needle))) > 1`, or the `matches` operator, which
-   is a regex — readable, but it throws on user input containing `(` or `[`.
+5. **Nothing tests whether one string contains another.** `substr` exists but only *cuts* a string, and
+   `contains(a, b)` is list membership — it silently answers false for `contains("hello world", "lo")`.
+   Use `len(split(lower(haystack), lower(needle))) > 1`, or the `matches` operator, which is a regex —
+   readable, but it throws on a needle containing `(` or `[`.
 6. **Money is integer minor units underneath.** Compare with `cents(a) < cents(b)`, and move it with
    the `decimalAdd` / `decimalSubtract` mutation ops rather than arithmetic on the decimal strings.
 

@@ -219,8 +219,8 @@
             "status": 200,
             "body": {
               "accountId": "{{ params.accountId }}",
-              "available": "{{ decimal(account.available) }}",
-              "booked": "{{ decimal(account.booked) }}",
+              "available": "{{ decimal(amount(cents(account.available))) }}",
+              "booked": "{{ decimal(amount(cents(account.booked))) }}",
               "currency": "{{ account.currency }}"
             }
           }
@@ -252,8 +252,8 @@
                 "status": 422,
                 "body": {
                   "error": "INSUFFICIENT_FUNDS",
-                  "available": "{{ decimal(state.accounts[params.accountId].available) }}",
-                  "requested": "{{ decimal(body.amount) }}"
+                  "available": "{{ decimal(amount(cents(state.accounts[params.accountId].available))) }}",
+                  "requested": "{{ decimal(amount(cents(body.amount))) }}"
                 }
               }
             }
@@ -264,7 +264,7 @@
             "body": {
               "holdId": "{{ holdId }}",
               "accountId": "{{ params.accountId }}",
-              "amount": "{{ decimal(body.amount) }}",
+              "amount": "{{ decimal(amount(cents(body.amount))) }}",
               "currency": "{{ body.currency }}",
               "status": "HELD"
             },
@@ -333,7 +333,7 @@
               "page": "{{ page }}",
               "size": "{{ pageSize }}",
               "total": "{{ len(mine) }}",
-              "items": "{{ map(slice(mine, page * pageSize, (page + 1) * pageSize), merge(without(it, 'accountId'), { amount: decimal(it.amount) })) }}"
+              "items": "{{ map(slice(mine, page * pageSize, (page + 1) * pageSize), merge(without(it, 'accountId'), { amount: decimal(amount(cents(it.amount))) })) }}"
             }
           }
         }
@@ -532,7 +532,7 @@
           "customerId": "{{ values.customerId }}",
           "sku": "{{ values.sku }}",
           "quantity": "{{ int(values.quantity) }}",
-          "amount": "{{ decimal(values.amount) }}",
+          "amount": "{{ decimal(amount(cents(values.amount))) }}",
           "currency": "{{ values.currency }}",
           "note": "{{ values.note }}"
         }
