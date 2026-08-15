@@ -28,8 +28,25 @@ Run this **in the service's repository**, not in Antipode's. The output is one f
    instance — check `GET /__admin/config` and expect an empty or familiar world before writing.
    Once you have the right one, **fetch `GET /__admin/config/schema`**: it is the live list of mutation
    ops, field types, inventors, expression functions and param shapes for that build. This file carries
-   the shape; the server carries the vocabulary.
-3. Decide where the output goes. Default `antipode/antipode.json` in the repo root.
+   the shape; the server carries the vocabulary. Where the two disagree on a *fact* rather than a name,
+   say so rather than silently picking one — that is a bug in whichever is wrong.
+3. Decide where the output goes, and check the repo for an existing convention first: a `compose.yaml`
+   that mounts a directory into Antipode, or a `CLAUDE.md`/README that names one, beats any default.
+   Absent that, `antipode/antipode.json` in the repo root.
+
+   Then say **how the file gets loaded**, because a committed config is inert until something reads it,
+   and this is the question the next person on the team asks:
+
+   - `PUT /__admin/config` — replaces the running world now. This is what Phase 3 does.
+   - `POST /__admin/config/presets/{name}/apply` — loads it as a named starting world, `?merge=true` to
+     add it beside what is already there. Requires the file to be on the server as a preset: either
+     `presets/{name}.json` in its checkout, or `preset.json` inside a mounted behaviour-pack directory
+     — and a directory only registers as a pack if it also contains an `index.mjs`, so a lone
+     `preset.json` will not appear.
+   - Mounting the file at `config/antipode.json` — the server reads it on boot and on every change to
+     its mtime.
+
+   `presets/{name}.json` in the checkout wins a name clash against a mounted pack's `preset.json`.
 
 ## The document, in full
 
@@ -97,7 +114,19 @@ Four things in there are load-bearing and easy to get wrong:
 - **Every `let` value is a template.** `"holdId": "uuid()"` binds the literal string `uuid()`; only
   `"{{ uuid() }}"` evaluates. A mutation's `target`, uniquely, is a bare expression with no braces.
 - **A `collection` needs `fields`**, or the console has no form to add a record with and validation
-  warns. `readOnly: true` is the alternative when a collection is only ever looked at.
+  warns. `readOnly: true` is the alternative when a collection is only ever looked at. Its `columns`
+  are which of those fields the console shows as table columns, in order — a display choice, not a
+  schema; leaving it out shows them all.
+
+Two keys this file does not otherwise cover, so you recognise them rather than invent a use:
+
+- **`behavior`**, on a service or an endpoint, hands the answer to a named JavaScript handler in a
+  mounted behaviour pack instead of computing it from the config — `"behavior": "myservice/balances.hold"`.
+  That is the escape hatch for logic no config should hold, and it is *not* something to generate: an
+  endpoint naming a handler no mounted pack publishes answers 501, and `validate` warns about it. Leave
+  it unset. Mention it only if the repo already has a pack and you are extending it.
+- **`transports`** names the brokers and buckets a non-HTTP channel arrives over. Deployment detail
+  rather than anything readable from the source, so it is configured by hand; leave it `[]`.
 
 ---
 
@@ -130,16 +159,37 @@ Two things are easy to miss:
 Placeholders (`${ledger.base-url}`) resolve against `application.yml`, `application.properties` and
 every profile variant. Read them all — a `local` profile that points everything at `localhost:8090` is
 the profile the team will run against Antipode, and it tells you which systems are *expected* to be
-mocked. Prefer the default profile's value for identifying a system, since the local one collapses
-them all onto one host.
+mocked.
+
+**Do not expect either profile to tell you which system is which.** The `local` profile collapses them
+all onto one host, and the default profile is frequently `"${LEDGER_BASE_URL:}"` — an empty placeholder
+filled in per environment. It is normal for a repository to contain no resolved host at all.
 
 ### 1.3 Group call sites into services
 
-**One Antipode service per distinct base URL**, not per client class. Two gateways hitting the same
-host are one system.
+**One Antipode service per external system**, not per client class and not per property. A system is
+identified by **the name of the thing being called** — the adapter's own name, its package, the
+`@FeignClient(name = …)`, the property's middle segment. Not by its host.
 
-- `key`: slug of the property name or Feign client name — `ledger.base-url` → `ledger`.
-- `name`: title case of the key. `sub`: the property it came from, so a reader can trace it back.
+Grouping by host is wrong twice over: in a `local` profile every host is identical, so it yields one
+service containing everything; in a default profile every host is empty, so it yields nothing.
+
+Expect **more properties than systems**. A codebase where each module configures its own dependencies
+independently will have several base URLs for one system:
+
+```yaml
+myservice.claims.accounts.base-url: "${ORDERS_ACCOUNTS_BASE_URL:}"
+myservice.hold.accounts.base-url:      "${HOLD_ACCOUNTS_BASE_URL:}"
+```
+
+That is **one** service, `accounts`, called from two places. Two services would mean two worlds, and a
+hold taken through one would be invisible to the other.
+
+- `key`: slug of the system's name — `accounts`.
+- `name`: title case of the key.
+- `sub`: **every** property that resolves to it, joined with ` · `, so a reader can trace it back. It
+  is a free-text breadcrumb, not a single property, and listing all of them is how the doubling stays
+  visible instead of looking like something you missed.
 
 ### 1.4 Turn each call site into an endpoint
 
@@ -241,10 +291,18 @@ the spec.
   },
   "fields": [
     { "name": "customerId", "label": "customer", "type": "text", "width": "lg", "invent": "uuid" },
-    { "name": "amount", "label": "amount", "type": "text", "invent": "amount", "min": 500, "max": 25000 }
+    { "name": "amount", "label": "amount", "type": "text", "invent": "amount", "min": 500, "max": 25000 },
+    { "name": "status", "label": "status", "type": "select", "options": ["", "OPEN", "CLOSED"],
+      "hint": "blank does not constrain" },
+    { "name": "idempotencyKey", "label": "Idempotency-Key", "type": "text", "invent": "uuid",
+      "advanced": true }
   ]
 }
 ```
+
+Every key a field can carry is in that example: `name`, `label`, `type`, `width`, `invent`, inventor
+args, `options`, **`hint`** (grey text under the input) and **`advanced`** (folded away behind a
+disclosure, still pinnable).
 
 - The URL is always `{{ core.baseUrl }}` + the path, with `{param}` replaced by `{{ values.param }}`.
 - **An optional query parameter must be able to vanish**, or the service receives `status=`:
@@ -256,6 +314,28 @@ the spec.
   `iban`, `oneOf`. `GET /__admin/config/schema` lists them with their arguments.
 - A required header like `Idempotency-Key` becomes a field with `"advanced": true` and
   `"invent": "uuid"` — folded away, but pinnable, which is how you send the same key twice on purpose.
+- **A multipart operation is a channel too.** Set `contentType` to `multipart/form-data` and describe
+  the parts; `request.body` is then ignored except through `$body`:
+
+  ```json
+  "request": {
+    "method": "POST",
+    "url": "{{ core.baseUrl }}/api/intake/scans",
+    "contentType": "multipart/form-data",
+    "body": { "reference": "{{ values.reference }}" },
+    "parts": [
+      { "name": "payload", "contentType": "application/json", "value": "$body" },
+      { "name": "file", "filename": "scan.pdf", "contentType": "application/pdf", "value": "%PDF-1.4…" }
+    ]
+  }
+  ```
+
+  A part takes exactly `name`, `contentType`, `value` and — to send it as a file rather than a field —
+  `filename`. **`"value": "$body"` is a sentinel** meaning "the rendered `request.body` here", which is
+  how the JSON half of a scan-plus-metadata upload stays templated. Every other `value` is rendered as
+  a template. Do not infer part keys by writing one and seeing what survives normalisation: unlike the
+  rest of the document, `parts` is passed through untouched, so an invented key survives and is then
+  ignored by the sender.
 
 ---
 
@@ -267,12 +347,22 @@ the spec.
    and still answers `ok:true`. So `GET /__admin/config` afterwards and **diff it against what you
    sent**. This is the only check that catches the whole class, and it costs one request.
 
-   Read that diff carefully, because normalisation legitimately *rewrites* as well as drops, and the
-   rewrites look like losses. `{"invent": "amount", "min": 500}` comes back as
-   `{"invent": {"as": "amount", "args": {"min": 500}}}`, and `"options": ["A"]` comes back as
-   `[{"value": "A", "label": "A"}]`. Both forms are accepted and the nested one is canonical. The rule
-   is **anything that vanished and did not reappear somewhere else** — a key that simply evaporated is
-   one Antipode does not have.
+   **Read only the removals.** Normalisation fills in every default it has, so the diff is dominated by
+   keys you did not write: on a config of six services and six channels it added *seventy-six* distinct
+   paths — `enabled`, `behavior`, `layout`, `id`, `match`, `sample`, `display`, `index`, `params`,
+   `adhoc`, `maxCount`, `defaults`, `destination`, `generator`, `newId`, `readOnly`, `value`,
+   `latencyMs`, and `default`/`hint`/`width`/`showWhen`/`advanced` on every field. Every one is
+   expected. Ignore all of them, or the one real loss is invisible.
+
+   Then discount the *rewrites*, because they look like losses. `"options": ["A"]` comes back as
+   `[{"value": "A", "label": "A"}]`. And **every** named argument to an inventor migrates into
+   `invent.args`: `{"invent": "amount", "min": 500}` becomes
+   `{"invent": {"as": "amount", "args": {"min": 500}}}`, and the same happens to `max`, `prefix`,
+   `locale`, `minDays`, `maxDays` and anything else the schema names for that inventor. Both forms are
+   accepted and the nested one is canonical.
+
+   What is left after that — a key that vanished and did not reappear anywhere — is a key Antipode does
+   not have. That is the whole point of the check, and on a correct config there are none.
 3. **Exercise the arithmetic.** For any endpoint that moves a number, actually make the calls: read the
    balance, take the hold, read it again. A config that validates can still be wrong in a way only a
    second request shows. `POST /__admin/config/services/{key}/endpoints/{id}/try` runs one endpoint
@@ -338,12 +428,26 @@ These six cost real debugging time. Every one of them fails **quietly**.
    in the other direction. This applies to a **channel body** exactly as to a response: `values.amount`
    is a string when a person typed it or an inventor made it, and a number when something POSTs the
    form as JSON.
-2. **Store plain, answer with the sandwich.** Keep `"1250.00"` in `seed` and in anything you write to
-   state; convert only in the response body. A marked decimal written into state leaks `@@dec:…@@`
-   into the state file.
-3. **A `let` name that collides fails the whole call.** `size`, `sum`, `now`, `count`, `first`, `last`,
-   `map`, `filter` are functions; `state`, `body`, `params`, `query` are scope. `"let": {"size": …}`
-   throws. Use `pageSize`.
+2. **Store plain, answer with the sandwich — but "plain" still needs the scale.** Keep `"1250.00"` in
+   `seed`, and write `"{{ amount(cents(x)) }}"` into state. A marked decimal written to state leaks
+   `@@dec:…@@` into the state file, which is why the response-body sandwich is wrong here — but a bare
+   `"{{ body.amount }}"` is wrong too, and quietly:
+
+   | written to state | with `body.amount` of `25.00` | of `"25.00"` |
+   |---|---|---|
+   | `{{ body.amount }}` | `25` | `"25.00"` |
+   | `{{ amount(cents(body.amount)) }}` | `"25.00"` | `"25.00"` |
+
+   Jackson sends `25.00` as the JSON number `25.00`, and a JSON number has no scale — so the state file
+   ends up holding `25` next to a seed holding `"4180.00"`, and every later `cents()` on it still reads
+   `2500` so nothing fails. It just looks wrong forever, and it makes the state file's two halves
+   disagree about what an amount is. `amount(cents(x))` is the same normaliser as the response sandwich
+   with the `decimal()` marker left off.
+3. **A `let` name that collides fails the whole call.** `"let": {"size": …}` throws, because `size` is
+   a function. So are about a hundred other names — `sum`, `now`, `count`, `first`, `last`, `map`,
+   `filter` among them — and `state`, `body`, `params`, `query`, `values` are scope. Do not work from a
+   list of names to avoid; **check the `functions` array in `GET /__admin/config/schema`** before
+   choosing a `let` name, or sidestep it with a name no library would use: `pageSize`, not `size`.
 4. **A mutation only persists if its target starts with `state.` or `services.`** — that prefix is how
    Antipode knows which file to write. Mutating a `let`-bound object changes it in memory and saves
    nothing.
@@ -351,8 +455,19 @@ These six cost real debugging time. Every one of them fails **quietly**.
    `contains(a, b)` is list membership — it silently answers false for `contains("hello world", "lo")`.
    Use `len(split(lower(haystack), lower(needle))) > 1`, or the `matches` operator, which is a regex —
    readable, but it throws on a needle containing `(` or `[`.
-6. **Money is integer minor units underneath.** Compare with `cents(a) < cents(b)`, and move it with
-   the `decimalAdd` / `decimalSubtract` mutation ops rather than arithmetic on the decimal strings.
+6. **Money is integer minor units underneath, and nothing you write is.** Compare with
+   `cents(a) < cents(b)`, and move it with the `decimalAdd` / `decimalSubtract` mutation ops rather
+   than arithmetic on the decimal strings. Those ops take the **decimal** form like everything else —
+   `"value": "{{ body.amount }}"` for an amount of `250.00` — because they run `cents()` on what you
+   give them. Minor units are what they convert *to*, never what they take.
 
-A useful sanity check before writing anything complicated:
-`POST /__admin/config/expression` with `{"expression":"…"}` evaluates it and hands back the value.
+**Inventors are callable from an expression, positionally.** `ref('PAL')` gives `PAL-606FDF19C4`,
+`uuid()`, `amount()`, `iban('DE')`. The schema documents their arguments *by name*, which reads like
+named-argument syntax — but `ref(prefix: 'PAL')` is a parse error. Pass them in the order the schema
+lists them.
+
+`POST /__admin/config/expression` with `{"expression":"…"}` evaluates one against live state and hands
+back the value. Use it **before** writing anything complicated, not after it fails: object literals,
+`ref()`'s calling convention, and whether a function you half-remember exists are all one request each,
+and guessing costs a whole edit-validate-retry loop. Add `"service": "ledger"` to put that system's
+state in scope, `"body"`/`"params"`/`"query"` to supply a request, `"values"` to test a channel.
