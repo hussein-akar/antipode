@@ -86,5 +86,5 @@ export function boot(config) { /* re-arm anything a restart dropped */ }
 A pack nobody names costs nothing: its admin routes are not mounted and its `boot` is not called
 unless a configured endpoint, service or channel points at it.
 
-See `../README.md` § *Handlers a config can point at* for the handler contract, and
+See `../README.md` § *Behaviour packs: where the config stops* for the handler contract, and
 `../lib/behaviors.mjs` for the loader.
