@@ -1096,6 +1096,9 @@
      across the window. The tabs still run the full width, because an edge is where a tab bar ends. */
   .drawer > .body > *:not(.tabs) { max-width: 1180px; }
   .drawer > .body > .switch { max-width: 560px; }
+  /* A switch landing straight under a band's bottom border made two bordered boxes meet on one
+     line, which reads as one control cut in half rather than a setting that follows a group. */
+  .drawer > .body > .sect + .switch { margin-top: 12px; }
   .drawer > .foot { display: flex; gap: 8px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--sunk); border-radius: 0; }
   /* A sentence is still a sentence at 1500px, and nobody reads one that wide. */
   .drawer > .body p { max-width: 92ch; }
