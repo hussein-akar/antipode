@@ -941,7 +941,7 @@
           "width": "sm",
           "showWhen": null,
           "invent": {
-            "as": "int",
+            "as": "integer",
             "args": {
               "min": 1,
               "max": 12

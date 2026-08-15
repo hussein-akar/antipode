@@ -598,17 +598,18 @@ Two fields of one document do not collide, delivery 7 differs from delivery 8, a
 invents the same values again — `deliver` mints one when you did not give one and **always returns
 it**, so a run you have already watched go past is one `{"seed": "…"}` away from happening again.
 
-Two things sit outside that on purpose. `date` and `instant` are anchored to *now*, so "eleven days
+Two things sit outside that on purpose. `date` and `timestamp` are anchored to *now*, so "eleven days
 ago" is eleven days before the replay rather than before the original — a delivery date that drifted
 into last month would stop exercising the gate it was written for. And `{{ uuid() }}` or `{{ now() }}`
 called from the *body* is not invention at all: those are the expression functions, documented as
 unstable, with `derived()` as the one to reach for when an id has to hold still.
 
-The inventors are the `lib/fake.mjs` corpus — `person`, `party`, `firstName`, `email`, `iban`, `bic`,
-`address`, `city`, `company`, `birthDate`, `words`, `sentence` — plus the structural ones a form needs:
-`uuid`, `derived`, `ref`, `digits`, `letters`, `alphaNumeric`, `int`, `amount`, `date`, `instant`, `oneOf`,
-`bool`, `maybe`, and `record`, which draws one entry already in a service's state. `person` and
-`party` return whole coherent objects, so `{{ values.customer.city }}` and `{{ values.customer.zipCode }}`
+The inventors are the `lib/fake.mjs` corpus — `person`, `organisation`, `firstName`, `lastName`,
+`fullName`, `email`, `phone`, `address`, `street`, `city`, `postcode`, `country`, `company`,
+`birthDate`, `iban`, `bic`, `words`, `sentence` — plus the structural ones a form needs: `uuid`,
+`derived`, `reference`, `digits`, `letters`, `alphaNumeric`, `integer`, `amount`, `date`,
+`timestamp`, `oneOf`, `boolean`, `sometimes`, and `record`, which draws one entry already in a
+service's state. `person` and `organisation` return whole coherent objects, so `{{ values.customer.city }}` and `{{ values.customer.zipCode }}`
 agree with each other. `GET /__admin/config/schema` lists them all with their arguments, which is
 where the designer's picker comes from.
 
