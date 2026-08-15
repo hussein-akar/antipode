@@ -117,7 +117,7 @@ const schema = () =>
       { name: 'headers', hint: 'request headers, lower-cased' },
       { name: 'key', hint: 'the Idempotency-Key header, if there was one' },
       { name: 'state', hint: "this service's own state — data/<service>.json" },
-      { name: 'services', hint: "another service's state — services.balances.accounts" },
+      { name: 'services', hint: "another service's state — services.ledger.accounts" },
       { name: 'core', hint: 'the service under test: core.name, core.baseUrl' },
       { name: 'attempt', hint: 'how many times this idempotency key has been seen' },
     ],
@@ -188,7 +188,7 @@ export const adminRoutes = [
    * Where things sit, and nothing else.
    *
    * Dragging a card fires one of these per drop, so it is deliberately the cheapest write in the
-   * file: `{"core":{"x":420,"y":163},"services":{"balances":{"x":766,"y":120}}}` and no other field is
+   * file: `{"core":{"x":420,"y":163},"services":{"ledger":{"x":766,"y":120}}}` and no other field is
    * read. A drag that went through the general service update would round-trip the endpoints too,
    * and moving a card would be a chance to lose one.
    */
@@ -373,7 +373,7 @@ export const adminRoutes = [
    * Load a shipped world over this one.
    *
    * `merge=true` keeps what is already configured and adds the preset's services and channels beside
-   * it, skipping any whose key is taken. The default replaces, because "apply the MyService preset"
+   * it, skipping any whose key is taken. The default replaces, because "apply the Starter preset"
    * usually means "give me that world", and half of two worlds is a topology that answers some calls
    * and not others with no way to tell which.
    */

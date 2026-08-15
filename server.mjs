@@ -15,8 +15,7 @@
  * around it, their endpoints, their seed state, the channels, where each sits on the map — is
  * `config/antipode.json`, and this server builds its router from it on boot and again whenever it
  * changes. Open `/__admin/designer` to drag it together, or edit the file; both write the same
- * document. `presets/myservice.json` is one such world, shipped as an example and as the one this
- * server grew up as.
+ * document. `presets/starter.json` is one such world, shipped as the example to load first.
  *
  * Layout:
  *   config/     the topology, and the last twenty versions of it under `history/`

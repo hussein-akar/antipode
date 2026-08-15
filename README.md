@@ -25,11 +25,10 @@ how far the config alone reaches.
 curl -X POST localhost:8090/__admin/config/presets/starter/apply
 ```
 
-`presets/myservice.json` is the longer demonstration: six stateful systems for one product — customer
-search that answers with none, one or several, an account master that invents a customer's accounts
-and registers them with the ledger, a ledger, holds checked across it, a fee that answers `202` and
-charges itself ten seconds later — and no JavaScript in any of them either. They were handwritten
-modules until the engine could answer them.
+Then build your own, which is the point of the thing. Every system your service calls is already
+written down in its own repository — in the Feign interfaces, the `WebClient` call sites and the
+`${…base-url}` each of them resolves against — and a skill reads them out and writes the document.
+See [generating one from the service's source](#generating-one-from-the-services-source).
 
 A product that needs more than an answer ships a **behaviour pack** from its own repository and
 mounts it in — a directory under `behaviors/` with an `index.mjs` and, usually, a `preset.json`
@@ -52,7 +51,7 @@ fault injection is not a difference either.
 
 A scenario makes you author every state's response *and* the transitions between them: the balance
 before the hold, the balance after the hold, and the edge joining them. Antipode holds a world and
-computes the response from it — `POST /api/holds` subtracts from `balances.json`, and the next balance
+computes the response from it — `POST /api/holds` subtracts from `ledger.json`, and the next balance
 call *calculates* its answer. Nobody wrote "the reduced balance response" down. You state the rule
 once and every consequence follows from it.
 
@@ -76,7 +75,7 @@ do not even reach step two: the next read says 1250 € forever, so no local run
 freeze finding less money than the first.
 
 **Authoring is the same point in different clothes: you edit the world, not the answers.**
-`vim data/balances.json`, drop a balance to `100.00`, mark an account `CLOSED` — that is editing a
+`vim data/ledger.json`, drop a balance to `100.00`, mark an account `CLOSED` — that is editing a
 *fact*, and every endpoint that reads it now agrees. Editing one mapping edits one *answer*, and its
 neighbours know nothing about it.
 
@@ -744,7 +743,7 @@ first, and everything after — the changes, the body, the emits — means the s
 
 ```json
 "respond": {
-  "let": { "paymentReference": "{{ ref('BALANCES-PAY') }}" },
+  "let": { "paymentReference": "{{ ref('PAY') }}" },
   "mutate": [{ "op": "set", "target": "state.payments[paymentReference]", "value": { "at": "{{ now() }}" } }],
   "body": { "paymentReference": "{{ paymentReference }}" }
 }
@@ -934,11 +933,11 @@ means "this part is the rendered document" — the common shape, one JSON part p
 
 Further out than it used to. `POST /api/holds` — a hold checked against a balance two systems away
 and refused with a sentence — was this section's example of something that had to be code, and it is
-config in `presets/myservice.json` now. What is left is not "stand-ins that are programs" but **what
-is not an answer**: acting on the world outside this process (uploading to a presigned URL, a real
-database, a PDF), making the traffic that comes *in*, admin routes a product brings with it, and an
-answer that has to call something else on the way — the engine can send a message and change the
-world, but not yet make a request and use what comes back.
+config now. What is left is not "stand-ins that are programs" but **what is not an answer**: acting
+on the world outside this process (uploading to a presigned URL, a real database, a PDF), making the
+traffic that comes *in*, admin routes a product brings with it, and an answer that has to call
+something else on the way — the engine can send a message and change the world, but not yet make a
+request and use what comes back.
 
 So a module under `behaviors/` publishes named handlers, and an endpoint can name one:
 
@@ -1092,9 +1091,9 @@ idempotency guard means the document arrived.
 ### Fault injection
 
 ```bash
-# The next two hold attempts fail with a 503 — the retryable/ambiguous case
+# The next two payment attempts fail with a 503 — the retryable/ambiguous case
 curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
-  -d '{"service":"holds","method":"POST","path":"^/api/holds$","status":503,"times":2}'
+  -d '{"service":"ledger","method":"POST","path":"^/api/payments$","status":503,"times":2}'
 ```
 
 `service`, `method` and `path` (a regex over the path) all narrow, and all are optional; `times`
@@ -1107,11 +1106,11 @@ case the idempotency keys exist for:
 
 ```bash
 curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
-  -d '{"service":"balances","path":"/api/payments","delayMs":8000,"times":1}'
+  -d '{"service":"ledger","path":"/api/payments","delayMs":8000,"times":1}'
 ```
 
 The app times out at 5s and retries under the same key; the mock is still holding exactly one
-payment. Check with `GET /__admin/state/balances` — `attempts` counts the resends.
+payment. Check with `GET /__admin/state/ledger` — `attempts` counts the resends.
 
 **The console's map is both ends of this.** A system's power button posts `{"service":…,"status":503}`,
 the clock beside it posts `{"service":…,"delayMs":8000}`, and clicking again deletes *that* rule by

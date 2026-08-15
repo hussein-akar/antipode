@@ -1146,7 +1146,7 @@
     border-bottom: 1px solid var(--line);
   }
   .drawer > .head b { font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
-  /* The chip qualifies the title — `data/balances.json`, `4 fields`, the behaviour a route answers
+  /* The chip qualifies the title — `data/ledger.json`, `4 fields`, the behaviour a route answers
      from — so it reads next to it. It was on the other side of the head because `b` took `flex: 1`
      and pushed everything past it to the right, which sat a label about the drawer's subject
      against the button that leaves. `Close` holds the right edge on its own now, so the head is
@@ -2633,7 +2633,7 @@
    * The top band: what kind of thing this is, what it is called, and where its name lands.
    *
    * The name is the heading *and* the field that sets it. A panel that opened with a label reading
-   * `name` above a box reading `Balances` spent its most valuable line telling you the word for the
+   * `name` above a box reading `Ledger` spent its most valuable line telling you the word for the
    * thing you were already looking at.
    */
   function panelHead({ eyebrow, tint, name, onName, mono, sub, onSub, keys, identity, aside }) {
@@ -2883,7 +2883,7 @@
       body: [
       collectionsBox(service),
 
-      // The calls first, because they are what a service *is* to the app: nobody opens Balances to
+      // The calls first, because they are what a service *is* to the app: nobody opens Ledger to
       // read its opening balances, they open it to find `GET /accounts/:id`. The world those
       // answers are drawn out of is under them, which is the order they are written in anyway —
       // you declare the collections, you write the endpoints over them, and the seed is the last
@@ -4228,7 +4228,7 @@
    *
    * A `when` counts what a search finds and a `$map` walks it, but between the parentheses they are
    * the same predicate — so they are the same table. Two of these drawn from two copies of this
-   * markup would drift the way the two copies of the predicate in `myservice.json` did.
+   * markup would drift the way two copies of the same predicate in one config always do.
    */
   function matchTable(collection, rows, push) {
     const fieldNames = (row) => [...new Set([...matchFields(collection), row.field].filter(Boolean))];
@@ -4886,7 +4886,7 @@
    * A problem says where it is in the document, so most of them are also a way of getting there.
    *
    * `where` is the same dotted path the server builds — `services.directory.endpoints.<id>`,
-   * `channels.french`, `core.name` — which is enough to open the thing being complained about. The
+   * `channels.webhook`, `core.name` — which is enough to open the thing being complained about. The
    * ones that resolve to nothing (an expression's location is prose, not a path) stay plain text.
    */
   function locate(where) {

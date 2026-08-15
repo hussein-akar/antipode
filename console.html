@@ -960,8 +960,8 @@
 
 
   /**
-   * Everyone in the world, from `GET /__admin/customers` — the one join across Directory, Accounts,
-   * Balances and Labels.
+   * Everyone in the world, from `GET /__admin/customers` — the one join across every system that
+   * holds a piece of a customer.
    *
    * This used to scrape the request log for customers the app had asked about, which was the only
    * source there was: nothing else knew which of the thousands of auto-provisioned rows you cared
@@ -1959,7 +1959,7 @@
 
   /**
    * The rules that claim one call — by the server's own predicate, applied to a concrete path of
-   * that shape. So `^/api/holds` typed into the card below lights both of Holds's, which is
+   * that shape. So `^/api/holds` typed into the card below lights both of Ledger's, which is
    * exactly what it will do to the traffic.
    */
   const rulesClaiming = (endpoint) =>
@@ -2764,7 +2764,7 @@
    * The split is the whole reason this is a list rather than a checkbox. A 503 is the system being
    * unwell and every client library in the app treats it as a reason to try again; a 422 is the
    * system answering — badly for the document, but answering — and the app is expected to take that
-   * as the end of it. "Break Accounts" means neither of those on its own, which is why the panel
+   * as the end of it. "Break Ledger" means neither of those on its own, which is why the panel
    * makes you say which, and why the heading over each band is what the *app* does about it.
    */
   const FAULT_STATUSES = [

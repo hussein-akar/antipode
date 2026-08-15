@@ -5,9 +5,8 @@ Empty on purpose. This is where **behaviour packs** go — and none of them belo
 This file used to argue that some stand-ins are genuinely programs, and gave three examples: a
 ledger whose available balance is `balance - held` across two other systems, a hold checked against
 it and refused with a sentence, a fee that answers `202` now and publishes `CHARGED` ten seconds
-later. All three are in `presets/myservice.json` now, in config, and that preset is the six systems
-that made the argument in the first place. The engine grew `each`, `let` and delayed changes, and
-what was left of the case for handwriting an *answer* went with them.
+later. All three are config now: the engine grew `each`, `let` and delayed changes, and what was
+left of the case for handwriting an *answer* went with them.
 
 So the line is somewhere else, and it is worth stating plainly: **a pack is for what is not an
 answer.**
@@ -52,7 +51,7 @@ publishes them are no use apart, so they travel together.
 antipode:
   volumes:
     - '../antipode:/app'
-    - './antipode-pack:/app/behaviors/myservice'
+    - './antipode-pack:/app/behaviors/mine'
 ```
 
 Mounted rather than pointed at, because a pack imports this server's own toolkit —
@@ -66,9 +65,10 @@ business shipping somebody else's ledger. A stand-in belongs next to the service
 the person changing the contract can change both in one commit — and where it can be reviewed by the
 people who know whether it is still telling the truth.
 
-`myservice/antipode-pack/` is the worked example: six stateful systems, four intake channels, a
-`preset.json` that arranges them, and about 4,900 lines that were in *this* repository until they
-were shown the door.
+Which is also why there is no worked example in here. A pack at full size lives in the service's own
+checkout — an `index.mjs`, a `preset.json` that arranges the world its handlers answer for, and, in
+the one this repository was built alongside, about 4,900 lines that were here until they were shown
+the door.
 
 ## What a pack exports
 

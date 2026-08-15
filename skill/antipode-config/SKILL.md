@@ -121,7 +121,7 @@ Four things in there are load-bearing and easy to get wrong:
 Two keys this file does not otherwise cover, so you recognise them rather than invent a use:
 
 - **`behavior`**, on a service or an endpoint, hands the answer to a named JavaScript handler in a
-  mounted behaviour pack instead of computing it from the config — `"behavior": "myservice/balances.hold"`.
+  mounted behaviour pack instead of computing it from the config — `"behavior": "mine/ledger.hold"`.
   That is the escape hatch for logic no config should hold, and it is *not* something to generate: an
   endpoint naming a handler no mounted pack publishes answers 501, and `validate` warns about it. Leave
   it unset. Mention it only if the repo already has a pack and you are extending it.
@@ -178,14 +178,14 @@ Expect **more properties than systems**. A codebase where each module configures
 independently will have several base URLs for one system:
 
 ```yaml
-myservice.claims.accounts.base-url: "${ORDERS_ACCOUNTS_BASE_URL:}"
-myservice.hold.accounts.base-url:      "${HOLD_ACCOUNTS_BASE_URL:}"
+billing.disputes.ledger.base-url: "${DISPUTES_LEDGER_BASE_URL:}"
+billing.refunds.ledger.base-url:  "${REFUNDS_LEDGER_BASE_URL:}"
 ```
 
-That is **one** service, `accounts`, called from two places. Two services would mean two worlds, and a
+That is **one** service, `ledger`, called from two places. Two services would mean two worlds, and a
 hold taken through one would be invisible to the other.
 
-- `key`: slug of the system's name — `accounts`.
+- `key`: slug of the system's name — `ledger`.
 - `name`: title case of the key.
 - `sub`: **every** property that resolves to it, joined with ` · `, so a reader can trace it back. It
   is a free-text breadcrumb, not a single property, and listing all of them is how the doubling stays
