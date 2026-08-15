@@ -237,7 +237,7 @@ the spec.
     "url": "{{ core.baseUrl }}/api/orders",
     "contentType": "application/json",
     "headers": { "Idempotency-Key": "{{ values.idempotencyKey }}" },
-    "body": { "customerId": "{{ values.customerId }}", "amount": "{{ decimal(values.amount) }}" }
+    "body": { "customerId": "{{ values.customerId }}", "amount": "{{ decimal(amount(cents(values.amount))) }}" }
   },
   "fields": [
     { "name": "customerId", "label": "customer", "type": "text", "width": "lg", "invent": "uuid" },
@@ -265,8 +265,14 @@ the spec.
 2. **Validate, then read it back.** `POST /__admin/config/validate`, then `PUT /__admin/config`. But
    validation only judges the keys it recognises — a misplaced or misspelled one is dropped in silence
    and still answers `ok:true`. So `GET /__admin/config` afterwards and **diff it against what you
-   sent**. Anything that vanished was a key Antipode does not have. This is the only check that catches
-   the whole class, and it costs one request.
+   sent**. This is the only check that catches the whole class, and it costs one request.
+
+   Read that diff carefully, because normalisation legitimately *rewrites* as well as drops, and the
+   rewrites look like losses. `{"invent": "amount", "min": 500}` comes back as
+   `{"invent": {"as": "amount", "args": {"min": 500}}}`, and `"options": ["A"]` comes back as
+   `[{"value": "A", "label": "A"}]`. Both forms are accepted and the nested one is canonical. The rule
+   is **anything that vanished and did not reappear somewhere else** — a key that simply evaporated is
+   one Antipode does not have.
 3. **Exercise the arithmetic.** For any endpoint that moves a number, actually make the calls: read the
    balance, take the hold, read it again. A config that validates can still be wrong in a way only a
    second request shows. `POST /__admin/config/services/{key}/endpoints/{id}/try` runs one endpoint
@@ -317,7 +323,21 @@ These six cost real debugging time. Every one of them fails **quietly**.
      to serialize as a JSON **number with its scale kept** — `JSON.stringify(1250.00)` would otherwise
      flatten to `1250` and Jackson would build a `BigDecimal` of scale 0.
 
-   `decimal(amount(cents(x)))` gives `25.50` for `25.50`, `"25.50"`, `1250` and `"1250.00"` alike.
+   Every one of these reads its input as **major** units, whatever its type: `cents(25.50)` and
+   `cents("25.50")` are both `2550`, and `cents(1250)` is `125000`. So the sandwich is a normaliser,
+   not a converter — it returns the amount you gave it, correctly typed:
+
+   | `x` | `decimal(amount(cents(x)))` |
+   |---|---|
+   | `25.50` | `25.50` |
+   | `"25.50"` | `25.50` |
+   | `1250` | `1250.00` |
+   | `"1250.00"` | `1250.00` |
+
+   Nothing here ever takes minor units, so never feed it a `priceMinor` — that is a hundredfold error
+   in the other direction. This applies to a **channel body** exactly as to a response: `values.amount`
+   is a string when a person typed it or an inventor made it, and a number when something POSTs the
+   form as JSON.
 2. **Store plain, answer with the sandwich.** Keep `"1250.00"` in `seed` and in anything you write to
    state; convert only in the response body. A marked decimal written into state leaks `@@dec:…@@`
    into the state file.
