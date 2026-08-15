@@ -51,6 +51,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const pages = {
   console: join(here, 'console.html'),
   designer: join(here, 'designer.html'),
+  // Not a page — the skill that writes a config by reading a service's source. Served because the
+  // place it has to run is the *service's* repository, and the thing a team has in front of them is
+  // this container: `curl localhost:8090/__admin/skill -o .claude/skills/antipode-config/SKILL.md`.
+  skill: join(here, 'skill', 'antipode-config', 'SKILL.md'),
 };
 
 const faults = () => storeFor('faults');
@@ -91,6 +95,14 @@ const coreAdmin = [
   { method: 'GET', pattern: /^\/__admin\/console$/, handler: () => html(200, readFileSync(pages.console, 'utf8')) },
   // The topology with hands on it: drag the map, name the systems, write their endpoints.
   { method: 'GET', pattern: /^\/__admin\/designer$/, handler: () => html(200, readFileSync(pages.designer, 'utf8')) },
+  {
+    method: 'GET',
+    pattern: /^\/__admin\/skill$/,
+    handler: () =>
+      existsSync(pages.skill)
+        ? text(200, readFileSync(pages.skill, 'utf8'))
+        : text(404, 'This image was built without skill/antipode-config/SKILL.md'),
+  },
   {
     method: 'GET',
     pattern: /^\/__admin\/health$/,

@@ -989,6 +989,30 @@ A save is refused if the document would not be valid — a duplicate route is a 
 handler answers, and finding out at request time is worse than being told here. The running server
 keeps the topology it already had.
 
+### Generating one from the service's source
+
+The first config is the tedious one: every system your service calls is already written down in its
+own repository, in the Feign interfaces and the `WebClient` call sites and the `${…base-url}` each of
+them resolves against. `skill/antipode-config/SKILL.md` is a Claude Code skill that reads them and
+writes the document — the systems from the call sites, and the channels from the operations your
+service publishes, picking from its OpenAPI document rather than importing all sixty.
+
+It runs in **your service's** repository, not in this one, so a running container hands it over:
+
+```bash
+mkdir -p .claude/skills/antipode-config
+curl -s localhost:8090/__admin/skill -o .claude/skills/antipode-config/SKILL.md
+```
+
+Then ask for a config. What comes back is a draft to read, not a config to trust: it names the class
+and function behind every endpoint in `caller`, and it says which call sites it could not resolve
+rather than inventing an endpoint for them. Run it again after the code moves — it merges, keeping the
+`respond` bodies and seeds you have tuned since, and tells you which endpoints no longer have a call
+site instead of deleting them.
+
+`fixture/` is a synthetic Spring service the skill is developed against, and `node fixture/check.mjs`
+is what proves the config it should produce still validates.
+
 ## Layout
 
 ```
@@ -996,6 +1020,8 @@ config/antipode.json  the world: the core, the systems, their endpoints and seed
 config/history/       the last twenty documents, gitignored
 presets/              worlds you can load whole
 behaviors/            where a product mounts its own pack — empty here, and see its README
+skill/antipode-config/ the skill that writes a config by reading a service's source, served at /__admin/skill
+fixture/              a synthetic Spring service to develop that skill against — never compiled
 designer.html         the topology with hands on it, served at /__admin/designer
 console.html          the admin API with buttons on it, served at /
 server.mjs            routing, fault injection, the core admin API
@@ -1039,6 +1065,7 @@ and the console hides the cards that post to them. See the pack's own README for
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
 | `GET /__admin/channels` · `POST /__admin/channels/{key}` | the configured channels, and sending one down its own transport |
 | `GET /__admin/designer` | [the topology, with hands on it](#configuring-a-world) |
+| `GET /__admin/skill` | [the skill that writes a config from a service's source](#generating-one-from-the-services-source), to save into that service's repository |
 | `GET|PUT /__admin/config` and the rest of `/__admin/config/**` | [the config API](#the-config-api) |
 | `POST /__admin/restart` | rebind on a new port, in the same process |
 | `POST /__admin/call` | any call at all, on the service under test, made from here because a browser cannot make it — its status and bytes come back as this call's |

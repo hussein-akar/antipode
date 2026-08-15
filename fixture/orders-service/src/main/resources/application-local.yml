@@ -1,0 +1,9 @@
+# The profile a developer runs against Antipode. Every base URL points at the one port.
+directory:
+  base-url: http://localhost:8090
+ledger:
+  base-url: http://localhost:8090
+notifier:
+  url: http://localhost:8090
+catalog:
+  base-url: http://localhost:8090
