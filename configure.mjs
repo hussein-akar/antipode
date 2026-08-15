@@ -91,8 +91,12 @@ const schema = () =>
       { op: 'push', hint: 'append to the array there' },
       { op: 'delete', hint: 'remove what is there' },
       { op: 'increment', hint: 'add to the number there (default 1)' },
-      { op: 'decimalAdd', hint: 'add an amount, in minor units — never floats' },
-      { op: 'decimalSubtract', hint: 'take an amount off, in minor units' },
+      // Written the way the rest of a config writes money: "250.00", the same form the seed holds and
+      // the same form a body arrives in. Minor units are what these convert *to* — `toCents` parses a
+      // major-unit amount — so a config passing 25000 for 250.00 is out by a hundred. The hint used to
+      // say "in minor units", which described the arithmetic instead of the argument.
+      { op: 'decimalAdd', hint: 'add an amount, as a decimal — "250.00", never a float' },
+      { op: 'decimalSubtract', hint: 'take an amount off, as a decimal — "250.00", never a float' },
     ],
     fieldTypes: ['text', 'number', 'select', 'checkbox', 'textarea', 'json'],
     // What a form field can fill itself in with, and the arguments each one takes. Served for the
@@ -438,7 +442,13 @@ export const adminRoutes = [
         state: body?.service ? (services[body.service] ?? {}) : {},
         services,
         core: live.core,
-        values: body?.values ?? {},
+        // Only when you are testing a channel. `values` is *also* a standard function — values({a:1})
+        // is [1] — and a scope key spread after the functions shadows it for good. An endpoint scope
+        // has no `values` key, so the function works there and used to fail here, which made the one
+        // tool for checking an expression the one place that expression could not be checked. Nothing
+        // regresses for a channel: unpassed, `values.amount` reads undefined off the function, which
+        // is the same undefined the old empty object gave.
+        ...(body?.values ? { values: body.values } : {}),
       };
       try {
         const value = source.includes('{{') ? render(source, scope) : run(source, scope);
