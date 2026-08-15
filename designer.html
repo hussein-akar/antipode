@@ -646,6 +646,50 @@
      it is in the overrides band now, and these two cap out instead of growing. */
   .cols.shaping { grid-template-columns: minmax(230px, 320px) minmax(150px, 220px); }
 
+  /* A search, as rows. The four controls are one column each and the drop is the width of its glyph,
+     because every row holds the same four things and a row that measured itself would make a table
+     of six of them look like six unrelated lines. */
+  .matchtable {
+    display: grid;
+    grid-template-columns: minmax(110px, 1.1fr) minmax(150px, 210px) minmax(140px, 1.2fr) minmax(105px, 140px) 26px;
+    gap: 6px 8px;
+    align-items: center;
+    margin-bottom: 9px;
+  }
+  .matchtable > .head { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  /* The other half of a `$map`: three things per row rather than four, in columns that line up with
+     the search above it so the two read as one panel and not two tables that happened to meet. */
+  .matchtable.projection { grid-template-columns: minmax(110px, 1.1fr) minmax(150px, 1.2fr) minmax(105px, 140px) 26px; }
+  /* Names the two halves. Without them the box is eleven rows of dropdowns and no sentence saying
+     that the first lot choose the records and the second lot choose the fields. */
+  .matchcap { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); margin: 2px 0 7px; }
+  .matchwrap > .matchcap + .matchtable { margin-top: 0; }
+  /* A drop is one glyph, so it is a square with the glyph centred in it. Borrowing `tiny`'s padding
+     and then taking it away left an `×` sitting low and off-centre in a pill the column had already
+     clipped. */
+  .matchtable > button.drop {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    line-height: 1;
+    color: var(--faint);
+  }
+  .matchtable > button.drop:hover {
+    color: var(--bad);
+    background: color-mix(in srgb, var(--bad) 9%, var(--card));
+    border-color: color-mix(in srgb, var(--bad) 40%, var(--line));
+  }
+  /* Raised inside the rule's sunken box: the table is a thing you edit, not another layer of frame. */
+  .matchwrap { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 9px 10px 4px; margin-bottom: 9px; background: var(--card); }
+  .matchwrap > .lbl { font-size: 11px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 7px; }
+  /* What the table writes, kept in front of whoever is filling it in — the fastest way to learn the
+     expression language is to watch one being written for you. */
+  .matchwrap > .said { display: block; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--faint); word-break: break-word; padding-bottom: 6px; }
+
   .grid2, .grid3, .cols { align-items: start; }
   @supports (grid-template-rows: subgrid) {
     .grid2 > label.field, .grid3 > label.field, .cols > label.field {
@@ -1116,6 +1160,12 @@
   /* A switch landing straight under a band's bottom border made two bordered boxes meet on one
      line, which reads as one control cut in half rather than a setting that follows a group. */
   .drawer > .body > .sect + .switch { margin-top: 12px; }
+  /* And the case that rule left out: two bands in a row met on one line too, which reads as one
+     group cut in half rather than `Response` following `Named once per call`. */
+  .drawer > .body > .sect + .sect,
+  .drawer > .body > .switch + .sect,
+  .drawer > .body > .sect + .grid2,
+  .drawer > .body > .sect + .grid3 { margin-top: 12px; }
   .drawer > .foot { display: flex; gap: 8px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--sunk); border-radius: 0; }
   /* A sentence is still a sentence at 1500px, and nobody reads one that wide. */
   .drawer > .body p { max-width: 92ch; }
@@ -2033,6 +2083,314 @@
     );
     return h('label', { class: 'field' }, label, h('div', { style: { display: 'flex', gap: '6px' } }, input, run), out);
   }
+
+  /**
+   * A search, as a table.
+   *
+   * The predicate a lookup endpoint is made of is not one condition, it is the same condition once
+   * per column: *if the caller sent this field, the record has to match on it*. Written out, that is
+   * `(!exists(body.city) || trim(body.city) == "" || same(it.city, body.city))` six times over — four
+   * hundred characters nobody composes. They copy it off another endpoint and edit the names, and the
+   * copy is where the drift starts, which is the same failure `/__admin/config/schema` exists to stop
+   * one level up.
+   *
+   * So the rows are what you edit and the expression is what gets written. **Nothing here is a new
+   * config key**: what lands on disk is the `when` string it always was, so `vim config/antipode.json`
+   * stays a working edit loop and a hand-written condition stays first-class. The price of that
+   * bargain is that the table has to read the string *back*, so the form it writes is canonical and
+   * what it accepts is strict — a clause it cannot fully account for stays a text box rather than
+   * being drawn as a table that means something slightly different. `readMatch` returning null is
+   * that answer, and it is the honest one.
+   */
+  const MATCH_COMPARES = {
+    same: { label: 'the same as', write: (left, right) => `same(${left}, ${right})` },
+    equals: { label: 'equal to', write: (left, right) => `${left} == ${right}` },
+    not: { label: 'not equal to', write: (left, right) => `${left} != ${right}` },
+    startsWith: { label: 'starting with', write: (left, right) => `startsWith(lower(${left}), lower(${right}))` },
+    oneOf: { label: 'one of (a list)', write: (left, right) => `contains(${right}, ${left})` },
+    atLeast: { label: 'at least', write: (left, right) => `${left} >= ${right}` },
+    atMost: { label: 'at most', write: (left, right) => `${left} <= ${right}` },
+  };
+
+  const MATCH_RESULTS = { none: ' == 0', any: ' > 0', one: ' == 1', many: ' > 1' };
+
+  /**
+   * Split on an operator where it is actually an operator.
+   *
+   * A predicate is full of `&&` inside parentheses and `==` inside strings, so `String.split` finds
+   * the wrong ones. Depth and quotes are all it takes to only see the top level.
+   */
+  function splitTop(source, ops) {
+    const parts = [];
+    const found = [];
+    let depth = 0;
+    let quote = null;
+    let start = 0;
+    let i = 0;
+    while (i < source.length) {
+      const ch = source[i];
+      if (quote) {
+        if (ch === '\\') { i += 2; continue; }
+        if (ch === quote) quote = null;
+        i += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; i += 1; continue; }
+      if (ch === '(' || ch === '[' || ch === '{') { depth += 1; i += 1; continue; }
+      if (ch === ')' || ch === ']' || ch === '}') { depth -= 1; i += 1; continue; }
+      if (depth === 0) {
+        const hit = ops.find((op) => source.startsWith(op, i));
+        if (hit) { parts.push(source.slice(start, i)); found.push(hit); i += hit.length; start = i; continue; }
+      }
+      i += 1;
+    }
+    parts.push(source.slice(start));
+    return { parts: parts.map((part) => part.trim()), ops: found };
+  }
+
+  /** Strip the parentheses that wrap the *whole* expression, and only those: `(a) && (b)` is not
+   *  a parenthesised expression, and taking its outer pair off would change what it says. */
+  function unwrapParens(source) {
+    let out = String(source).trim();
+    while (out.startsWith('(') && out.endsWith(')')) {
+      let depth = 0;
+      let quote = null;
+      let closed = -1;
+      for (let i = 0; i < out.length; i += 1) {
+        const ch = out[i];
+        if (quote) { if (ch === '\\') { i += 1; continue; } if (ch === quote) quote = null; continue; }
+        if (ch === '"' || ch === "'") { quote = ch; continue; }
+        if (ch === '(') depth += 1;
+        else if (ch === ')') { depth -= 1; if (depth === 0) { closed = i; break; } }
+      }
+      if (closed !== out.length - 1) break;
+      out = out.slice(1, -1).trim();
+    }
+    return out;
+  }
+
+  /** `name(a, b)` taken apart, or null for anything that is not one call. */
+  function callOf(source) {
+    const src = unwrapParens(source);
+    const open = src.indexOf('(');
+    if (open < 1 || !src.endsWith(')')) return null;
+    const name = src.slice(0, open).trim();
+    if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
+    const inner = src.slice(open + 1, -1);
+    return { name, args: inner.trim() === '' ? [] : splitTop(inner, [',']).parts };
+  }
+
+  /** The fields a table can offer: what the author already called worth showing, then the form's
+   *  own names, then the id. Capped where `columnsFor` caps a table — twenty fields is not twenty
+   *  rows anybody asked for. */
+  const matchFields = (collection) =>
+    [...new Set([...(collection.columns ?? []), ...(collection.fields ?? []).map((entry) => entry.name), collection.id].filter(Boolean))];
+
+  const blankMatch = (collection) => ({
+    // `nothing` by default: a rule is the branch that is *not* the ordinary answer, and the one every
+    // lookup endpoint needs first is the 404.
+    result: 'none',
+    at: collection.at,
+    rows: matchFields(collection).slice(0, 6).map((field, index) => ({
+      field,
+      compare: 'same',
+      request: 'body.' + field,
+      // The first one carries the search; the rest narrow it if they were sent. Guessing the other
+      // way round makes an endpoint that answers nothing until every box is filled.
+      blank: index === 0 ? 'required' : 'ignore',
+    })),
+  });
+
+  const matchCompareText = (row) => MATCH_COMPARES[row.compare].write('it.' + row.field, row.request);
+  const matchRowText = (row) => (row.blank === 'ignore' ? `(trim(${row.request}) == "" || ${matchCompareText(row)})` : matchCompareText(row));
+
+  // No rows is `true` rather than an empty argument: `filter(state.x, )` does not parse, and a table
+  // you have emptied should still be a predicate while you build the next one up.
+  const writePredicate = (rows) => (rows.length ? rows.map(matchRowText).join(' && ') : 'true');
+
+  const writeMatch = (match) => `len(filter(state.${match.at}, ${writePredicate(match.rows)}))` + MATCH_RESULTS[match.result];
+
+  const matchFieldOf = (source) => {
+    const found = /^it\.([A-Za-z_$][\w$]*)$/.exec(String(source).trim());
+    return found ? found[1] : null;
+  };
+
+  function readCompare(source) {
+    const src = unwrapParens(source);
+    const call = callOf(src);
+    if (call && call.name === 'same' && call.args.length === 2) {
+      const field = matchFieldOf(call.args[0]);
+      return field ? { field, compare: 'same', request: call.args[1] } : null;
+    }
+    if (call && call.name === 'startsWith' && call.args.length === 2) {
+      const left = callOf(call.args[0]);
+      const right = callOf(call.args[1]);
+      if (!left || left.name !== 'lower' || !right || right.name !== 'lower') return null;
+      const field = matchFieldOf(left.args[0]);
+      return field ? { field, compare: 'startsWith', request: right.args[0] } : null;
+    }
+    if (call && call.name === 'contains' && call.args.length === 2) {
+      const field = matchFieldOf(call.args[1]);
+      return field ? { field, compare: 'oneOf', request: call.args[0] } : null;
+    }
+    if (call) return null;
+    const { parts, ops } = splitTop(src, ['==', '!=', '>=', '<=']);
+    if (parts.length !== 2) return null;
+    const compare = { '==': 'equals', '!=': 'not', '>=': 'atLeast', '<=': 'atMost' }[ops[0]];
+    const field = matchFieldOf(parts[0]);
+    return field && compare ? { field, compare, request: parts[1] } : null;
+  }
+
+  /** The three ways a config says *the caller left this one out*, so a predicate written before this
+   *  table existed still reads as one. `trim(x) == ""` is what the table writes: it covers absent and
+   *  blank in one, since `trim` of nothing is the empty string. */
+  function blankGuard(source) {
+    const src = unwrapParens(source);
+    if (src.startsWith('!')) {
+      const call = callOf(src.slice(1));
+      return call && call.name === 'exists' && call.args.length === 1 ? call.args[0] : null;
+    }
+    const { parts, ops } = splitTop(src, ['==']);
+    if (parts.length !== 2 || ops[0] !== '==' || !/^(''|"")$/.test(parts[1])) return null;
+    const call = callOf(parts[0]);
+    if (call) return call.name === 'trim' && call.args.length === 1 ? call.args[0] : null;
+    return parts[0];
+  }
+
+  const sameRequest = (a, b) => String(a).replace(/\s+/g, '') === String(b).replace(/\s+/g, '');
+
+  function readMatchRow(source) {
+    const { parts, ops } = splitTop(unwrapParens(source), ['||']);
+    if (ops.some((op) => op !== '||')) return null;
+    const compare = readCompare(parts[parts.length - 1]);
+    if (!compare) return null;
+    if (parts.length === 1) return { ...compare, blank: 'required' };
+    // A guard on one field in front of a comparison on another is a condition, not an optional
+    // column, and drawing it as one would put a name in the table that the expression never mentions.
+    const guards = parts.slice(0, -1).map(blankGuard);
+    if (guards.some((guard) => guard === null || !sameRequest(guard, compare.request))) return null;
+    return { ...compare, blank: 'ignore' };
+  }
+
+  /** An expression, back into rows — or null, which means it stays a text box. */
+  function readMatch(source) {
+    const src = String(source ?? '').trim();
+    if (!src) return null;
+    const { parts, ops } = splitTop(src, ['==', '>']);
+    if (parts.length !== 2) return null;
+    const result = Object.entries(MATCH_RESULTS).find(([, tail]) => tail.trim() === ops[0] + ' ' + parts[1]);
+    if (!result) return null;
+    const outer = callOf(parts[0]);
+    if (!outer || outer.name !== 'len' || outer.args.length !== 1) return null;
+    const call = callOf(outer.args[0]);
+    if (!call || call.name !== 'filter' || call.args.length !== 2) return null;
+    const at = /^state\.([\w.]+)$/.exec(call.args[0].trim());
+    if (!at) return null;
+    const rows = readPredicate(call.args[1]);
+    return rows ? { result: result[0], at: at[1], rows } : null;
+  }
+
+  /** The `&&` chain a filter is made of, back into rows — or null, meaning it is not one. */
+  function readPredicate(source) {
+    const predicate = String(source).trim();
+    if (predicate === 'true') return [];
+    const { parts, ops } = splitTop(predicate, ['&&']);
+    if (ops.some((op) => op !== '&&')) return null;
+    const rows = parts.map(readMatchRow);
+    return rows.some((row) => row === null) ? null : rows;
+  }
+
+  /**
+   * The other place a search is written: the list a `$map` walks.
+   *
+   * The same rows, with no count around them — and no rows at all is the whole collection, which
+   * `{{ state.customers }}` already says in fewer characters than `filter(…, true)` does.
+   */
+  function readListSource(source) {
+    const braces = /^\s*\{\{([\s\S]*)\}\}\s*$/.exec(String(source ?? ''));
+    if (!braces) return null;
+    const inner = braces[1].trim();
+    const whole = /^state\.([\w.]+)$/.exec(inner);
+    if (whole) return { at: whole[1], rows: [] };
+    const call = callOf(inner);
+    if (!call || call.name !== 'filter' || call.args.length !== 2) return null;
+    const at = /^state\.([\w.]+)$/.exec(call.args[0].trim());
+    if (!at) return null;
+    const rows = readPredicate(call.args[1]);
+    return rows ? { at: at[1], rows } : null;
+  }
+
+  const writeListSource = (list) =>
+    (list.rows.length ? `{{ filter(state.${list.at}, ${writePredicate(list.rows)}) }}` : `{{ state.${list.at} }}`);
+
+  /**
+   * The other half of a `$map`: which fields come back, and under what names.
+   *
+   * `$do` is a template rendered once per element, so in general it is anything a body can be. What
+   * it is *in a lookup* is a projection — seven lines of `"{{ customer.lastName }}"` under seven
+   * keys — and that is the shape read here. Two forms count: the field itself, and the field with a
+   * default. A key ending in `?` is the third state of the same question, since a field that is
+   * dropped when it renders empty is one that never becomes an explicit null.
+   *
+   * Anything else in there — a `derived()`, two fields joined into one string, a nested object —
+   * means the whole thing stays in the text area, which is the same bargain the rows above make.
+   * Returns [] for a `$map` with no `$do` at all: there is nothing to read, and something to offer.
+   */
+  function readProjection(node) {
+    if (node.$do === undefined || node.$do === null) return [];
+    if (typeof node.$do !== 'object' || Array.isArray(node.$do)) return null;
+    const prefix = (node.$as ?? 'it') + '.';
+    const rows = Object.entries(node.$do).map(([key, value]) => {
+      if (typeof value !== 'string') return null;
+      const braces = /^\s*\{\{([\s\S]*)\}\}\s*$/.exec(value);
+      if (!braces) return null;
+      const { parts, ops } = splitTop(braces[1].trim(), ['??']);
+      if (parts.length > 2 || ops.some((op) => op !== '??')) return null;
+      if (!parts[0].startsWith(prefix)) return null;
+      const from = parts[0].slice(prefix.length);
+      if (!/^[A-Za-z_$][\w$]*$/.test(from)) return null;
+      // `?? null` and no fallback at all are the same answer — a lookup that finds nothing renders
+      // as null either way — so they read as one option rather than two that look different and
+      // are not. `?? ""` is the one that genuinely differs.
+      let empty = 'null';
+      if (parts.length === 2) {
+        if (parts[1] === '""' || parts[1] === "''") empty = 'blank';
+        else if (parts[1] !== 'null') return null;
+      }
+      const dropped = key.endsWith('?');
+      // A key that is dropped when empty *and* a default that stops it ever being empty is a
+      // contradiction, and drawing it as either one would be picking a side.
+      if (dropped && empty !== 'null') return null;
+      return { name: dropped ? key.slice(0, -1) : key, from, empty: dropped ? 'dropped' : empty };
+    });
+    return rows.some((row) => row === null) ? null : rows;
+  }
+
+  function writeProjection(node, rows) {
+    const as = node.$as ?? 'it';
+    const does = {};
+    for (const row of rows) does[row.empty === 'dropped' ? row.name + '?' : row.name] = `{{ ${as}.${row.from}${row.empty === 'blank' ? ' ?? ""' : ''} }}`;
+    node.$do = does;
+  }
+
+  /**
+   * Every `$map` in a body template, with the path it sits at.
+   *
+   * The path rather than the object, because a body is edited as text in the same drawer: the node a
+   * table was drawn from can be replaced between one keystroke and the next, and a table holding the
+   * old object would write into something nothing renders. Resolved again on each write, a table
+   * whose node has gone simply does nothing.
+   */
+  function mapsIn(node, path = []) {
+    if (Array.isArray(node)) return node.flatMap((entry, index) => mapsIn(entry, [...path, index]));
+    if (!node || typeof node !== 'object') return [];
+    const here = typeof node.$map === 'string' ? [{ path, list: readListSource(node.$map) }] : [];
+    return [...here, ...Object.entries(node).flatMap(([key, value]) => (key === '$map' ? [] : mapsIn(value, [...path, key])))];
+  }
+
+  const nodeAt = (root, path) => path.reduce((node, step) => (node === null || node === undefined ? node : node[step]), root);
+
+  const pathText = (path) => (path.length ? path.map((step) => (typeof step === 'number' ? `[${step}]` : step)).join('.').replace(/\.\[/g, '[') : 'the whole body');
 
   /**
    * A named group of the panel, foldable.
@@ -3807,12 +4165,7 @@
           field('Status', respond.status, (value) => { respond.status = value; commit(false); }, { type: 'number' }),
           field('Content type', respond.contentType, (value) => { respond.contentType = value; commit(false); }, { mono: true }),
         ),
-        String(respond.contentType).includes('json')
-          ? jsonArea('Body', respond.body, (value) => { respond.body = value; commit(false); }, {
-              rows: 12,
-              hint: 'a template: {{ expressions }} anywhere, {"$if":...} and {"$map":...} for branches and lists, a key ending in ? dropped when it renders empty',
-            })
-          : area('Body', typeof respond.body === 'string' ? respond.body : JSON.stringify(respond.body ?? ''), (value) => { respond.body = value; commit(false); }, { rows: 6 }),
+        ...bodyWithSearches(service, endpoint, respond, 12),
         jsonArea('Extra headers', respond.headers, (value) => { respond.headers = value ?? {}; commit(false); }, { rows: 2, emptyAs: {} }),
       ]),
 
@@ -3850,6 +4203,327 @@
     return out;
   }
 
+  /**
+   * Clauses the author asked to see as text.
+   *
+   * Keyed the way `folded` keys a section, and for the same reason: a table that sprang back into a
+   * table the moment you asked for the string would not be an escape hatch, it would be an argument.
+   */
+  const written = new Set();
+
+  /** A bare control for a table cell — the same input `field` and `picker` wrap, without the label,
+   *  because in a table the column heading is the label and repeating it six times is noise. */
+  const cellPicker = (value, choices, onChange, mono) =>
+    h(
+      'select',
+      { class: mono ? 'mono' : '', onchange: (event) => onChange(event.target.value) },
+      ...choices.map((choice) => {
+        const entry = typeof choice === 'object' ? choice : { value: choice, label: String(choice) };
+        return h('option', { value: String(entry.value), selected: String(value) === String(entry.value) }, entry.label);
+      }),
+    );
+
+  /**
+   * The rows themselves, shared by the two places a search is written.
+   *
+   * A `when` counts what a search finds and a `$map` walks it, but between the parentheses they are
+   * the same predicate — so they are the same table. Two of these drawn from two copies of this
+   * markup would drift the way the two copies of the predicate in `myservice.json` did.
+   */
+  function matchTable(collection, rows, push) {
+    const fieldNames = (row) => [...new Set([...matchFields(collection), row.field].filter(Boolean))];
+    return h(
+      'div',
+      { class: 'matchtable' },
+      h('span', { class: 'head' }, 'record field'),
+      h('span', { class: 'head' }, 'compares'),
+      h('span', { class: 'head' }, 'against'),
+      h('span', { class: 'head' }, 'if not sent'),
+      h('span', { class: 'head' }, ''),
+      ...rows.flatMap((row) => [
+        cellPicker(row.field, fieldNames(row), (value) => { row.field = value; push(false); }, true),
+        cellPicker(row.compare, Object.entries(MATCH_COMPARES).map(([value, entry]) => ({ value, label: entry.label })), (value) => { row.compare = value; push(false); }),
+        h('input', { class: 'mono', value: row.request, oninput: (event) => { row.request = event.target.value; push(false); } }),
+        cellPicker(row.blank, [{ value: 'required', label: 'no match' }, { value: 'ignore', label: 'ignored' }], (value) => { row.blank = value; push(false); }),
+        h('button', {
+          class: 'quiet tiny drop',
+          type: 'button',
+          title: 'drop this field from the search',
+          onclick: () => { rows.splice(rows.indexOf(row), 1); push(true); },
+        }, '×'),
+      ]),
+    );
+  }
+
+  const addMatchField = (collection, rows, push) =>
+    h('button', {
+      class: 'quiet tiny',
+      type: 'button',
+      onclick: () => {
+        const first = matchFields(collection).find((name) => !rows.some((row) => row.field === name)) ?? matchFields(collection)[0] ?? '';
+        rows.push({ field: first, compare: 'same', request: 'body.' + first, blank: 'ignore' });
+        push(true);
+      },
+    }, '+ Field');
+
+  const collectionChoices = (service) => service.collections.map((entry) => ({ value: entry.at, label: entry.label || entry.key }));
+
+  /**
+   * What comes back, as rows: the output name, the record field behind it, and what happens when
+   * that field is not there.
+   */
+  function projectionTable(collection, rows, push) {
+    const fieldNames = (row) => [...new Set([...matchFields(collection), row.from].filter(Boolean))];
+    return h(
+      'div',
+      { class: 'matchtable projection' },
+      h('span', { class: 'head' }, 'returned as'),
+      h('span', { class: 'head' }, 'from the record'),
+      h('span', { class: 'head' }, 'if missing'),
+      h('span', { class: 'head' }, ''),
+      ...rows.flatMap((row) => [
+        h('input', { class: 'mono', value: row.name, oninput: (event) => { row.name = event.target.value; push(false); } }),
+        cellPicker(row.from, fieldNames(row), (value) => {
+          // The name follows the field while it still matches it: a row added as `zipCode` and then
+          // pointed at `city` was almost certainly not meant to keep answering under `zipCode`, and
+          // a name you have actually chosen is left alone.
+          if (row.name === row.from) row.name = value;
+          row.from = value;
+          push(true);
+        }, true),
+        cellPicker(row.empty, [
+          { value: 'null', label: 'null' },
+          { value: 'blank', label: 'empty text' },
+          { value: 'dropped', label: 'left out' },
+        ], (value) => { row.empty = value; push(false); }),
+        h('button', {
+          class: 'quiet tiny drop',
+          type: 'button',
+          title: 'stop returning this field',
+          onclick: () => { rows.splice(rows.indexOf(row), 1); push(true); },
+        }, '×'),
+      ]),
+    );
+  }
+
+  function matchBox(service, endpoint, match, index, source, set, onWrite) {
+    const collection = service.collections.find((entry) => entry.at === match.at);
+    // What is *in the config*, not what this table would write. A predicate written before the table
+    // existed says the same thing in a longer way, and showing the short form under it would be the
+    // designer claiming an edit it has not made. The first change to a row makes the two agree.
+    const said = h('code', { class: 'said' }, source);
+    // A picker changes what the expression says but not what the table looks like, so the preview is
+    // updated in place and the drawer is left alone. Redrawing on every keystroke in `against` would
+    // take the caret with it.
+    const push = (redraw) => {
+      const source = writeMatch(match);
+      said.textContent = source;
+      set(source);
+      if (redraw) renderDrawer(service, endpoint);
+    };
+
+    return h(
+      'div',
+      { class: 'matchwrap' },
+      h('span', { class: 'lbl' }, index === 0 ? 'When' : 'and'),
+      h(
+        'div',
+        { class: 'inline' },
+        picker('Searching', match.at, collectionChoices(service), (value) => { match.at = value; push(true); }),
+        picker(
+          'Finds',
+          match.result,
+          [
+            { value: 'none', label: 'nothing' },
+            { value: 'any', label: 'at least one' },
+            { value: 'one', label: 'exactly one' },
+            { value: 'many', label: 'more than one' },
+          ],
+          (value) => { match.result = value; push(true); },
+        ),
+      ),
+      matchTable(collection, match.rows, push),
+      match.rows.length ? null : h('div', { class: 'empty' }, 'No fields, so this matches every record in the collection — which is a way of asking whether it is empty.'),
+      h(
+        'div',
+        { class: 'inline' },
+        addMatchField(collection, match.rows, push),
+        h('button', {
+          class: 'quiet tiny',
+          type: 'button',
+          title: 'the same condition as text — the table reads it back whenever it still can',
+          onclick: onWrite,
+        }, 'Write it by hand'),
+      ),
+      said,
+    );
+  }
+
+  /**
+   * The body, and the tables for whatever searches are inside it.
+   *
+   * Built together because the tables need the text area itself: both are views of one object, and
+   * a table that changed the body without correcting the text under it would leave the panel saying
+   * two things at once.
+   */
+  function bodyWithSearches(service, endpoint, respond, rows) {
+    if (!String(respond.contentType).includes('json')) {
+      return [area('Body', typeof respond.body === 'string' ? respond.body : JSON.stringify(respond.body ?? ''), (value) => { respond.body = value; commit(false); }, { rows: Math.max(3, rows - 6) })];
+    }
+    const body = jsonArea('Body', respond.body, (value) => { respond.body = value; commit(false); }, {
+      rows,
+      hint: 'a template: {{ expressions }} anywhere, {"$if":...} and {"$map":...} for branches and lists, a key ending in ? dropped when it renders empty',
+    });
+    return [...bodySearches(service, endpoint, respond, body.querySelector('textarea')), body];
+  }
+
+  /**
+   * The list a `$map` walks, as the same table.
+   *
+   * A search endpoint says its predicate twice — once in the rule that decides *whether* there was a
+   * match, once in the body that renders *which*. The second one lives inside a JSON template rather
+   * than in a slot of its own, which is why it was the one nobody could read: four hundred characters
+   * on one line of a text area, with `$as` and `$do` hanging off it.
+   *
+   * It is the same rows. What differs is that there is no count around it — a `$map` walks whatever
+   * the filter returns — and that emptying it says `{{ state.customers }}` rather than
+   * `filter(…, true)`, because a map over everything is what a body template usually means.
+   */
+  function listMatchBox(service, endpoint, respond, entry, textarea) {
+    const collection = service.collections.find((candidate) => candidate.at === entry.list.at);
+    const nodeNow = () => nodeAt(respond.body, entry.path);
+    const said = h('code', { class: 'said' }, nodeNow()?.$map ?? '');
+    const push = (redraw) => {
+      const node = nodeNow();
+      // The path is resolved here rather than held from the render, because the body is edited as
+      // text in the same panel: the node this table was drawn from may already be gone. A table
+      // that cannot find its node does nothing, which beats writing into an orphan.
+      if (!node || typeof node.$map !== 'string') return;
+      node.$map = writeListSource(entry.list);
+      said.textContent = node.$map;
+      // The text area holds the same object, so it is corrected in place. Re-rendering the drawer
+      // to refresh it would take the caret out of whichever cell is being typed in.
+      if (textarea) textarea.value = JSON.stringify(respond.body, null, 2);
+      commit(false);
+      if (redraw) renderDrawer(service, endpoint);
+    };
+    const node = nodeNow();
+    const as = node?.$as;
+    const projection = node ? readProjection(node) : null;
+    const project = (redraw) => {
+      const live = nodeNow();
+      if (!live || typeof live.$map !== 'string') return;
+      writeProjection(live, projection);
+      if (textarea) textarea.value = JSON.stringify(respond.body, null, 2);
+      commit(false);
+      if (redraw) renderDrawer(service, endpoint);
+    };
+
+    return h(
+      'div',
+      { class: 'matchwrap' },
+      h('span', { class: 'lbl' }, pathText(entry.path)),
+      h(
+        'div',
+        { class: 'inline' },
+        picker('Walks', entry.list.at, collectionChoices(service), (value) => { entry.list.at = value; push(true); }, {
+          // `$as` is not editable here on purpose: renaming it without rewriting every reference in
+          // `$do` would leave a template naming something nothing binds.
+          hint: 'each one is ' + (as ? '`' + as + '`' : '`it`') + ' in the template below',
+        }),
+      ),
+      h('div', { class: 'matchcap' }, 'which records'),
+      matchTable(collection, entry.list.rows, push),
+      entry.list.rows.length ? null : h('div', { class: 'empty' }, 'No fields, so every record in the collection comes back.'),
+      h('div', { class: 'inline' }, addMatchField(collection, entry.list.rows, push)),
+      said,
+      // Absent when `$do` holds something this reader cannot account for, which leaves that half to
+      // the text area while the half above stays a table.
+      projection
+        ? h(
+            'div',
+            {},
+            h('div', { class: 'matchcap' }, 'what comes back'),
+            projectionTable(collection, projection, project),
+            projection.length
+              ? null
+              : h('div', { class: 'empty' }, node && node.$do === undefined
+                  ? 'No template, so every record renders as null. Name the fields that should come back.'
+                  : 'Nothing returned, so every record comes back as {}.'),
+            h(
+              'div',
+              { class: 'inline' },
+              h('button', {
+                class: 'quiet tiny',
+                type: 'button',
+                onclick: () => {
+                  const first = matchFields(collection).find((name) => !projection.some((row) => row.from === name)) ?? matchFields(collection)[0] ?? '';
+                  projection.push({ name: first, from: first, empty: 'null' });
+                  project(true);
+                },
+              }, '+ Field'),
+              h('button', {
+                class: 'quiet tiny',
+                type: 'button',
+                title: 'add a row for every field this collection declares that is not already returned',
+                // Additive rather than a reset: the whole point of the rest of this box is that a
+                // projection you have shaped by hand is worth keeping.
+                disabled: matchFields(collection).every((name) => projection.some((row) => row.from === name)),
+                onclick: () => {
+                  for (const name of matchFields(collection)) if (!projection.some((row) => row.from === name)) projection.push({ name, from: name, empty: 'null' });
+                  project(true);
+                },
+              }, '+ All fields'),
+            ),
+          )
+        : null,
+    );
+  }
+
+  /**
+   * Every `$map` in this answer's body that reads as a search over a declared collection.
+   *
+   * The ones that do not — a map over a `let` binding, over another service's state, over an
+   * expression this reader does not account for — are left to the text area, which is the same
+   * bargain the `when` clauses make one tab over.
+   */
+  function bodySearches(service, endpoint, respond, textarea) {
+    if (!respond.body || typeof respond.body !== 'object') return [];
+    return mapsIn(respond.body)
+      .filter((entry) => entry.list && service.collections.some((candidate) => candidate.at === entry.list.at))
+      .map((entry) => listMatchBox(service, endpoint, respond, entry, textarea));
+  }
+
+  /**
+   * One `when` clause: a table where the expression is one, a text box where it is not.
+   *
+   * The test is the expression itself rather than a flag beside it, which is what keeps the two ways
+   * in honest with each other — edit `config/antipode.json` by hand into the canonical shape and the
+   * designer draws it as a table on the next read, with nothing in the document saying it should.
+   */
+  function whenClause(service, endpoint, rule, index) {
+    const id = `${endpoint.id}:${rule.id}:${index}`;
+    const set = (value) => { rule.when[index] = value; commit(false); };
+    const match = readMatch(rule.when[index]);
+    const known = match && service.collections.some((entry) => entry.at === match.at);
+    if (known && !written.has(id)) return matchBox(service, endpoint, match, index, rule.when[index], set, () => { written.add(id); renderDrawer(service, endpoint); });
+    return h(
+      'div',
+      {},
+      expression(index === 0 ? 'When' : 'and', rule.when[index], set, {
+        service: service.key,
+        hint: index === 0 ? 'all of these must hold. For an either/or, write one expression with || in it.' : '',
+      }),
+      known
+        ? h('div', { class: 'inline' }, h('button', {
+            class: 'quiet tiny',
+            type: 'button',
+            onclick: () => { written.delete(id); renderDrawer(service, endpoint); },
+          }, 'Back to the table'))
+        : null,
+    );
+  }
+
   function rulesTab(service, endpoint) {
     const out = [
       h(
@@ -3872,16 +4546,29 @@
             h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { endpoint.rules.splice(index - 1, 0, endpoint.rules.splice(index, 1)[0]); renderDrawer(service, endpoint); commit(false); } }, 'Up'),
             h('button', { class: 'danger tiny', type: 'button', onclick: () => { endpoint.rules.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'Remove'),
           ),
-          ...rule.when.map((clause, clauseIndex) =>
-            expression('When', clause, (value) => { rule.when[clauseIndex] = value; commit(false); }, {
-              service: service.key,
-              hint: clauseIndex === 0 ? 'all of these must hold. For an either/or, write one expression with || in it.' : '',
-            }),
-          ),
+          ...rule.when.map((clause, clauseIndex) => whenClause(service, endpoint, rule, clauseIndex)),
           h(
             'div',
             { class: 'inline' },
             h('button', { class: 'quiet tiny', type: 'button', onclick: () => { rule.when.push(''); renderDrawer(service, endpoint); } }, '+ Condition'),
+            h('button', {
+              class: 'quiet tiny',
+              type: 'button',
+              disabled: !service.collections.length,
+              title: service.collections.length
+                ? 'a search over one of this service\u2019s collections, written for you'
+                : 'declare a collection on the service first \u2014 the table is built out of its fields',
+              onclick: () => {
+                const fresh = writeMatch(blankMatch(service.collections[0]));
+                // The blank clause a new rule starts with is the one you were going to fill in, so
+                // fill it in rather than leaving an empty box above the table.
+                const last = rule.when.length - 1;
+                if (last >= 0 && !String(rule.when[last]).trim()) rule.when[last] = fresh;
+                else rule.when.push(fresh);
+                renderDrawer(service, endpoint);
+                commit(false);
+              },
+            }, '+ Match'),
             rule.when.length > 1
               ? h('button', { class: 'quiet tiny', type: 'button', onclick: () => { rule.when.pop(); renderDrawer(service, endpoint); commit(false); } }, 'Drop last')
               : null,
@@ -3892,9 +4579,7 @@
             field('Status', rule.respond.status, (value) => { rule.respond.status = value; commit(false); }, { type: 'number' }),
             field('Content type', rule.respond.contentType, (value) => { rule.respond.contentType = value; commit(true); }, { mono: true }),
           ),
-          String(rule.respond.contentType).includes('json')
-            ? jsonArea('Body', rule.respond.body, (value) => { rule.respond.body = value; commit(false); }, { rows: 5 })
-            : area('Body', typeof rule.respond.body === 'string' ? rule.respond.body : JSON.stringify(rule.respond.body ?? ''), (value) => { rule.respond.body = value; commit(false); }, { rows: 3 }),
+          ...bodyWithSearches(service, endpoint, rule.respond, 5),
           bindingList(service, endpoint, rule.respond, 'This rule names'),
           mutationList(service, endpoint, rule.respond, 'What this rule changes'),
         ),
