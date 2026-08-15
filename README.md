@@ -133,16 +133,22 @@ chase.
 
 ### 4. Import it
 
-The skill's last phase does `PUT /__admin/config`, so when it finishes **the running server is
-already playing the world it wrote**. The file it leaves behind is for everyone else, and a committed
-config is inert until something reads it. Three ways in, and the repo convention beats any default —
-a `compose.yaml` that mounts a directory, or a `CLAUDE.md` that names one:
+**The skill writes the file and stops there, deliberately.** The document is the deliverable — it is
+what the team commits and what a colleague loads — and putting it into a running Antipode is a
+separate act with a blast radius. `PUT /__admin/config` replaces whatever world that instance was
+serving, and the server opens a `data/<key>.json` for every service key in the document, correct or
+not. Nothing prunes a store whose key stops being named, so a config loaded under a name you later
+change leaves it behind for good.
+
+A committed config is inert until something reads it, and which of these you want is the question the
+next person on the team asks. The repo convention beats any default — a `compose.yaml` that mounts a
+directory, or a `CLAUDE.md` that names one:
 
 | | |
 |---|---|
-| `PUT /__admin/config` | replace the running world now. This is what the skill did |
 | mount it at `config/antipode.json` | the server reads it on boot and on every change to its mtime |
 | `presets/{name}.json` in this checkout | then `POST /__admin/config/presets/{name}/apply` loads it by name; `?merge=true` adds it beside what is there |
+| `PUT /__admin/config` | replace the running world now — the immediate one, and the one to be careful with |
 
 A behaviour pack's `preset.json` reaches the same shelf, but only if the directory also holds an
 `index.mjs` — a lone `preset.json` does not register. `presets/{name}.json` wins a name clash against
@@ -150,18 +156,22 @@ one.
 
 ### 5. Check it
 
+**Validate the file without loading it anywhere.** `POST /__admin/config/validate` with the document
+as the body judges it in place and answers with `config` — the document *as normalisation understood
+it*:
+
 ```bash
-curl -s localhost:8090/__admin/health     # the systems and channels it now plays
-curl -s -X POST localhost:8090/__admin/config/validate -H 'Content-Type: application/json' -d '{}' \
+curl -s -X POST localhost:8090/__admin/config/validate \
+     -H 'Content-Type: application/json' --data-binary @antipode/antipode.json \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["ok"], d["errors"], d["warnings"], d["expressions"])'
 ```
 
-An empty body validates the *live* document; send one to check it before saving. The answer carries
-the normalised config as well as the verdict, which is why that second one is worth piping.
+An empty body — `-d '{}'` — validates the *live* document instead.
 
-Then **read the config back and diff it against the file you sent**. Validation only judges the keys
-it recognises: a misplaced or misspelled one is dropped in silence and still answers `ok:true`, so an
-endpoint whose `mutate` sat one level too high validates perfectly and changes nothing.
+**Then diff that `config` against what you sent.** Validation only judges the keys it recognises: a
+misplaced or misspelled one is dropped in silence and still answers `ok:true`, so an endpoint whose
+`mutate` sat one level too high validates perfectly and changes nothing. That diff is the only check
+which catches the whole class, and it costs one request and no writes.
 
 **Read only the removals.** Normalisation fills in every default it has — on a config of six systems
 it added seventy-six distinct paths — so the additions are noise. Discount the rewrites too:
@@ -169,10 +179,11 @@ it added seventy-six distinct paths — so the additions are noise. Discount the
 inventor migrates into `invent.args`. A key that vanished and reappeared nowhere is a key Antipode
 does not have, and on a correct config there are none.
 
-**Then exercise anything that moves a number**, because a config that validates can still be wrong in
-a way only a second request shows:
+**Then load it somewhere you meant to, and exercise anything that moves a number** — because a config
+that validates can still be wrong in a way only a second request shows:
 
 ```bash
+curl -s localhost:8090/__admin/health                     # the systems and channels it now plays
 curl -s localhost:8090/__admin/state/ledger               # the balance
 curl -X POST localhost:8090/__admin/config/services/ledger/endpoints/{id}/try \
      -H 'Content-Type: application/json' \
