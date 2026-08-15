@@ -26,10 +26,10 @@ curl -X POST localhost:8090/__admin/config/presets/starter/apply
 ```
 
 `presets/myservice.json` is the longer demonstration: six stateful systems for one product — customer
-search that can auto-register, an account master that invents a customer's accounts and registers
-them with the ledger, a ledger, holds checked across it, a fee that answers `202` and charges itself
-ten seconds later — and no JavaScript in any of them either. They were handwritten modules until the
-engine could answer them.
+search that answers with none, one or several, an account master that invents a customer's accounts
+and registers them with the ledger, a ledger, holds checked across it, a fee that answers `202` and
+charges itself ten seconds later — and no JavaScript in any of them either. They were handwritten
+modules until the engine could answer them.
 
 A product that needs more than an answer ships a **behaviour pack** from its own repository and
 mounts it in — a directory under `behaviors/` with an `index.mjs` and, usually, a `preset.json`
