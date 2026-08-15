@@ -20,7 +20,7 @@ import { json, text } from './lib/http.mjs';
 import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
 import { catalogue } from './lib/behaviors.mjs';
 import { inventorCatalogue } from './lib/invent.mjs';
-import { render, run } from './lib/expr.mjs';
+import { lazyFunctions, render, run } from './lib/expr.mjs';
 import { standardFunctions } from './lib/functions.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
 import {
@@ -126,7 +126,10 @@ const schema = () =>
       { name: 'core', hint: 'the service under test: core.name, core.baseUrl' },
       { name: 'channel', hint: 'channel.key, channel.name' },
     ],
-    functions: Object.keys(standardFunctions).sort(),
+    // Both halves: the plain functions, and the ones taking a predicate — `filter`, `find`, `map` and
+    // the rest live in lib/expr.mjs because they evaluate their second argument once per element, and
+    // listing only `standardFunctions` here left them out of the vocabulary entirely.
+    functions: [...Object.keys(standardFunctions), ...lazyFunctions].sort(),
     behaviors: catalogue(),
     // What the core's fields hold when nobody has said otherwise, so the designer can show the
     // default in a blanked field as its placeholder rather than writing the string down twice.
