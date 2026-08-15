@@ -1009,8 +1009,10 @@ rather than inventing an endpoint for them. Run it again after the code moves �
 `respond` bodies and seeds you have tuned since, and tells you which endpoints no longer have a call
 site instead of deleting them.
 
-`fixture/` is a synthetic Spring service the skill is developed against, and `node fixture/check.mjs`
-is what proves the config it should produce still validates.
+Whatever it hands you, check it the way you would check one you wrote by hand: `POST
+/__admin/config/validate` runs the document through the same `normalise`, `validate` and expression
+compiler the server uses on boot, and answers with the errors, the warnings, and every expression in
+it that would not compile.
 
 ## Layout
 
@@ -1020,7 +1022,6 @@ config/history/       the last twenty documents, gitignored
 presets/              worlds you can load whole
 behaviors/            where a product mounts its own pack — empty here, and see its README
 skill/antipode-config/ the skill that writes a config by reading a service's source, served at /__admin/skill
-fixture/              a synthetic Spring service to develop that skill against — never compiled
 designer.html         the topology with hands on it, served at /__admin/designer
 console.html          the admin API with buttons on it, served at /
 server.mjs            routing, fault injection, the core admin API
