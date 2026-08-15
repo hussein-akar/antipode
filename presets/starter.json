@@ -157,7 +157,7 @@
           "sample": "/api/customers/search",
           "display": "/api/customers/search",
           "caller": "whoever resolves a name to an id",
-          "note": "read · every supplied field narrows; an absent one does not constrain",
+          "note": "read \u00b7 every supplied field narrows; an absent one does not constrain",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -167,7 +167,7 @@
             "contentType": "application/json",
             "headers": {},
             "body": {
-              "matches": "{{ filter(state.customers, (!body.lastName || same(it.lastName, body.lastName)) && (!body.firstName || same(it.firstName, body.firstName)) && (!body.city || same(it.city, body.city))) }}"
+              "matches": "{{ filter(state.customers, (trim(body.lastName) == \"\" || same(it.lastName, body.lastName)) && (trim(body.firstName) == \"\" || same(it.firstName, body.firstName)) && (trim(body.city) == \"\" || same(it.city, body.city))) }}"
             },
             "delayMs": 0,
             "mutate": [],
@@ -188,7 +188,7 @@
           "sample": "/api/customers/00000000-0000-0000-0000-000000000000",
           "display": "/api/customers/{customerId}",
           "caller": "",
-          "note": "read · a 404 for somebody who does not exist, which is the branch worth testing",
+          "note": "read \u00b7 a 404 for somebody who does not exist, which is the branch worth testing",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -235,7 +235,7 @@
           "sample": "/api/customers",
           "display": "/api/customers",
           "caller": "",
-          "note": "write · appends to this service’s own state file, with an id derived from the name so it is stable",
+          "note": "write \u00b7 appends to this service\u2019s own state file, with an id derived from the name so it is stable",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -271,7 +271,7 @@
     {
       "key": "ledger",
       "name": "Ledger",
-      "sub": "balances · payments",
+      "sub": "balances \u00b7 payments",
       "enabled": true,
       "behavior": null,
       "layout": {
@@ -372,7 +372,7 @@
           "sample": "/api/accounts/accountid",
           "display": "/api/accounts/{accountId}",
           "caller": "",
-          "note": "read · available is balance minus what is held, computed in minor units",
+          "note": "read \u00b7 available is balance minus what is held, computed in minor units",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -425,7 +425,7 @@
           "sample": "/api/payments",
           "display": "/api/payments",
           "caller": "whatever pays somebody",
-          "note": "write · replaying the key returns the original reference and moves no money",
+          "note": "write \u00b7 replaying the key returns the original reference and moves no money",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": {
@@ -534,7 +534,7 @@
         "y": 174
       },
       "seed": {
-        "comment": "Reserving stock takes it off the shelf, so the second reservation of the last item is refused — the thing a fixed stub can never show you.",
+        "comment": "Reserving stock takes it off the shelf, so the second reservation of the last item is refused \u2014 the thing a fixed stub can never show you.",
         "items": {
           "SKU-1": {
             "name": "Blue widget",
@@ -605,7 +605,7 @@
           "sample": "/api/stock",
           "display": "/api/stock",
           "caller": "",
-          "note": "read · everything on the shelf",
+          "note": "read \u00b7 everything on the shelf",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -636,7 +636,7 @@
           "sample": "/api/stock/sku/reserve",
           "display": "/api/stock/{sku}/reserve",
           "caller": "",
-          "note": "write · takes it off the shelf, so the next read is smaller",
+          "note": "write \u00b7 takes it off the shelf, so the next read is smaller",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -712,7 +712,7 @@
     {
       "key": "webhook",
       "name": "Partner webhook",
-      "sub": "REST · JSON",
+      "sub": "REST \u00b7 JSON",
       "enabled": true,
       "kind": "http",
       "adhoc": false,
@@ -843,7 +843,7 @@
     {
       "key": "events",
       "name": "Event stream",
-      "sub": "Kafka · orders",
+      "sub": "Kafka \u00b7 orders",
       "enabled": true,
       "kind": "kafka",
       "adhoc": false,
@@ -955,7 +955,7 @@
     {
       "key": "custom",
       "name": "Custom call",
-      "sub": "any method · any path",
+      "sub": "any method \u00b7 any path",
       "enabled": true,
       "kind": "http",
       "adhoc": true,

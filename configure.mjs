@@ -160,10 +160,20 @@ export const adminRoutes = [
   {
     method: 'POST',
     pattern: /^\/__admin\/config\/validate$/,
+    /**
+     * Judge a document without loading it — and hand back what normalisation made of it.
+     *
+     * The document is normalised here already; returning it is what lets a caller diff what it sent
+     * against what this server understood, which is the only check that catches a misplaced or
+     * misspelled key (they are dropped in silence and still answer `ok:true`). Without it the only
+     * way to run that diff was `PUT` and then `GET` — writing a config in order to find out whether
+     * it was right, replacing whatever world was loaded, and leaving a `data/<key>.json` behind for
+     * every service key in it, correct or not.
+     */
     handler: ({ body }) => {
       const document = normalise(body && typeof body === 'object' && Object.keys(body).length ? body : config());
       const verdict = validate(document);
-      return json(200, { ...verdict, expressions: checkExpressions(document) });
+      return json(200, { ...verdict, expressions: checkExpressions(document), config: document });
     },
   },
   { method: 'GET', pattern: /^\/__admin\/config\/schema$/, handler: schema },

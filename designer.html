@@ -1173,7 +1173,7 @@
   .rowhead { display: flex; align-items: baseline; gap: 10px; margin: 20px 0 9px; }
   .rowhead h2.section { margin: 0; }
   /* Under the list, aligned with the row of buttons it will grow — the new field goes on the end. */
-  .addrow { display: flex; justify-content: flex-end; margin-top: 9px; }
+  .addrow { display: flex; justify-content: flex-end; gap: 8px; margin-top: 9px; }
 
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -16px -20px 16px; padding: 0 20px; }
   .tabs button {
@@ -2382,6 +2382,14 @@
    * whose node has gone simply does nothing.
    */
   function mapsIn(node, path = []) {
+    // A body answers a search in two shapes, and the plainer one is the commoner: `"matches":
+    // "{{ filter(state.customers, …) }}"` returns the records as they are, and `$map` is what you
+    // reach for when they have to be reshaped on the way out. Reading only the second one left the
+    // shipped starter world — whose search is the first — with no table on it at all.
+    if (typeof node === 'string') {
+      const list = readListSource(node);
+      return list ? [{ path, list, direct: true }] : [];
+    }
     if (Array.isArray(node)) return node.flatMap((entry, index) => mapsIn(entry, [...path, index]));
     if (!node || typeof node !== 'object') return [];
     const here = typeof node.$map === 'string' ? [{ path, list: readListSource(node.$map) }] : [];
@@ -2389,6 +2397,15 @@
   }
 
   const nodeAt = (root, path) => path.reduce((node, step) => (node === null || node === undefined ? node : node[step]), root);
+
+  /** Writing a leaf needs its parent, because a string cannot be edited where it sits. */
+  function setAt(root, path, value) {
+    if (!path.length) return value;
+    const parent = nodeAt(root, path.slice(0, -1));
+    if (!parent || typeof parent !== 'object') return root;
+    parent[path[path.length - 1]] = value;
+    return root;
+  }
 
   const pathText = (path) => (path.length ? path.map((step) => (typeof step === 'number' ? `[${step}]` : step)).join('.').replace(/\.\[/g, '[') : 'the whole body');
 
@@ -3611,7 +3628,7 @@
         collection.fields.length
           ? fieldsTable(collection, redraw)
           : h('div', { class: 'empty' }, 'No fields, so nothing can be added through a form. Give it the fields a record has.'),
-        h('div', { class: 'addrow' }, addFieldButton(collection, redraw)),
+        h('div', { class: 'addrow' }, addFieldButton(collection, redraw), addAllFieldsButton(service, collection, redraw)),
       );
     }
 
@@ -3958,6 +3975,78 @@
           ),
         );
   }
+
+  /**
+   * The first record in a collection's seed, for guessing what a field holds.
+   *
+   * A guess, and only from something already written down: a collection whose seed is `[]` — which
+   * is what most of them start as — gets nothing, and every field is text, which is what they would
+   * have been anyway.
+   */
+  function seedSample(service, collection) {
+    let node = service.seed;
+    for (const part of String(collection.at ?? '').split('.').filter(Boolean)) {
+      if (!node || typeof node !== 'object') return null;
+      node = node[part];
+    }
+    if (Array.isArray(node)) node = node[0];
+    else if (node && typeof node === 'object') node = Object.values(node)[0];
+    return node && typeof node === 'object' && !Array.isArray(node) ? node : null;
+  }
+
+  /** `lastName` asks for a `last name`. A generated field whose label still reads `field` is one
+   *  somebody has to go and fix before the form is usable, which is most of the saving gone. */
+  const fieldLabel = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+
+  /** Only the three a single sample settles. A string is the default, and `select` or `textarea`
+   *  cannot be told from one either, so neither is guessed. */
+  const fieldTypeFor = (sample, name) => {
+    const value = sample ? sample[name] : undefined;
+    if (typeof value === 'boolean') return 'checkbox';
+    if (typeof value === 'number') return 'number';
+    if (value !== null && value !== undefined && typeof value === 'object') return 'json';
+    return 'text';
+  };
+
+  /**
+   * What this collection declares that its form does not ask for.
+   *
+   * The id counts as one of them only when nothing mints it. A collection with a `newId` derives the
+   * id from the answers, so a field for it would put a box on the form inviting somebody to type a
+   * second one — and `build` prefers what the form said, so the derived id would lose.
+   */
+  const unaskedFields = (collection) => {
+    const declared = [...(collection.newId ? [] : [collection.id]), ...(collection.columns ?? [])];
+    return [...new Set(declared.filter(Boolean))].filter((name) => !collection.fields.some((field) => field.name === name));
+  };
+
+  /**
+   * The columns are already written down, so the form should not be typed out a second time.
+   *
+   * Additive rather than a reset, for the reason every other one of these is: a form somebody has
+   * shaped — a `select` with its options, a hint, a default — is worth more than the rows it would
+   * be replaced with.
+   */
+  const addAllFieldsButton = (service, collection, redraw) => {
+    const missing = unaskedFields(collection);
+    return h('button', {
+      class: 'quiet tiny',
+      type: 'button',
+      disabled: !missing.length,
+      title: missing.length
+        ? 'ask for the columns this collection declares and the form does not: ' + missing.join(', ')
+        : 'the form already asks for everything this collection declares',
+      onclick: () => {
+        const sample = seedSample(service, collection);
+        // Spread rather than written out, so a field growing another key does not leave the ones
+        // made here a shape behind.
+        for (const name of missing) collection.fields.push({ ...blankField(0), name, label: fieldLabel(name), type: fieldTypeFor(sample, name) });
+        redraw(true);
+        fitDrawer();
+        revealLastField();
+      },
+    }, '+ All fields');
+  };
 
   /**
    * A new field is appended, so the button that makes one sits under the list rather than over it,
@@ -4392,15 +4481,17 @@
   function listMatchBox(service, endpoint, respond, entry, textarea) {
     const collection = service.collections.find((candidate) => candidate.at === entry.list.at);
     const nodeNow = () => nodeAt(respond.body, entry.path);
-    const said = h('code', { class: 'said' }, nodeNow()?.$map ?? '');
+    const sourceNow = () => (entry.direct ? nodeNow() : nodeNow()?.$map);
+    const said = h('code', { class: 'said' }, sourceNow() ?? '');
     const push = (redraw) => {
-      const node = nodeNow();
       // The path is resolved here rather than held from the render, because the body is edited as
       // text in the same panel: the node this table was drawn from may already be gone. A table
       // that cannot find its node does nothing, which beats writing into an orphan.
-      if (!node || typeof node.$map !== 'string') return;
-      node.$map = writeListSource(entry.list);
-      said.textContent = node.$map;
+      if (typeof sourceNow() !== 'string') return;
+      const source = writeListSource(entry.list);
+      if (entry.direct) respond.body = setAt(respond.body, entry.path, source);
+      else nodeNow().$map = source;
+      said.textContent = source;
       // The text area holds the same object, so it is corrected in place. Re-rendering the drawer
       // to refresh it would take the caret out of whichever cell is being typed in.
       if (textarea) textarea.value = JSON.stringify(respond.body, null, 2);
@@ -4408,8 +4499,10 @@
       if (redraw) renderDrawer(service, endpoint);
     };
     const node = nodeNow();
-    const as = node?.$as;
-    const projection = node ? readProjection(node) : null;
+    // A plain `{{ filter(…) }}` has no element name and nothing to reshape, so it gets the rows and
+    // nothing else — there is no `$do` under it to draw.
+    const as = entry.direct ? null : node?.$as;
+    const projection = entry.direct || !node ? null : readProjection(node);
     const project = (redraw) => {
       const live = nodeNow();
       if (!live || typeof live.$map !== 'string') return;
@@ -4426,10 +4519,10 @@
       h(
         'div',
         { class: 'inline' },
-        picker('Walks', entry.list.at, collectionChoices(service), (value) => { entry.list.at = value; push(true); }, {
+        picker(entry.direct ? 'Answers with' : 'Walks', entry.list.at, collectionChoices(service), (value) => { entry.list.at = value; push(true); }, {
           // `$as` is not editable here on purpose: renaming it without rewriting every reference in
           // `$do` would leave a template naming something nothing binds.
-          hint: 'each one is ' + (as ? '`' + as + '`' : '`it`') + ' in the template below',
+          hint: entry.direct ? 'the records themselves, as they are stored' : 'each one is ' + (as ? '`' + as + '`' : '`it`') + ' in the template below',
         }),
       ),
       h('div', { class: 'matchcap' }, 'which records'),

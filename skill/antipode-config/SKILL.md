@@ -23,10 +23,11 @@ Run this **in the service's repository**, not in Antipode's. The output is one f
    In a multi-module build, ask which module is the service under test.
 2. Find whether an Antipode is reachable, and **ask which port** rather than assuming. 8090 is the
    default, and it is also where a colleague's Antipode with somebody else's world loaded will be
-   sitting; `PUT /__admin/config` over that one replaces their config. `GET /__admin/health` reports
-   the *configured* port, not the one you reached it on, so it cannot confirm you have the right
-   instance — check `GET /__admin/config` and expect an empty or familiar world before writing.
-   Once you have the right one, **fetch `GET /__admin/config/schema`**: it is the live list of mutation
+   sitting. `GET /__admin/health` reports the *configured* port, not the one you reached it on, so it
+   cannot confirm you have the right instance. Reading from it is safe — the whole of this skill's
+   use for a running server is reading — and **writing to one is a separate question you have to
+   ask**: see Phase 3.
+   Once you have one, **fetch `GET /__admin/config/schema`**: it is the live list of mutation
    ops, field types, inventors, expression functions and param shapes for that build. This file carries
    the shape; the server carries the vocabulary. Where the two disagree on a *fact* rather than a name,
    say so rather than silently picking one — that is a bug in whichever is wrong.
@@ -37,7 +38,8 @@ Run this **in the service's repository**, not in Antipode's. The output is one f
    Then say **how the file gets loaded**, because a committed config is inert until something reads it,
    and this is the question the next person on the team asks:
 
-   - `PUT /__admin/config` — replaces the running world now. This is what Phase 3 does.
+   - `PUT /__admin/config` — replaces the running world now, and opens a `data/<key>.json` for every
+     service in it. The immediate one, and the one to be careful with; Phase 3 does not do it for you.
    - `POST /__admin/config/presets/{name}/apply` — loads it as a named starting world, `?merge=true` to
      add it beside what is already there. Requires the file to be on the server as a preset: either
      `presets/{name}.json` in its checkout, or `preset.json` inside a mounted behaviour-pack directory
@@ -234,7 +236,7 @@ Then, per verb:
 | The call | The answer |
 |---|---|
 | `GET /thing/{id}` | a `404` rule when it is absent, then the record |
-| `POST /thing/search` | `filter(state.things, (!body.x \|\| same(it.x, body.x)) && …)` — every supplied field narrows, an absent one does not constrain |
+| `POST /thing/search` | `filter(state.things, (trim(body.x) == "" \|\| same(it.x, body.x)) && …)` — every supplied field narrows, an absent one does not constrain. `trim(x) == ""` rather than `!x`: the latter also treats a `0` as unsent, and a blank-but-present string as a value to match on |
 | `GET /parent/{id}/children` | `filter` the child collection by the parent id |
 | `POST /thing` (create) | `let` a new id, answer with it, and `set state.things[id]` in `mutate` |
 | `DELETE /thing/{id}` | `204`, and `delete` at `state.things[params.id]` — plus whatever it reverses |
@@ -341,11 +343,18 @@ disclosure, still pinnable).
 
 ## Phase 3 — write it, prove it, hand it over
 
-1. Write the file.
-2. **Validate, then read it back.** `POST /__admin/config/validate`, then `PUT /__admin/config`. But
-   validation only judges the keys it recognises — a misplaced or misspelled one is dropped in silence
-   and still answers `ok:true`. So `GET /__admin/config` afterwards and **diff it against what you
-   sent**. This is the only check that catches the whole class, and it costs one request.
+1. **Write the file. That is the deliverable.** It is what the team commits and what a colleague
+   loads; a running Antipode is where you *check* it, not where it lives.
+2. **Do not load it into anybody's Antipode unless you were asked to.** `PUT /__admin/config`
+   replaces the world that instance is serving — a colleague's, if you guessed the port — and the
+   server opens a `data/<key>.json` for **every service key in the document, correct or not**.
+   Nothing prunes the ones that stop being named, so a config pushed with a key you later rename
+   leaves its store behind for good. Ask before writing, and say which instance you mean.
+3. **Validate the document you wrote, without loading it.** `POST /__admin/config/validate` with the
+   file as the body judges it in place and answers with `config` — the document **as normalisation
+   understood it**. Diff that against what you sent. Validation only judges the keys it recognises: a
+   misplaced or misspelled one is dropped in silence and still answers `ok:true`, so this diff is the
+   only check that catches the whole class, and it now costs one request and no writes.
 
    **Read only the removals.** Normalisation fills in every default it has, so the diff is dominated by
    keys you did not write: on a config of six services and six channels it added *seventy-six* distinct
@@ -363,16 +372,17 @@ disclosure, still pinnable).
 
    What is left after that — a key that vanished and did not reappear anywhere — is a key Antipode does
    not have. That is the whole point of the check, and on a correct config there are none.
-3. **Exercise the arithmetic.** For any endpoint that moves a number, actually make the calls: read the
+4. **Exercise the arithmetic** — on an instance you were told to use, and only once step 2 has been
+   answered. For any endpoint that moves a number, actually make the calls: read the
    balance, take the hold, read it again. A config that validates can still be wrong in a way only a
    second request shows. `POST /__admin/config/services/{key}/endpoints/{id}/try` runs one endpoint
    against a made-up request without a socket — but it is **not** a dry run: it applies the mutations
    and persists them like any other call, so a `try` on a hold really does move the balance. Give it a
    `path`, not a `params` object; parameters are matched out of the path, and a `params` key is
    ignored, which silently tries the endpoint's sample path instead of yours.
-4. **Reset before handing over**: `POST /__admin/reset` puts every service back to its seed, so the
+5. **Reset before handing over**: `POST /__admin/reset` puts every service back to its seed, so the
    team starts from the world you described rather than the wreckage of your testing.
-5. Report what you could not resolve — a base URL built at runtime, a path from a variable you could
+6. Report what you could not resolve — a base URL built at runtime, a path from a variable you could
    not follow — rather than inventing a plausible endpoint. A missing endpoint is a `404` the developer
    will notice; a wrong one is a bug they will chase.
 
