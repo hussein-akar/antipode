@@ -28,7 +28,7 @@ curl -X POST localhost:8090/__admin/config/presets/starter/apply
 Then build your own, which is the point of the thing. Every system your service calls is already
 written down in its own repository — in the Feign interfaces, the `WebClient` call sites and the
 `${…base-url}` each of them resolves against — and a skill reads them out and writes the document.
-See [generating one from the service's source](#generating-one-from-the-services-source).
+See [generating one from the service's source](#a-config-from-your-service).
 
 A product that needs more than an answer ships a **behaviour pack** from its own repository and
 mounts it in — a directory under `behaviors/` with an `index.mjs` and, usually, a `preset.json`
@@ -38,59 +38,18 @@ PDF), for generating the traffic that comes *in*, and for admin routes a product
 
 ## Why not a canned stub
 
-**First, what a tool like WireMock actually does**, because two things are commonly said against it
-that are not true and a comparison resting on them falls over on contact with anyone who knows the
-tool. It has an admin API: you `POST /__admin/mappings` and the stub is live, `DELETE` and it is
-gone, and `POST /__admin/mappings/reset` reloads the files from disk — **no restart, for any of it**.
-And it is not limited to canned answers: **Scenarios** are a genuine state machine
-(`requiredScenarioState` → `newScenarioState`), so *"the first call returns 202 and the second 409"*
-is native. Fixed and random delays, dribbled responses and connection resets are built in too, so
-fault injection is not a difference either.
+A mapping tool makes you author every state's response *and* the transitions between them: the
+balance before the hold, the balance after it, and the edge joining them. Antipode holds a world and
+computes the answer from it — a hold subtracts from `data/ledger.json`, and the next balance call
+*calculates* what it says. Nobody writes "the reduced balance response" down. That matters in two
+places: keys minted at runtime, milliseconds ago, that no mapping could have matched on; and
+combinatorics, where every step's correct answer is arithmetic over the steps before it and the set
+of reachable states is not bounded.
 
-**The difference is not stateful versus stateless. It is *derived* state versus *enumerated* state.**
-
-A scenario makes you author every state's response *and* the transitions between them: the balance
-before the hold, the balance after the hold, and the edge joining them. Antipode holds a world and
-computes the response from it — `POST /api/holds` subtracts from `ledger.json`, and the next balance
-call *calculates* its answer. Nobody wrote "the reduced balance response" down. You state the rule
-once and every consequence follows from it.
-
-That distinction bites in two places, and they are the two the codebase this was built for turns on.
-
-**Values that did not exist when the mapping was written.** Almost every hard decision in that
-codebase is about what happens when it calls a system **twice** — bounded retries on an ambiguous
-outcome made safe by an `Idempotency-Key`, a freeze attempt staged before the call and resumed by a
-reconciler that cannot know whether the first one landed, a payout reconciler resending a transfer
-under the payout's own key. The key is minted at runtime, milliseconds ago. Antipode stores it against
-a reference *it* minted and hands that same reference back on replay, for any key at all. A mapping
-cannot match a key nobody knew about, or return a reference nobody wrote down; reach for the state
-extension to fix that and you are writing code anyway, inside somebody else's framework. So *"the
-retry was recognised"* and *"we just did it again"* stay indistinguishable — the one question those
-designs exist to answer.
-
-**Combinatorics.** Freeze 300 € of a 1250 € account, a 500 € deposit lands, release 100 €, freeze
-again against the new gap. Every step's correct answer is arithmetic over the steps before it. With
-enumerated stubs you author each reachable state, and the set is not bounded. With a fixed balance you
-do not even reach step two: the next read says 1250 € forever, so no local run can show a second
-freeze finding less money than the first.
-
-**Authoring is the same point in different clothes: you edit the world, not the answers.**
-`vim data/ledger.json`, drop a balance to `100.00`, mark an account `CLOSED` — that is editing a
-*fact*, and every endpoint that reads it now agrees. Editing one mapping edits one *answer*, and its
-neighbours know nothing about it.
-
-**What this costs, stated plainly.** A configured endpoint is JSON anyone can write, but a *system's
-rules* are still something somebody has to think through, and the sharp end of one — a ledger whose
-available balance spans three services — is a behaviour pack, which is JavaScript somebody maintains.
-WireMock also brings record-and-playback against a real backend, a verification API for asserting what
-was called, proxying, gRPC and GraphQL, and a large community; none of that is here. *"We wrote our
-own mock server"* is a sentence that has aged badly in plenty of codebases, and it is only worth
-saying when the world is the thing being tested.
-
-**Which is why they are not competitors, and the codebase this came from still runs both.** Its
-adapter tests use WireMock in-process, one instance per test, because there you want to pin one exact
-interaction and assert that it happened. Antipode is the world you *explore*: one process, several
-systems that agree with each other, state that survives a restart, and a clock you can wind backwards.
+What it costs, stated plainly: a configured endpoint is JSON anyone can write, but a *system's rules*
+are still something somebody has to think through, and the sharp end of one is a behaviour pack,
+which is JavaScript somebody maintains. Record-and-playback, a verification API, proxying, gRPC —
+none of that is here. The two are not competitors.
 
 | | WireMock | Antipode |
 |---|---|---|
@@ -129,68 +88,134 @@ wonder which parts are load-bearing. `config/antipode.json` is gitignored for th
 *your* world, not this repository's. A team standing Antipode up for their own product should commit
 theirs; see `.gitignore`.
 
-### The console
+## A config from your service
+
+The first config is the tedious one, and it is already written down in your service's own repository:
+the Feign interfaces, the `WebClient` and `RestTemplate` call sites, the `${…base-url}` each of them
+resolves against, and — for the other direction — the OpenAPI document of everything your service
+publishes. `skill/antipode-config/SKILL.md` is a Claude Code skill that reads all of it and writes
+the document.
+
+Three things have to be true, and nothing else: Antipode is running, the skill is in your service's
+repository, you run it there.
+
+### 1. Point it at a running Antipode
+
+Any of the ways above. Note the port — the skill asks, and it asks rather than assuming because 8090
+is also where a colleague's Antipode with somebody else's world loaded will be sitting, and
+`PUT /__admin/config` over that one replaces their config.
+
+### 2. Install the skill into your service's repository
+
+The container hands it over, so there is nothing to clone and no version to match:
+
+```bash
+cd ~/code/your-service
+mkdir -p .claude/skills/antipode-config
+curl -s localhost:8090/__admin/skill -o .claude/skills/antipode-config/SKILL.md
+```
+
+### 3. Run it there
+
+Start Claude Code in that repository and invoke `/antipode-config`. It asks three things, and they
+are the only judgement calls: **which module** is the service under test, **which port** Antipode is
+on, and **which operations** from your OpenAPI document should become inbound channels — it lists
+them rather than importing all sixty.
+
+It fetches `GET /__admin/config/schema` for itself, which is the live list of mutation ops, field
+types, inventors and expression functions for that build, so the skill and the server cannot drift
+apart on vocabulary.
+
+What comes back is a draft to read, not a config to trust. It names the class and function behind
+every endpoint in `caller`, and it says which call sites it could not resolve rather than inventing
+an endpoint for them — a missing endpoint is a 404 you will notice, a wrong one is a bug you will
+chase.
+
+### 4. Import it
+
+The skill's last phase does `PUT /__admin/config`, so when it finishes **the running server is
+already playing the world it wrote**. The file it leaves behind is for everyone else, and a committed
+config is inert until something reads it. Three ways in, and the repo convention beats any default —
+a `compose.yaml` that mounts a directory, or a `CLAUDE.md` that names one:
+
+| | |
+|---|---|
+| `PUT /__admin/config` | replace the running world now. This is what the skill did |
+| mount it at `config/antipode.json` | the server reads it on boot and on every change to its mtime |
+| `presets/{name}.json` in this checkout | then `POST /__admin/config/presets/{name}/apply` loads it by name; `?merge=true` adds it beside what is there |
+
+A behaviour pack's `preset.json` reaches the same shelf, but only if the directory also holds an
+`index.mjs` — a lone `preset.json` does not register. `presets/{name}.json` wins a name clash against
+one.
+
+### 5. Check it
+
+```bash
+curl -s localhost:8090/__admin/health     # the systems and channels it now plays
+curl -s -X POST localhost:8090/__admin/config/validate -H 'Content-Type: application/json' -d '{}' \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["ok"], d["errors"], d["warnings"], d["expressions"])'
+```
+
+An empty body validates the *live* document; send one to check it before saving. The answer carries
+the normalised config as well as the verdict, which is why that second one is worth piping.
+
+Then **read the config back and diff it against the file you sent**. Validation only judges the keys
+it recognises: a misplaced or misspelled one is dropped in silence and still answers `ok:true`, so an
+endpoint whose `mutate` sat one level too high validates perfectly and changes nothing.
+
+**Read only the removals.** Normalisation fills in every default it has — on a config of six systems
+it added seventy-six distinct paths — so the additions are noise. Discount the rewrites too:
+`"options": ["A"]` comes back as `[{"value":"A","label":"A"}]`, and every named argument to an
+inventor migrates into `invent.args`. A key that vanished and reappeared nowhere is a key Antipode
+does not have, and on a correct config there are none.
+
+**Then exercise anything that moves a number**, because a config that validates can still be wrong in
+a way only a second request shows:
+
+```bash
+curl -s localhost:8090/__admin/state/ledger               # the balance
+curl -X POST localhost:8090/__admin/config/services/ledger/endpoints/{id}/try \
+     -H 'Content-Type: application/json' \
+     -d '{"path":"/api/payments","body":{"accountId":"acc-1001","amount":"25.00"}}'
+curl -s localhost:8090/__admin/state/ledger               # and again
+```
+
+Two traps in that one route: it takes a **`path`**, not a `params` object — a `params` key is ignored
+and it silently tries the endpoint's own sample path instead of yours — and it is **not** a dry run.
+Mutations apply and persist, so a `try` on a payment really moves the balance.
+
+Send a channel from the console to exercise the inbound half, then `POST /__admin/reset` before
+handing over, so the team starts from the world you described rather than the wreckage of your
+testing.
+
+### Running it again
+
+The code will change, and by then the config will have hand-tuning in it worth more than anything
+regenerated. So a second run **merges**: it keeps the `respond` bodies, rules, idempotency and seeds
+you have tuned, refreshes `caller` and `note`, adds what is new in the code, and *tells* you which
+endpoints no longer have a call site rather than deleting them.
+
+## The console
 
 It opens on a **live map**: the service under test in the middle, the channels that call it on the
-left, the systems it calls on the right, each with a lamp — all of them read from the config, so the
-map is whatever you configured and never a second copy of it. Every call travels its wire as it
-happens, at the speed it actually took, so a slow system is something you watch rather than read —
-and it travels **in both directions**, because a document pushed in is traffic too: the core counts
-`in` and `out` separately, and `Reset counts` zeroes them. A delivery that got no answer — the app is
-not up, the port is wrong, a broker would not take it — is drawn and not counted: the dot goes red on
-the wire, and `in` stays where it was, since the one thing the map must not do is report an arrival
-at a service that never heard from anybody.
+left, the systems it calls on the right — all read from the config, so the map is whatever you
+configured and never a second copy of it. Every call travels its wire as it happens, at the speed it
+actually took, in both directions.
 
-**A burst is one dot, not a hail of them**: more than five calls down the same wire in the same tick
-arrive as a single larger dot carrying `×43`, because forty-three identical dots is not forty-three
-things happening, it is one thing happening forty-three times, and it reads as a glitch to anyone
-watching. Five and under stay separate and unlabelled — a few dots trailing down a wire *is* what a
-few calls look like, each keeping its own flight time, which is its own latency. The numbers beside
-the cards come from the server's own counters rather than from counting rows, so `count=100` says
-`×100` — the log holds the last 1000 calls, and a few hundred documents plus everything the app does about
-them rolls straight past that.
+Clicking a system fans out the calls made on it — what it is, who in the app makes it, how many times
+and what the last one answered. The first button on its card opens what it *holds*: a table per
+declared collection with an `add` form, the raw state file, and `reset to seed` / `take as seed`. The
+power button breaks a call or the whole system, the clock makes it slow, and each asks *how* — the
+statuses in the two bands an app tells apart, or delays straddling its read timeout.
 
-**Clicking a system fans out the calls we make on it**, each on its own wire to the right: what it is,
-who in the app makes it, how many times and what the last one answered — click one for that call in
-full, idempotency key included. **The first button on the card opens what it *holds*** rather than
-what it answers: a table per declared collection with an `add` form, the raw state file under them,
-and `reset to seed` / `take as seed` beside that. A system is a world first and a failure second, and
-the card said nothing at all about the world until that button. The power button breaks a call, or the
-whole system if you press the one on its card; the clock makes it slow. Each one **asks how**: a panel
-opens beside the card with the statuses a break can answer with, in the two bands the app tells apart
-(a `504` it retries behaves nothing like the `422` it accepts as an answer), or the delays a slow call
-can be held for, straddling the app's own read timeout. Pressing the answer a card already has brings
-it back — worth doing while traffic is flowing, because the call you just broke visibly dies short of
-the node. `Esc` closes the panel, and again closes the system.
+A channel's sliders open **what it sends** and the triangle **sends it**, using the fields the config
+declares for it. The last card in that lane is `Custom call`: any method, any path on the core
+service, with the query, headers and body you type — the escape hatch for a delivery this console
+does not model, or one you want to make wrong on purpose.
 
-**A channel carries two buttons**: the sliders open **what it sends**, the triangle **sends it**. The
-panel is that channel's own form, built from the fields the config declares for it, moved up beside
-its card and put back when the panel closes — not a copy of the form in the cards below, but that
-form, so the options are stated once rather than twice. What it configures is the **message**; the
-card you press is the **transport**, which is why the panel never asks which channel: the card said.
+It is `console.html`, served from disk on each request, so editing it needs no restart.
 
-**The last card in that lane is `Custom call`** — dashed, because it is the one card with no shape of
-its own: any method, any path **on the core service**, with the query, headers and body you type. Its
-second line is not a description but the call itself. What it does *not* have is a different
-destination — every card in this lane ends at the core, because everything in this lane is something
-arriving at the app, and it is [`POST /__admin/call`](#admin-api) that makes
-it, so the beam, the count and the log row are the same kind of fact as any other channel's. It is the
-escape hatch: every other form here is one delivery this console already knows how to make, and this
-is for the ones it does not model, or for the ones you want to make *wrong* on purpose — a submit
-carrying a body no real client would send, the same `Idempotency-Key` twice, a task started by
-somebody who never took it. The path field offers every path the app publishes, read from its own
-OpenAPI document.
-
-**Below the map there is one thing: the response.** There used to be a column of cards under it — a
-form per channel, the fault rules, the raw call, the state files — and every one of them was a second
-way of doing something the map already does, which is a second copy to keep true. The forms did not
-go anywhere; they live off-stage and come up in the panel beside the card they belong to, so the
-options a channel has are stated exactly once. What the cards *only* did is now reached through the
-admin API: `GET /__admin/state/{system}`, `GET /__admin/requests`, `POST /__admin/faults` for a rule
-narrower than a whole system, and the pack routes in the table below. It is `console.html`, served
-from disk on each request, so editing it needs no restart.
-
-### The environment
+## The environment
 
 Everything in the table below is also a field in the config, and the config is the better place for
 it — these stay because a container is sometimes the only thing you can reach.
@@ -207,343 +232,6 @@ it — these stay because a container is sometimes the only thing you can reach.
 | `ANTIPODE_KAFKA_BROKER` | `kafka:9092` | the fallback for a `kafka` transport that names none |
 | `ANTIPODE_APP_URL` | `http://host.docker.internal:8080` | the fallback for `core.baseUrl` |
 | `ANTIPODE_S3_CONNECT` | `host.docker.internal:9000` in compose | where to reach the object storage the app's presigned URLs name; unset, the URL's own host |
-
-## A world, step by step
-
-Everything below is one world, built from nothing, one feature at a time. Each step is a `curl` you
-can paste and a line about where the same thing lives in the designer. Nothing here needs a
-behaviour pack; the finished world is the shape of `presets/starter.json` with more of the engine
-showing.
-
-Start empty and keep the server running:
-
-```bash
-curl -X POST localhost:8090/__admin/config/presets/empty/apply
-```
-
-Every `/__admin/config/…` route answers with the whole document and what validating it said, so add
-` | python3 -m json.tool` when you want to read one, and `-o /dev/null -w '%{http_code}\n'` when you
-do not. Routes are live on the next request; nothing needs a restart.
-
-### 1. A system your service calls
-
-```bash
-curl -X POST localhost:8090/__admin/config/services -H 'Content-Type: application/json' -d '{
-  "key": "ledger", "name": "Ledger", "sub": "balances · payments",
-  "seed": { "currency": "EUR", "defaultBalance": "1000.00", "provisionUnknown": true,
-            "accounts": {}, "payments": {}, "fees": {} }
-}'
-```
-
-`key` names its state file (`data/ledger.json`), its fault rules and its row in the log. `seed` is
-the world it starts in — copied to that file on first use and on every reset, and read by every
-expression on this service as `state`.
-
-*In the designer:* drag **External service** onto the right-hand lane, name it, write the seed.
-
-### 2. An endpoint that answers out of the state
-
-```bash
-curl -X POST localhost:8090/__admin/config/services/ledger/endpoints -H 'Content-Type: application/json' -d '{
-  "method": "GET", "path": "/api/accounts/{accountId}",
-  "note": "read · available is balance minus what is held",
-  "respond": { "status": 200, "body": {
-    "accountId": "{{ params.accountId }}",
-    "available": "{{ decimal(amount(cents(state.accounts[params.accountId].balance ?? state.defaultBalance) - cents(state.accounts[params.accountId].held ?? 0))) }}",
-    "currency": "{{ state.currency }}"
-  } }
-}'
-
-curl localhost:8090/api/accounts/acc-1001
-```
-
-`{id}` matches one segment, `{id:uuid}` only a UUID, `{n:int}` only digits, `{rest:*}` the remainder
-including slashes. Money never goes through a float: `cents()` in, `amount()` out, `decimal()` to put
-it on the wire as a number with its scale intact.
-
-*In the designer:* double-click the card, or `+ Endpoint` in its panel.
-
-### 3. A branch, for the case worth showing
-
-An endpoint is edited by the `id` the server gave it — every endpoint in `GET /__admin/config` has
-one — so pick it up first:
-
-```bash
-ID=$(curl -s localhost:8090/__admin/config | python3 -c \
-  'import json,sys; print(next(e["id"] for s in json.load(sys.stdin)["services"] if s["key"]=="ledger" \
-   for e in s["endpoints"] if e["path"].endswith("{accountId}")))')
-
-curl -X PUT localhost:8090/__admin/config/services/ledger/endpoints/$ID \
-  -H 'Content-Type: application/json' -d '{
-  "rules": [
-    { "name": "unknown account",
-      "when": ["!has(state.accounts, params.accountId) && !state.provisionUnknown"],
-      "respond": { "status": 404, "contentType": "text/plain", "body": "No account {{ params.accountId }}" } }
-  ]
-}'
-```
-
-Now `GET /api/accounts/nope` still answers a default balance, because the seed says
-`provisionUnknown`; flip that to `false` in the seed and the same call is a 404. Rules are checked in
-order and the first whose conditions **all** hold answers the call; `respond` is what happens when
-none of them do. A rule is where the interesting half of a stub lives — not found,
-would not fit, already exists — and each has its own status, body, changes and messages.
-
-*In the designer:* the endpoint drawer's **Rules** tab.
-
-### 4. Making part of the state a table
-
-```bash
-curl -X PUT localhost:8090/__admin/config/services/ledger -H 'Content-Type: application/json' -d '{
-  "collections": [
-    { "at": "accounts", "shape": "map", "id": "accountId", "columns": ["balance", "held"],
-      "fields": [
-        { "name": "balance", "type": "text", "default": "1000.00" },
-        { "name": "held", "type": "text", "default": "0.00" }
-      ] }
-  ]
-}'
-
-curl -X POST localhost:8090/__admin/state/ledger/accounts -H 'Content-Type: application/json' \
-  -d '{"accountId":"acc-1001","balance":"1250.00","held":"0.00"}'
-```
-
-`shape` is the difference between an array whose records carry their own id (`list`) and an object
-keyed by it (`map`) — an empty seed cannot say which, and guessing wrong writes the first record
-where nothing reads it. The console draws a table with an add form for each collection, and the four
-`/__admin/state/{service}/{collection}` routes appear without anybody writing them.
-
-### 5. A call that changes the world, and names what it minted
-
-```bash
-curl -X POST localhost:8090/__admin/config/services/ledger/endpoints -H 'Content-Type: application/json' -d '{
-  "method": "POST", "path": "/api/payments",
-  "respond": {
-    "status": 200,
-    "let": { "paymentReference": "{{ ref(\"PAY\") }}" },
-    "mutate": [
-      { "op": "set", "target": "state.payments[paymentReference]", "value": {
-          "consigneeIban": "{{ body.consigneeIban ?? null }}",
-          "amount": "{{ amount(cents(body.amount ?? 0)) }}",
-          "executedAt": "{{ now() }}" } },
-      { "op": "decimalSubtract", "target": "state.accounts[body.accountId].balance", "value": "{{ amount(cents(body.amount ?? 0)) }}" }
-    ],
-    "body": { "paymentReference": "{{ paymentReference }}" }
-  }
-}'
-
-curl -X POST localhost:8090/api/payments -H 'Content-Type: application/json' \
-  -d '{"accountId":"acc-1001","consigneeIban":"DE89…","amount":"250.00"}'
-```
-
-`let` is why the payment written down and the payment answered are the same one: an expression is
-evaluated where it stands, so `ref("PAY")` in the target and `ref("PAY")` in the body would be two
-references. `mutate` runs before the body renders, so an answer that reports the new balance is
-telling the truth. `op` is one of `set`, `merge`, `push`, `delete`, `increment`, `decimalAdd`,
-`decimalSubtract`.
-
-*In the designer:* **Named once per call** and the **Effects** tab.
-
-### 6. The second call under the same key
-
-```bash
-PAY=$(curl -s localhost:8090/__admin/config | python3 -c \
-  'import json,sys; print(next(e["id"] for s in json.load(sys.stdin)["services"] if s["key"]=="ledger" \
-   for e in s["endpoints"] if e["path"]=="/api/payments"))')
-
-curl -X PUT localhost:8090/__admin/config/services/ledger/endpoints/$PAY \
-  -H 'Content-Type: application/json' \
-  -d '{"idempotency": {"header": "Idempotency-Key", "store": "replies", "replayStatus": 200, "countAttempts": true}}'
-
-curl -X POST localhost:8090/api/payments -H 'Idempotency-Key: k-1' -H 'Content-Type: application/json' -d '{"accountId":"acc-1001","amount":"10.00"}'
-curl -X POST localhost:8090/api/payments -H 'Idempotency-Key: k-1' -H 'Content-Type: application/json' -d '{"accountId":"acc-1001","amount":"10.00"}'
-```
-
-The second call gets the *first call's own answer* and changes nothing — no second payment, no second
-`decimalSubtract` — and `data/ledger.json` shows the attempt counted under `replies`. This is the
-single most valuable thing a stub can do and the one a canned mapping cannot: it is the difference
-between "the retry was recognised" and "we just did it again". `replayStatus` exists because systems
-disagree about what a replay answers — the original status, or 200, or 409.
-
-### 7. Two systems that agree with each other
-
-```bash
-curl -X POST localhost:8090/__admin/config/services -H 'Content-Type: application/json' -d '{
-  "key": "accounts", "name": "Account master",
-  "seed": { "templates": [ {"category":"MAIN","opening":"1250.00"}, {"category":"SAVINGS","opening":"8400.00"} ], "customers": {} },
-  "endpoints": [{
-    "method": "GET", "path": "/api/customers/{customerId:uuid}/accounts",
-    "respond": {
-      "status": 200,
-      "mutate": [
-        { "op": "set", "target": "state.customers[params.customerId]", "value": {
-            "$map": "{{ state.templates }}", "$as": "template",
-            "$do": { "accountId": "{{ derived(params.customerId, \"account\", i) }}", "category": "{{ template.category }}" } } },
-        { "op": "set", "each": "state.templates", "as": "template",
-          "target": "services.ledger.accounts[derived(params.customerId, \"account\", i)]",
-          "value": { "balance": "{{ template.opening }}", "held": "0.00" } }
-      ],
-      "body": { "accounts": "{{ state.customers[params.customerId] }}" }
-    }
-  }]
-}'
-
-curl localhost:8090/api/customers/11111111-1111-1111-1111-111111111111/accounts
-curl localhost:8090/__admin/state/ledger | head -c 300
-```
-
-`services.<key>` reaches another service's state, for reading and for writing, which is what lets two
-stand-ins agree without either faking it. `each` makes one change **per element** of a list, with the
-element in scope and its index in `i` — so a world whose size is a number in the config is written
-down at whatever that number is, rather than by repeating the mutation by hand. `derived()` mints an
-id that is the same on every run, so a reset does not orphan every reference to it.
-
-### 8. Work that finishes later
-
-```bash
-curl -X POST localhost:8090/__admin/config/transports -H 'Content-Type: application/json' \
-  -d '{"key": "rabbit", "kind": "amqp", "url": "http://rabbitmq:15672", "username": "guest", "password": "guest"}'
-
-curl -X POST localhost:8090/__admin/config/services/ledger/endpoints -H 'Content-Type: application/json' -d '{
-  "method": "POST", "path": "/api/fees",
-  "respond": {
-    "status": 202,
-    "let": { "feeReference": "{{ ref(\"FEE\") }}" },
-    "mutate": [
-      { "op": "set", "target": "state.fees[body.reference]", "value": { "status": "REQUESTED", "at": "{{ now() }}" } },
-      { "op": "merge", "afterMs": 10000, "target": "state.fees[body.reference]",
-        "when": "state.fees[body.reference].status == \"REQUESTED\"",
-        "value": { "status": "CHARGED", "feeReference": "{{ feeReference }}", "chargedAt": "{{ now() }}" } }
-    ],
-    "emit": [
-      { "transport": "rabbit", "target": "fees.notifications", "afterMs": 10000,
-        "when": "state.fees[body.reference].status == \"CHARGED\"",
-        "payload": { "event": "CHARGED", "reference": "{{ body.reference }}" } }
-    ]
-  }
-}'
-```
-
-The systems worth mocking are not all request/response: this one answers `202` now and is `CHARGED`
-ten seconds later, in its own state and on a queue. Both halves are written to `data/pending.json`
-when the answer goes out and re-armed at boot, so a restart in between does not swallow them; both
-are judged and rendered **when they fire**, against the world as it is then, which is why `when` can
-say "unless somebody already dealt with it".
-
-### 9. Something that calls *your* service
-
-```bash
-curl -X POST localhost:8090/__admin/config/channels -H 'Content-Type: application/json' -d '{
-  "key": "orders", "name": "Partner orders", "kind": "http",
-  "request": {
-    "method": "POST", "url": "{{ core.baseUrl }}/api/orders", "contentType": "application/json",
-    "body": { "orderId": "{{ uuid() }}", "customer": "{{ values.customerName }}", "amount": "{{ values.amount }}", "n": "{{ i }}" }
-  },
-  "fields": [
-    { "name": "customerName", "invent": "fullName", "locale": "DE" },
-    { "name": "amount", "invent": "amount", "min": 500, "max": 25000 },
-    { "name": "type", "type": "select", "options": ["PLACED", "CANCELLED"], "default": "PLACED" }
-  ]
-}'
-
-curl -X POST localhost:8090/__admin/channels/orders -H 'Content-Type: application/json' -d '{"count": 20}'
-curl -X POST localhost:8090/__admin/channels/orders -H 'Content-Type: application/json' -d '{"count": 3, "dryRun": true}'
-```
-
-A real delivery goes to your service, so `core.baseUrl` has to be answering for the first of those
-two to do anything — `{"dryRun": true}` is the one to run when it is not. A channel is a card on the
-left of the map and a form in the console. `fields` is what it asks before
-sending and the answers arrive as `values`; a field with `invent` fills itself in when nobody
-answered, differently per delivery and identically for the same run seed. The body is rendered **per
-delivery** with `i` in scope, so `{"count": 200}` is two hundred different messages rather than one
-sent two hundred times. `{"dryRun": true}` renders them and sends nothing — it answers with the
-`target`, the `values` it invented and the `payloads` themselves, which is the fastest way to see
-whether a template says what you meant. Every run answers with its `seed`, so one you liked happens
-again with `{"seed": "…"}`.
-
-A `kafka` or `amqp` channel sends down a transport instead of over HTTP:
-
-```json
-{ "key": "feed", "kind": "kafka",
-  "destination": { "transport": "kafka", "target": "orders.events", "key": "{{ values.customerId }}" },
-  "request": { "body": { "type": "ORDER_PLACED" } } }
-```
-
-An `http` channel with a `multipart/…` content type declares its `parts` — the common shape is one
-JSON part and one file part, where `"value": "$body"` means "this part is the rendered document":
-
-```json
-"parts": [
-  { "name": "metadata", "contentType": "application/json", "value": "$body" },
-  { "name": "file", "contentType": "application/pdf", "filename": "order.pdf", "value": "{{ values.document }}" }
-]
-```
-
-And a channel marked `"adhoc": true` has no shape of its own: it is the escape hatch card, any method
-and any path typed at send time, which posts to `POST /__admin/call` and is offered every path your
-service's OpenAPI document publishes.
-
-### 10. Breaking it on purpose
-
-```bash
-# the next two payment attempts fail with a 503
-curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
-  -d '{"service":"ledger","method":"POST","path":"^/api/payments$","status":503,"times":2}'
-
-# or make it slow enough for the caller to give up, while it still lands
-curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
-  -d '{"service":"ledger","path":"/api/payments","delayMs":8000,"times":1}'
-```
-
-`service`, `method` and `path` (a regex) each narrow and all are optional; `times` limits how often
-the rule fires. A rule with only `delayMs` is latency rather than failure — the handler still runs —
-which is how you drive a client timeout against a call that *does* land, the ambiguous case
-idempotency keys exist for. The console's map has both buttons on every card and every endpoint.
-
-### And back to a known world
-
-```bash
-curl -X POST localhost:8090/__admin/reset                  # every service back to its seed
-curl -X POST localhost:8090/__admin/config/validate -H 'Content-Type: application/json' -d @config/antipode.json
-curl localhost:8090/__admin/config/presets                 # worlds you can load whole
-curl localhost:8090/__admin/config/history                 # the last twenty saves
-```
-
-`validate` is what the designer's chip runs and what a save runs before writing: it parses every
-expression in the document, so a typo in a rule is found at save time rather than as a 500 on the one
-call that exercised it days later.
-
-### The transports, in full
-
-A transport is named once and used by any channel or `emit` that names it. `kind` decides which
-fields it takes:
-
-| kind | fields | used for |
-|---|---|---|
-| `kafka` | `brokers` — `host:port`, one is enough | channels and emits that publish to a topic |
-| `amqp` | `url` (the management API, e.g. `http://rabbitmq:15672`), `username`, `password`, `vhost`, `exchange` | channels and emits that publish to a queue |
-| `http` | `timeoutMs` | an emit that posts somewhere; a channel names its URL directly |
-| `postgres` | `host`, `port`, `username`, `password`, `database` | a behaviour pack that reads a real database |
-| `s3` | `connect` — `host:port`, when the signed URL names one this container cannot reach | a behaviour pack that uploads |
-
-`postgres` and `s3` are connection details for a pack to read, not wires this server publishes down;
-pointing a channel at one is the mistake `validate` catches.
-
-### The fields a form can ask for
-
-| type | what it is |
-|---|---|
-| `text` | a line |
-| `number` | a number, sent as a number |
-| `select` | `options: ["A", "B"]`, or `[{"value":"a","label":"A"}]` |
-| `checkbox` | true/false, `default` is a boolean |
-| `textarea` | several lines |
-| `json` | an object typed in, sent as an object |
-
-Every field also takes `label`, `hint`, `default`, `width`, `showWhen` (an expression over the form's
-own `values`, for a field only some answers make sense with) and `advanced: true`, which folds it
-behind a disclosure — which is what most invented fields want to be: a knob that exists so a value
-*can* be pinned, not one anybody sets on the way past.
 
 ## Configuring a world
 
@@ -674,7 +362,7 @@ value on one side came off a wire and every value on the other came out of a fil
 each element bound to `it`:
 
 ```
-filter(state.customers, same(it.lastName, body.lastName) && (!body.city || same(it.city, body.city)))
+filter(state.customers, same(it.lastName, body.lastName) && (trim(body.city) == "" || same(it.city, body.city)))
 ```
 
 Money is never touched as a float: `cents("1250.00")` is `125000`, `amount(125000)` is `"1250.00"`,
@@ -964,6 +652,38 @@ export const admin = [ { method: 'POST', pattern: /^\/__admin\/mine\/reset$/, ha
 
 `GET /__admin/config/schema` lists every pack, handler and generator the server found.
 
+### The transports, in full
+
+A transport is named once and used by any channel or `emit` that names it. `kind` decides which
+fields it takes:
+
+| kind | fields | used for |
+|---|---|---|
+| `kafka` | `brokers` — `host:port`, one is enough | channels and emits that publish to a topic |
+| `amqp` | `url` (the management API, e.g. `http://rabbitmq:15672`), `username`, `password`, `vhost`, `exchange` | channels and emits that publish to a queue |
+| `http` | `timeoutMs` | an emit that posts somewhere; a channel names its URL directly |
+| `postgres` | `host`, `port`, `username`, `password`, `database` | a behaviour pack that reads a real database |
+| `s3` | `connect` — `host:port`, when the signed URL names one this container cannot reach | a behaviour pack that uploads |
+
+`postgres` and `s3` are connection details for a pack to read, not wires this server publishes down;
+pointing a channel at one is the mistake `validate` catches.
+
+### The fields a form can ask for
+
+| type | what it is |
+|---|---|
+| `text` | a line |
+| `number` | a number, sent as a number |
+| `select` | `options: ["A", "B"]`, or `[{"value":"a","label":"A"}]` |
+| `checkbox` | true/false, `default` is a boolean |
+| `textarea` | several lines |
+| `json` | an object typed in, sent as an object |
+
+Every field also takes `label`, `hint`, `default`, `width`, `showWhen` (an expression over the form's
+own `values`, for a field only some answers make sense with) and `advanced: true`, which folds it
+behind a disclosure — which is what most invented fields want to be: a knob that exists so a value
+*can* be pinned, not one anybody sets on the way past.
+
 ### The config API
 
 The designer is a front end for these; they are also the scripting interface.
@@ -987,32 +707,6 @@ The designer is a front end for these; they are also the scripting interface.
 A save is refused if the document would not be valid — a duplicate route is a coin toss about which
 handler answers, and finding out at request time is worse than being told here. The running server
 keeps the topology it already had.
-
-### Generating one from the service's source
-
-The first config is the tedious one: every system your service calls is already written down in its
-own repository, in the Feign interfaces and the `WebClient` call sites and the `${…base-url}` each of
-them resolves against. `skill/antipode-config/SKILL.md` is a Claude Code skill that reads them and
-writes the document — the systems from the call sites, and the channels from the operations your
-service publishes, picking from its OpenAPI document rather than importing all sixty.
-
-It runs in **your service's** repository, not in this one, so a running container hands it over:
-
-```bash
-mkdir -p .claude/skills/antipode-config
-curl -s localhost:8090/__admin/skill -o .claude/skills/antipode-config/SKILL.md
-```
-
-Then ask for a config. What comes back is a draft to read, not a config to trust: it names the class
-and function behind every endpoint in `caller`, and it says which call sites it could not resolve
-rather than inventing an endpoint for them. Run it again after the code moves — it merges, keeping the
-`respond` bodies and seeds you have tuned since, and tells you which endpoints no longer have a call
-site instead of deleting them.
-
-Whatever it hands you, check it the way you would check one you wrote by hand: `POST
-/__admin/config/validate` runs the document through the same `normalise`, `validate` and expression
-compiler the server uses on boot, and answers with the errors, the warnings, and every expression in
-it that would not compile.
 
 ## Layout
 
@@ -1065,7 +759,7 @@ and the console hides the cards that post to them. See the pack's own README for
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
 | `GET /__admin/channels` · `POST /__admin/channels/{key}` | the configured channels, and sending one down its own transport |
 | `GET /__admin/designer` | [the topology, with hands on it](#configuring-a-world) |
-| `GET /__admin/skill` | [the skill that writes a config from a service's source](#generating-one-from-the-services-source), to save into that service's repository |
+| `GET /__admin/skill` | [the skill that writes a config from a service's source](#a-config-from-your-service), to save into that service's repository |
 | `GET|PUT /__admin/config` and the rest of `/__admin/config/**` | [the config API](#the-config-api) |
 | `POST /__admin/restart` | rebind on a new port, in the same process |
 | `POST /__admin/call` | any call at all, on the service under test, made from here because a browser cannot make it — its status and bytes come back as this call's |
@@ -1073,21 +767,14 @@ and the console hides the cards that post to them. See the pack's own README for
 | `GET /` · `GET /__admin/console` | the console — every endpoint here as a form |
 
 **The request log runs both ways.** An entry carries `direction`: `"out"` is a call the service under
-test made to one of the configured systems (with its `request`, `response` and `idempotencyKey`),
-`"in"` is something pushed into it down a channel, one entry **per delivery** — `count=3` is three —
-and named by that channel's key. Inbound entries carry no bodies: a send echoes the whole payload
-back, and a thousand of those is a heap, not a log. Every entry has a `seq`, which is what a reader should dedupe on; two
-deliveries of one simulate call agree in every other field.
+test made to a configured system (with its `request`, `response` and `idempotencyKey`), `"in"` is
+something pushed into it down a channel, one entry **per delivery** — `count=3` is three. Inbound
+entries carry no bodies, and every entry has a `seq`, which is what a reader should dedupe on.
 
-An inbound entry is written **as the delivery leaves here**, and `status` is filled in when the app
-answers. That ordering is the whole point of it: a service typically calls three or four of its
-dependencies *inside* the request a delivery arrives on, and a row written when that request returned
-would carry a higher `seq` than every call it caused — the map drew a two-hundred-document batch as a
-wall of outbound traffic with the IN count beside it still reading zero. So a broker
-publish is logged on the ack (the ack *is* the delivery) and a call into the app is logged before
-it, with `"status": null` meaning it is still in there — which the map draws as a hollow dot. A
-delivery that never left is not logged at all; one the app *refused* is, because a 409 from the
-idempotency guard means the document arrived.
+An inbound entry is written **as the delivery leaves here**, with `status` filled in when the app
+answers, so `"status": null` means it is still in there. Written the other way round, every call the
+app made *answering* a delivery would carry a lower `seq` than the delivery itself. One the app
+refused is still logged — a 409 from the idempotency guard means the document arrived.
 
 ### Fault injection
 
@@ -1112,12 +799,3 @@ curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
 
 The app times out at 5s and retries under the same key; the mock is still holding exactly one
 payment. Check with `GET /__admin/state/ledger` — `attempts` counts the resends.
-
-**The console's map is both ends of this.** A system's power button posts `{"service":…,"status":503}`,
-the clock beside it posts `{"service":…,"delayMs":8000}`, and clicking again deletes *that* rule by
-id — so a rule you narrowed to a path or a method is left alone, and the lamp draws it as a rule
-rather than an outage: it breaks some of that system's calls and not others. Open the system and the
-same two buttons sit on each endpoint, posting the narrow rule instead — `method` plus the `path`
-regex for that one route, which is the rule the curl above writes by hand. It reads the other
-direction too: a rule you did write by hand lights the rows it claims, tested against a concrete
-path of that shape and taking the first match, exactly as the server picks one.
