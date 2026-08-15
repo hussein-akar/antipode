@@ -606,7 +606,7 @@ unstable, with `derived()` as the one to reach for when an id has to hold still.
 
 The inventors are the `lib/fake.mjs` corpus — `person`, `party`, `firstName`, `email`, `iban`, `bic`,
 `address`, `city`, `company`, `birthDate`, `words`, `sentence` — plus the structural ones a form needs:
-`uuid`, `derived`, `ref`, `digits`, `letters`, `alnum`, `int`, `amount`, `date`, `instant`, `oneOf`,
+`uuid`, `derived`, `ref`, `digits`, `letters`, `alphaNumeric`, `int`, `amount`, `date`, `instant`, `oneOf`,
 `bool`, `maybe`, and `record`, which draws one entry already in a service's state. `person` and
 `party` return whole coherent objects, so `{{ values.customer.city }}` and `{{ values.customer.zipCode }}`
 agree with each other. `GET /__admin/config/schema` lists them all with their arguments, which is

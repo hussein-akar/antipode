@@ -925,7 +925,7 @@
           "width": "sm",
           "showWhen": null,
           "invent": {
-            "as": "alnum",
+            "as": "alphaNumeric",
             "args": {
               "length": 6
             }
