@@ -5178,25 +5178,69 @@
     setTimeout(() => area.focus(), 50);
   }
 
+  /**
+   * Paste a config in, and get back the config the server makes of it.
+   *
+   * What anybody pastes is the half of a document worth writing by hand: services, endpoints, a
+   * core with a name on it. The other half — a `layout` per card, `meta`, an empty `transports` —
+   * is what normalisation fills in on the way through the server, and every page that shows a
+   * config has only ever seen a document that has been through it.
+   *
+   * Adopting the paste as it arrived skipped that, and the page then held a document it could not
+   * draw: the map read `layout.x` off a service that had no layout and threw, which is *before*
+   * the inspector is reached, so the outline listed the imported services and clicking one did
+   * nothing whatsoever. It came right after a save, because a save is a round trip through
+   * exactly the normalisation the import had gone around.
+   *
+   * So the paste goes through `validate` first — which normalises without storing anything — and
+   * what lands on the page is what a save would have made of it. Still not saved: the same
+   * document, seen before it is written rather than after.
+   */
   function importConfig() {
     const area = h('textarea', { rows: 16, placeholder: '{ "core": { ... }, "services": [ ... ] }', style: { width: '100%' } });
     const note = h('p', { class: 'muted', style: { fontSize: '12px', margin: '8px 0 0' } }, 'Loaded into this page, not saved. Look at it, then press save.');
+    const refuse = (message) => {
+      note.textContent = message;
+      note.className = 'bad';
+    };
     openDialog('Paste a config', h('div', {}, area, note), [
       h('button', { class: 'quiet', type: 'button', onclick: closeDialog }, 'Cancel'),
       h('button', {
         type: 'button',
-        onclick: () => {
+        onclick: async () => {
+          let parsed;
           try {
-            const parsed = JSON.parse(area.value);
-            state.config = parsed;
-            state.selection = null;
-            closeDialog();
-            renderAll(true);
-            toast('loaded into the page, not saved yet');
+            parsed = JSON.parse(area.value);
           } catch (e) {
-            note.textContent = e.message;
-            note.className = 'bad';
+            return refuse(e.message);
           }
+          // An empty object and a non-object are both read by `validate` as "no document, judge the
+          // live one", which would answer with the config already loaded and look like a paste that
+          // did nothing. Said here instead, where what is wrong with it is still on screen.
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            const what = parsed === null ? 'null' : Array.isArray(parsed) ? 'an array' : `a ${typeof parsed}`;
+            return refuse(`A config is a JSON object — this is ${what}.`);
+          }
+          if (!Object.keys(parsed).length) return refuse('That object is empty. A config needs at least one of core, services or channels.');
+
+          let result;
+          try {
+            result = await api('POST', '/__admin/config/validate', parsed);
+          } catch (e) {
+            // The raw paste is not loaded as a consolation prize — a document that has not been
+            // normalised is one this page cannot draw, which is worse than not loading it.
+            return refuse('The server could not read it: ' + e.message);
+          }
+
+          state.config = result.config;
+          state.selection = null;
+          closeDialog();
+          renderAll(true);
+          // The chip works the verdict out again a moment from now, and `save` refuses on the same
+          // grounds. What the count is for here is that a paste with problems in it says so at the
+          // moment it lands, rather than being noticed later somewhere else on the page.
+          const problems = (result.errors?.length ?? 0) + (result.expressions?.length ?? 0);
+          toast(problems ? `loaded — ${problems} problem${problems === 1 ? '' : 's'} to fix, nothing saved` : 'loaded into the page, not saved yet');
         },
       }, 'Load'),
     ]);
