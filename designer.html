@@ -3319,7 +3319,7 @@
    * Which top-level keys of the seed a collection has already spoken for.
    *
    * Only an unnested path counts. `customers` is the whole of what that collection holds, so the
-   * seed tab on it is the whole story and the key has no business being listed here as well.
+   * seeds tab on it is the whole story and the key has no business being listed here as well.
    * `regions.de.customers` is not: `regions` holds that collection *and* whatever else is under it,
    * and a key that is partly somebody's is still partly yours.
    */
@@ -3377,8 +3377,8 @@
               'div',
               { class: 'empty' },
               service.collections.length
-                ? 'Nothing but the records. Each collection starts its own on its Seed tab \u2014 this is for the rest of a world: a running counter, a rate table, a note to the next person.'
-                : 'Nothing yet. Declare a collection above and its starting records go on its own Seed tab; this box is for the parts of a world that are not records.',
+                ? 'Nothing but the records. Each collection starts its own on its Seeds tab \u2014 this is for the rest of a world: a running counter, a rate table, a note to the next person.'
+                : 'Nothing yet. Declare a collection above and its starting records go on its own Seeds tab; this box is for the parts of a world that are not records.',
             ),
           ],
       open,
@@ -3823,7 +3823,7 @@
     if (collection.value) {
       return 'These records are shaped by an expression rather than by the fields, so a form built out of the fields would be describing something else.';
     }
-    if (!collection.fields.length) return 'No fields are declared yet, so there is no form to build one out of. Add them on the record tab.';
+    if (!collection.fields.length) return 'No fields are declared yet, so there is no form to build one out of. Add them on the collection tab.';
     if (seedRecords(service, collection).some((row) => !row.value || typeof row.value !== 'object' || Array.isArray(row.value))) {
       return 'Something in here is not an object of fields — a bare string or a list — and a form would not be able to show it.';
     }
@@ -4046,7 +4046,7 @@
         class: 'quiet tiny' + (seedMode === key ? ' on' : ''),
         type: 'button',
         title: why,
-        onclick: () => { seedMode = key; redraw(false); fitDrawer(); },
+        onclick: () => { seedMode = key; redraw(false); },
       }, label);
 
     const out = [
@@ -4064,7 +4064,7 @@
       h(
         'div',
         { class: 'modes' },
-        mode('form', 'Form', blocked ?? 'one row per record, built out of the fields on the record tab'),
+        mode('form', 'Form', blocked ?? 'one row per record, built out of the fields on the collection tab'),
         mode('json', 'JSON', 'the slice of the seed itself, for pasting records in or for shapes a form cannot show'),
         mode('preview', 'Preview', 'what this seed makes once the blanks are filled and the expressions are run'),
         h('span', { style: { flex: 1 } }),
@@ -4262,39 +4262,21 @@
    * So the height is pinned to whatever it fitted at, and only the gestures that are already a
    * visible change to the list — adding a row, removing one — are allowed to re-fit it. A type
    * picker and an inventor never move anything but their own row.
-    *
-   * A tab is not one of those gestures. The collection drawer holds two of them and they are two
-   * different lengths, so a height measured from whichever is on screen is a height the other one
-   * jumps to — the sheet growing or shrinking under the pointer for a switch that added nothing to
-   * it. Both are measured instead and the taller one wins: one height neither tab has to move to,
-   * and neither has to scroll inside when it did not have to.
+   *
+   * Changing what the drawer *shows* is not one of those gestures, and a collection has two of
+   * those: its tabs, and `Form` / `JSON` / `Preview` inside the seeds. Neither adds a row to
+   * anything — they are the same records looked at another way — and both land on content of a
+   * different length. `Collection` wants 776px where `Seeds` wants 425, so re-fitting on the switch
+   * moved the sheet's top edge 351px for a click that had put nothing there, and `Preview` moved it
+   * again on the way to a block of JSON as long as the seed happens to be. The height a collection
+   * opened at is the height it keeps: the shorter view has room to spare in it and the longer one
+   * scrolls, which is what the body already does.
    */
   function fitDrawer() {
     const drawer = $('drawer');
     if (!drawer.classList.contains('wide')) return; // the endpoint editor keeps its fixed height
     drawer.style.height = '';
-    drawer.style.height = Math.round(collectionTarget ? tallestCollectionTab() : drawer.getBoundingClientRect().height) + 'px';
-  }
-
-  /**
-   * Both tabs at their natural height, and the drawer left showing the one it was showing.
-   *
-   * Measured by rendering them, because the height of a tab is the height of the rows it draws and
-   * nothing shorter knows that. Two extra renders of a drawer nobody is looking at yet, on a gesture
-   * that already rebuilds it once — against a sheet that moves every time you change tab.
-   */
-  function tallestCollectionTab() {
-    const drawer = $('drawer');
-    const showing = collectionTab;
-    let tallest = 0;
-    for (const key of ['record', 'seed']) {
-      collectionTab = key;
-      renderCollectionDrawer();
-      tallest = Math.max(tallest, drawer.getBoundingClientRect().height);
-    }
-    collectionTab = showing;
-    renderCollectionDrawer();
-    return tallest;
+    drawer.style.height = Math.round(drawer.getBoundingClientRect().height) + 'px';
   }
 
   /** Bare controls, for the row editor: the column heading is stated once, so the cell is the input
