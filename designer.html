@@ -3493,6 +3493,29 @@
    * and getting no help at all from the fields declared a few hundred pixels above it. The fields
    * are right here. The form that adds a record on the map is built out of them, and so is this one.
    */
+  /**
+   * Point the drawer at the document that is loaded *now*.
+   *
+   * `Apply to live state` ends in `load()`, which swaps `state.config` for the server's copy — and
+   * this drawer is holding the service and the collection themselves, off the document that was
+   * thrown away. The seed drawer survives the same call because it holds a key and resolves it on
+   * every render; this one had no such luck, and what it cost was silent: the form went on
+   * accepting keystrokes and putting every one of them into an orphan. No `unsaved changes`, no
+   * `save` to press, nothing redrawn — the edit was simply gone, and the next thing you did was
+   * wonder why.
+   *
+   * Rebinding by key is exactly right at this moment and no other: whatever those keys were an
+   * instant ago is what the server has just answered with.
+   */
+  function rebindCollection(serviceKey, collectionKey) {
+    const service = find('service', serviceKey);
+    const collection = service?.collections.find((entry) => entry.key === collectionKey);
+    // Gone from under the drawer, which a rename or another tab's save can do between the two.
+    if (!collection) return closeDrawer();
+    collectionTarget = { service, collection };
+    renderCollectionDrawer();
+  }
+
   function renderCollectionDrawer() {
     const { service, collection } = collectionTarget;
     const redraw = (deep) => { commit(deep); renderCollectionDrawer(); };
@@ -4146,9 +4169,14 @@
           type: 'button',
           title: 'sow the whole of this service’s seed over data/' + service.key + '.json now',
           onclick: async () => {
+            // Read off the objects before the document under them is replaced; afterwards these two
+            // strings are the only part of this drawer that still means anything.
+            const serviceKey = service.key;
+            const collectionKey = collection.key;
             try {
-              await api('PUT', '/__admin/config/services/' + service.key + '/seed', service.seed);
-              await load('seeded ' + service.key);
+              await api('PUT', '/__admin/config/services/' + serviceKey + '/seed', service.seed);
+              await load('seeded ' + serviceKey);
+              rebindCollection(serviceKey, collectionKey);
             } catch (e) {
               toast(e.message, 'bad');
             }
