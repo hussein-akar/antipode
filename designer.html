@@ -3473,7 +3473,7 @@
     $('drawer').classList.add('wide');
     $('scrim').hidden = false;
     $('drawer').hidden = false;
-    fitDrawer();
+    fitDrawerOnOpen();
   }
 
   let collectionTab = 'record';
@@ -4164,7 +4164,7 @@
     $('drawer').classList.add('wide');
     $('scrim').hidden = false;
     $('drawer').hidden = false;
-    fitDrawer();
+    fitDrawerOnOpen();
   }
 
   function renderSeedDrawer() {
@@ -4271,12 +4271,27 @@
    * again on the way to a block of JSON as long as the seed happens to be. The height a collection
    * opened at is the height it keeps: the shorter view has room to spare in it and the longer one
    * scrolls, which is what the body already does.
+   *
+   * Nor is taking something out. Adding a row is the one gesture that can need room the drawer does
+   * not have, and needing room is the whole of the case for measuring again — so a measurement may
+   * only ever raise the height. Removing a row leaves content that already fits, and shrinking to it
+   * dropped the sheet by everything the removed row was worth, at the one moment you were looking
+   * at what it had left behind. Room to spare costs nothing. A sheet that moves costs you your
+   * place — and the same rule is what keeps a height the grip was dragged to.
    */
   function fitDrawer() {
     const drawer = $('drawer');
     if (!drawer.classList.contains('wide')) return; // the endpoint editor keeps its fixed height
+    const now = drawer.getBoundingClientRect().height;
     drawer.style.height = '';
-    drawer.style.height = Math.round(drawer.getBoundingClientRect().height) + 'px';
+    drawer.style.height = Math.round(Math.max(now, drawer.getBoundingClientRect().height)) + 'px';
+  }
+
+  /** What a drawer opens at: measured from nothing, so it does not inherit the height of whatever
+   *  was in it last. Everywhere else `fitDrawer` may only grow it. */
+  function fitDrawerOnOpen() {
+    $('drawer').style.height = '';
+    fitDrawer();
   }
 
   /** Bare controls, for the row editor: the column heading is stated once, so the cell is the input
@@ -4420,7 +4435,7 @@
     $('drawer').classList.add('wide');
     $('scrim').hidden = false;
     $('drawer').hidden = false;
-    fitDrawer();
+    fitDrawerOnOpen();
   }
 
   /**
