@@ -249,7 +249,8 @@ it — these stay because a container is sometimes the only thing you can reach.
 There are two ways in and they write the same file. **The designer** (`/__admin/designer`) is a
 canvas: drag a card out of the palette onto the right-hand lane and it is a system your service
 calls, onto the left and it is something that calls your service. Click it to name it, give it
-endpoints, write its seed state. `⌘S` saves. Nothing is written to disk until you do, every save
+endpoints, declare the records it holds and seed them on the collection's own **Seed** tab. `⌘S`
+saves. Nothing is written to disk until you do, every save
 keeps the document it replaced under `config/history/`, and the routes are live on the next request —
 only a **port** change needs the server to rebind, which it offers to do without restarting the
 process.
@@ -290,9 +291,11 @@ next to it, so `vim` and save is a working edit loop.
 }
 ```
 
-- **`seed`** is the world this service starts in. It is copied to `data/<key>.json` on first use and
-  on every reset, and expressions read it as `state`. The live file is re-read whenever it changes on
-  disk, so `vim data/ledger.json` takes effect on the next request.
+- **`seed`** is the world this service starts in. It is **sown** into `data/<key>.json` on first use
+  and on every reset — expressions in it are run, and blanks in a declared record fill themselves
+  from the fields (see [Starting with something in it](#starting-with-something-in-it)). Expressions
+  read the result as `state`. The live file is re-read whenever it changes on disk, so
+  `vim data/ledger.json` takes effect on the next request.
 - **`path`** takes parameters: `{id}` matches one segment, `{id:uuid}` only a UUID, `{n:int}` only
   digits, `{rest:*}` the remainder including slashes. They arrive as `params.id`. The regex the router
   matches on and a concrete sample path are both derived and written back into the file, so a fault
@@ -348,6 +351,64 @@ PUT|DELETE /__admin/state/{service}/{collection}/{id}
 **A collection is a view of the state, never a replacement for it.** The parts nobody declared are
 still there and still yours: `GET|PUT /__admin/state/{service}` is the whole file, and the map's panel
 keeps `raw JSON` one click from the tables.
+
+### Starting with something in it
+
+A collection says what a record *is*. A seed says which of them are already there when the world
+starts — and it is the same declaration answering both, so a starting record costs what an `add`
+costs:
+
+```json
+"collections": [
+  {
+    "at": "customers",
+    "id": "customerId",
+    "fields": [
+      { "name": "customerId", "invent": "uuid" },
+      { "name": "firstName", "required": true, "invent": "firstName", "locale": "DE" },
+      { "name": "lastName",  "required": true, "invent": "lastName",  "locale": "DE" },
+      { "name": "legalEntity", "required": true, "default": "GERMANY" }
+    ]
+  }
+],
+"seed": {
+  "customers": [
+    {},
+    {},
+    { "customerId": "known-1", "lastName": "Hopper" }
+  ]
+}
+```
+
+Three customers: two invented outright, and one whose id you can write down in a test. Nothing else
+had to be typed, because the fields had already said what a good answer looks like.
+
+A seed is **sown** rather than copied. Three things happen to it on the way to `data/<key>.json`:
+
+1. **Expressions are rendered.** `"{{ fullName('DE') }}"` in any cell becomes a name, and
+   `{ "$map": "{{ range(50) }}", "$do": { … } }` becomes fifty of something. It is the same template
+   language the endpoints answer with — see [the expression language](#the-expression-language).
+2. **Blanks in a declared record fill themselves**, from the field's `default` and then its
+   `invent`. Exactly the three passes an `add` goes through, in the same order, run by the same code.
+3. **A record with no id gets one**, from `newId` where the collection says how. On a `map` that
+   means the key it is filed under, so `{ "": { } }` is a record waiting to be told who it is.
+
+**The same world comes back on every reset.** Every invented value is drawn from a seed built out of
+the service, the collection, where the record sits and the field's name — never the clock, never
+`Math.random`. Reset twice and you get the identical fifty customers, which is what makes a seeded
+world something a test can refer to. `{{ uuid() }}` and `{{ now() }}` written in by hand are the
+documented exceptions, here as everywhere: `derived()` is the one to reach for when an id has to hold
+still.
+
+**A seed cannot read a world.** The scope is the standard functions and `core`, and deliberately not
+`state` or `services` — a seed *is* the state, and reading one would mean asking for a world in the
+middle of building that world's first copy. A reference across services belongs in an endpoint, which
+runs when both worlds exist.
+
+In the designer this is the **Seed** tab on the collection itself: a form with one row per record and
+one column per field, each blank cell showing what will fill it (`~ firstName`, `GERMANY`,
+`required`), a JSON view of the same slice for pasting records in wholesale, and a **Preview** that
+sows the draft and shows you what a reset would write — without writing anything.
 
 ### The expression language
 
@@ -722,6 +783,13 @@ own `values`, for a field only some answers make sense with) and `advanced: true
 behind a disclosure — which is what most invented fields want to be: a knob that exists so a value
 *can* be pinned, not one anybody sets on the way past.
 
+`required: true` is the field a record is not a record without. The console marks the input, an `add`
+that leaves it blank is refused by name, a channel that would deliver without it does not send, and a
+seed record missing one is a warning when the config is saved rather than a surprise on the first
+call that reads it. A blank is still allowed to *fill itself*: a required field with a `default` or an
+`invent` is one nobody has to type, and the rule is that the record ends up with a value, not that a
+person put it there.
+
 ### The config API
 
 The designer is a front end for these; they are also the scripting interface.
@@ -733,7 +801,8 @@ The designer is a front end for these; they are also the scripting interface.
 | `GET /__admin/config/schema` | the vocabulary: methods, mutation ops, scope names, every function, every behaviour pack |
 | `PUT /__admin/config/core` · `/server` · `/meta` · `/layout` | one part of it |
 | `POST|PUT|DELETE /__admin/config/services[/{key}]` | add, change or remove a system |
-| `PUT /__admin/config/services/{key}/seed` | set its starting state, and apply it to the live one unless `?apply=false` |
+| `PUT /__admin/config/services/{key}/seed` | set its starting state, and sow it over the live one unless `?apply=false` |
+| `POST /__admin/config/services/{key}/seed/preview` | what a seed would make, sown and handed back — writes nothing. Send `{"service": {…}}` to preview a draft |
 | `POST|PUT|DELETE /__admin/config/services/{key}/endpoints[/{id}]` | one call on it |
 | `POST /__admin/config/services/{key}/endpoints/{id}/try` | run it against a made-up request — no socket, no fault rules, no rows in the log |
 | `POST|PUT|DELETE /__admin/config/channels[/{key}]` · `/transports[/{key}]` | the other two lanes |

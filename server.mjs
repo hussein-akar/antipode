@@ -38,7 +38,7 @@ import { adminRoutes as configRoutes } from './configure.mjs';
 
 import { bootPacks, loadPacks, packsUsedBy } from './lib/behaviors.mjs';
 import { channelRoutes } from './lib/channels.mjs';
-import { collectionRoutes } from './lib/collections.mjs';
+import { collectionRoutes, sow } from './lib/collections.mjs';
 import { config, configFile, onChange } from './lib/config.mjs';
 import { armPending, buildBehaviorAdmin, buildServices, forgetPending } from './lib/engine.mjs';
 import { empty, html, json, readBody, text, writeResult } from './lib/http.mjs';
@@ -459,7 +459,12 @@ setSeedProvider((name) => {
   if (name === 'faults') return NO_FAULTS;
   // What the engine still owes: delayed changes that outlived the process that promised them.
   if (name === 'pending') return { changes: [] };
-  return config().services.find((service) => service.key === name)?.seed ?? null;
+  const live = config();
+  const service = live.services.find((candidate) => candidate.key === name);
+  // Sown rather than copied: a seed is a world with the blanks still in it until the fields it
+  // declares get their turn at them. See `sow` in lib/collections.mjs for what that means and for
+  // why it is the same fifty customers on every reset.
+  return service ? sow(live, service) : null;
 });
 
 mkdirSync(dataDir, { recursive: true });

@@ -418,6 +418,24 @@
   section.topo .pop .empty { color: var(--muted); font-size: 11.5px; padding: 2px 0 6px; }
   section.topo .pop .tools { display: flex; flex-wrap: wrap; gap: 7px; border-top: 1px solid var(--line); padding-top: 10px; }
   section.topo .pop .adder { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 6px; }
+  /* Why the last Add was refused, at the form that made it. Empty until there is something to say.
+     `width: 0; min-width: 100%` is the part that matters: the panel is sized to fit its contents and
+     it is centred on the card, so a sentence long enough to want its own line widened the panel in
+     both directions and pushed its left edge under the clip. This takes the parent's width without
+     ever asking for it. */
+  section.topo .pop .adder .why {
+    width: 0;
+    min-width: 100%;
+    color: var(--bad);
+    font-size: 11.5px;
+    line-height: 1.45;
+    margin: 8px 0 0;
+  }
+  section.topo .pop .adder .why:empty { display: none; }
+  /* Which of these a record cannot be missing. On the label rather than beside the box, because it
+     is a fact about the field and not a complaint about what is currently in it. */
+  label > span.lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  label span.req { color: var(--bad); margin-left: 2px; }
 
   /* The graph itself. Geometry is computed in the script; everything that is a *state* is here. */
   .topo .node { cursor: pointer; }
@@ -745,6 +763,17 @@
    * body that card can send travels inside that envelope as a string, and is written out by the
    * server — this page has no reason to send anything but JSON.)
    */
+  /**
+   * What the last `send` came back as, for the callers that have to *act* on a refusal rather than
+   * only show it.
+   *
+   * The Response panel below the map is the right place for the *answer* to a call and the wrong
+   * place for a correction: a required field left blank is an ordinary mistake made at a form, and
+   * the form is where the sentence about it belongs. `send` still returns the body — nothing that
+   * only wanted to display it has changed.
+   */
+  const lastSend = { ok: true, status: 0, body: '' };
+
   async function send(method, path, body, headers, label) {
     sends += 1;
     reqEl.textContent = label ?? method + ' ' + path;
@@ -759,6 +788,9 @@
         body: payload,
       });
       const raw = await response.text();
+      lastSend.ok = response.ok;
+      lastSend.status = response.status;
+      lastSend.body = raw;
       statusEl.textContent = response.status + ' ' + response.statusText;
       statusEl.className = response.ok ? 'ok' : 'bad';
       show(raw || '(no body)');
@@ -774,6 +806,9 @@
       // and the panel that set the run is where that string is worth something.
       return raw;
     } catch (e) {
+      lastSend.ok = false;
+      lastSend.status = 0;
+      lastSend.body = e.message;
       statusEl.textContent = 'failed';
       statusEl.className = 'bad';
       show(e.message + '\n\nIs the mock server still running?');
@@ -2245,9 +2280,32 @@
     return node;
   };
 
+  /**
+   * What a field says about itself when it is left alone — the thing to write in the box that is
+   * empty, so a form full of blanks reads as a form that will fill them.
+   *
+   * The order is the order lib/invent.mjs fills them in: a default is what you would have got, an
+   * inventor is what will be made up, and `required` is the one case where the answer is that
+   * nothing happens and the send is refused. A hint only wins when there is nothing better, because
+   * "the customer's reference" tells you what the box is for and not what leaving it does.
+   */
+  function fillsWith(field) {
+    if (field.invent) return '~ ' + field.invent.as;
+    if (field.required) return 'required';
+    return field.hint && field.hint.length < 24 ? field.hint : '';
+  }
+
   function control(field) {
     const wrap = el('label', field.width === 'sm' ? 'w-sm' : field.width === 'md' ? 'w-md' : '');
-    wrap.append(field.label || field.name);
+    // The caption is one element rather than a loose text node, because `label` is a *grid* and a
+    // second child of it is a second row — the asterisk landed under the name instead of after it,
+    // and every required field made the form a line taller than the one beside it.
+    const caption = el('span', 'lbl', field.label || field.name);
+    // Marked, not enforced: the browser is not what has opinions about a payload here, and a form
+    // that refuses to submit teaches you less than a server that says which field and why. What the
+    // asterisk buys is knowing *before* you press the button.
+    if (field.required) caption.append(el('span', 'req', '*'));
+    wrap.append(caption);
     if (field.hint) wrap.title = field.hint;
 
     let input;
@@ -2266,13 +2324,13 @@
     } else if (field.type === 'textarea' || field.type === 'json') {
       input = el('textarea');
       input.rows = 2;
-      input.placeholder = field.hint || (field.type === 'json' ? '{ }' : '');
+      input.placeholder = fillsWith(field) || field.hint || (field.type === 'json' ? '{ }' : '');
       input.value = typeof field.default === 'string' ? field.default : field.default ? JSON.stringify(field.default) : '';
     } else {
       input = el('input');
       input.type = field.type === 'number' ? 'number' : 'text';
       input.value = field.default === null || field.default === undefined ? '' : String(field.default);
-      input.placeholder = field.hint && field.hint.length < 24 ? field.hint : '';
+      input.placeholder = fillsWith(field);
       if (field.width === 'sm') input.className = 'w-sm';
       else if (field.width === 'md') input.className = 'w-md';
       // An id field offers the ids that exist rather than expecting one to be remembered.
@@ -3072,8 +3130,10 @@
       } else row.append(wrap);
     }
     row.append(el('button', null, 'Add'));
+    const why = el('p', 'why');
     form.append(row);
     if (wide.childElementCount) form.append(wide);
+    form.append(why);
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -3082,7 +3142,17 @@
         if (!element.name) continue;
         values[element.name] = element.type === 'checkbox' ? element.checked : element.value;
       }
+      why.textContent = '';
       await send('POST', '/__admin/state/' + service.key + '/' + collection.key, values);
+      // A refused add leaves the form standing with what was typed still in it. Repainting would
+      // throw the answers away and put the reason under the fold, which for the commonest refusal
+      // there is — a required field nobody filled in — is the panel losing your work to tell you off
+      // somewhere you cannot see.
+      if (!lastSend.ok) {
+        why.textContent = lastSend.body || 'That was refused.';
+        positionPop();
+        return;
+      }
       paintState(service);
     });
     section.append(form);

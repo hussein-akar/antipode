@@ -1080,7 +1080,7 @@
   .fieldrows > .head,
   .fieldrows > .row {
     display: grid;
-    grid-template-columns: 1.1fr 0.85fr 1.1fr 1fr 1.5fr auto;
+    grid-template-columns: 1.05fr 0.8fr 1.05fr 0.95fr auto 1.35fr auto;
     gap: 8px;
     align-items: center;
   }
@@ -1106,6 +1106,10 @@
   .fieldrows .extra > span { font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
   .fieldrows .flag { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .fieldrows .flag input { width: auto; }
+  /* `required` is a box and nothing else, so it sits under the middle of its heading rather than
+     against the left edge of a column three characters wide. */
+  .fieldrows .req { justify-content: center; }
+  .fieldrows > .head > .req { text-align: center; }
   /* One argument of an inventor: its name, then its input, kept narrow so several fit on the line. */
   .fieldrows .arg { display: flex; align-items: center; gap: 5px; }
   .fieldrows .arg > span { font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
@@ -1115,6 +1119,7 @@
   .fieldrows .extra > select { flex: 0 0 168px; }
   .fieldrows .extra > .why { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fieldsum > .item > .inv { font: 10.5px var(--mono); color: var(--accent); }
+  .fieldsum > .item > .req-dot { font: 10.5px var(--mono); color: var(--warn); }
 
   /* What the rail shows instead of the editor: enough to recognise the form, not enough to edit. */
   .fieldsum { display: grid; gap: 5px; }
@@ -1187,6 +1192,40 @@
   }
   .tabs button:hover { background: transparent; color: var(--ink); }
   .tabs button[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
+
+  /* The two ways into a seed, and the third that only looks. A strip of buttons rather than a second
+     row of tabs: these switch how one thing is *shown*, and the tabs above them switch what is being
+     looked at, which is a different kind of move and should not wear the same clothes. */
+  .modes { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+  button.quiet.on { background: var(--accent-wash); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+
+  /* A record is as wide as its fields and a drawer is not, so the table scrolls inside itself. The
+     page must never be the thing that scrolls sideways — the drawer's foot has the buttons in it. */
+  .seedwrap { overflow-x: auto; padding-bottom: 4px; }
+  .seedrows { display: grid; gap: 6px; min-width: min-content; }
+  .seedrows > .head,
+  .seedrows > .row { display: grid; gap: 8px; align-items: center; }
+  .seedrows > .head {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .09em;
+    color: var(--faint);
+    padding: 0 10px 2px;
+  }
+  .seedrows > .row {
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    padding: 8px 10px;
+  }
+  .seedrows > .row:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+  .seedrows .acts { display: flex; gap: 4px; justify-content: flex-end; }
+  /* A blank cell says what will fill it — a default, an inventor, `required`. It is a placeholder
+     rather than a value, and it has to keep reading as one or nobody will trust the blank. */
+  .seedrows input::placeholder { color: var(--faint); font-style: italic; }
+  .seednote { margin: 8px 2px 0; font-size: 11.5px; line-height: 1.45; color: var(--warn); }
+  .seednote:empty { display: none; }
 
   pre.out {
     font-family: var(--mono);
@@ -2915,7 +2954,7 @@
         service.endpoints.length,
       ),
 
-      seedBox(service),
+      restOfStateBox(service),
 
       // Not a `codeBox`: the other two describe something the server acts on, and this one cannot.
       // `service.behavior` is normalised (lib/config.mjs) and counted when deciding which packs to
@@ -3277,24 +3316,39 @@
   }
 
   /**
-   * In the rail: what the world holds, not the JSON that holds it.
+   * Which top-level keys of the seed a collection has already spoken for.
    *
-   * A seed is ten rows of JSON on a good day and fifty on an ordinary one, and the panel is a
-   * single column about 400px wide. As a textarea in that column it was the tallest thing on the
-   * page — the endpoints, which is what anybody opens a service to look at, began below the fold of
-   * the state they answer out of, and the state itself was being edited through a slot. It is the
-   * argument the field editor and the collections both already had: the rail says what is there,
-   * the drawer has the room to change it.
-   *
-   * The summary is the top level and nothing deeper, because that is the part a seed is *organised*
-   * by — `customers`, `nextId`, `rates` — and one line each is enough to recognise the world.
+   * Only an unnested path counts. `customers` is the whole of what that collection holds, so the
+   * seed tab on it is the whole story and the key has no business being listed here as well.
+   * `regions.de.customers` is not: `regions` holds that collection *and* whatever else is under it,
+   * and a key that is partly somebody's is still partly yours.
    */
-  function seedBox(service) {
-    const keys = Object.keys(service.seed ?? {});
+  const claimedByCollections = (service) =>
+    new Set(service.collections.map((collection) => String(collection.at ?? '')).filter((at) => at && !at.includes('.')));
+
+  /**
+   * In the rail: the parts of the starting world that are not records.
+   *
+   * This was `Seed state`, and it held the whole of `data/<service>.json` as one JSON blob — every
+   * collection's records among them. Two things were wrong with that and they were the same thing
+   * twice. It was the tallest box in a 400px column, so the endpoints (which is what anybody opens
+   * a service to look at) began below the fold of a textarea. And it was the *only* way to put a
+   * customer in the starting world: an object hand-written into an array inside a blob, with the
+   * fields that describe exactly that object declared a few hundred pixels above it and helping not
+   * at all. Records now start where they are declared — the collection's own `Seed` tab, built out
+   * of its own fields.
+   *
+   * What is left is what a seed holds besides records: `nextRef`, a currency, a rate table, the
+   * `comment` at the top explaining the world to the next person. Small, and genuinely no collection's
+   * business, so it keeps a box — a short one.
+   */
+  function restOfStateBox(service) {
+    const claimed = claimedByCollections(service);
+    const keys = Object.keys(service.seed ?? {}).filter((key) => !claimed.has(key));
     const open = () => openSeed(service);
-    const shown = keys.slice(0, 8);
+    const shown = keys.slice(0, 6);
     return listBox(
-      'Seed state',
+      'The rest of the state',
       keys.length
         ? [
             h(
@@ -3318,9 +3372,17 @@
                 : null,
             ),
           ]
-        : [h('div', { class: 'empty' }, 'Empty. This service answers out of nothing until you write the world its first call reads.')],
-      keys.length ? null : open,
-      '+ Seed',
+        : [
+            h(
+              'div',
+              { class: 'empty' },
+              service.collections.length
+                ? 'Nothing but the records. Each collection starts its own on its Seed tab \u2014 this is for the rest of a world: a running counter, a rate table, a note to the next person.'
+                : 'Nothing yet. Declare a collection above and its starting records go on its own Seed tab; this box is for the parts of a world that are not records.',
+            ),
+          ],
+      open,
+      '+ Key',
       keys.length || null,
     );
   }
@@ -3354,12 +3416,16 @@
   }
 
   function collectionRow(service, collection) {
+    const started = seedRecords(service, collection).length;
     const flags = [
       collection.readOnly ? ['read-only', 'a table to look at; the app writes it, not you'] : null,
       collection.readOnly || !collection.fields.length
         ? null
         : [collection.fields.length + ' field' + (collection.fields.length === 1 ? '' : 's'), 'what the add form asks for'],
       collection.readOnly || collection.fields.length ? null : ['no form', 'nothing can be added through the console yet'],
+      // Whether this collection's world starts with anything in it, which is the one thing about a
+      // collection you now have to open it to find out — so it is said here instead.
+      started ? [started + ' seeded', 'records this collection starts with, on every reset'] : null,
     ].filter(Boolean);
 
     return h(
@@ -3397,6 +3463,12 @@
     fieldsTarget = null;
     seedTarget = null;
     collectionTarget = { service, collection };
+    collectionTab = 'record';
+    // Both back to where they started, because this is a *different* collection. Sticky within one
+    // is right — you switched to JSON because JSON is what you are doing — and sticky across them is
+    // how somebody who used the raw view once meets `{}` on the next collection they open instead of
+    // the form this tab exists to offer.
+    seedMode = 'form';
     renderCollectionDrawer();
     $('drawer').classList.add('wide');
     $('scrim').hidden = false;
@@ -3404,6 +3476,23 @@
     fitDrawer();
   }
 
+  let collectionTab = 'record';
+
+  /**
+   * Two tabs, because a collection is two questions and they are asked at different times.
+   *
+   * `Collection` is the declaration — where these live, what identifies one, what fields one has,
+   * and the form that adds one. Not `The record`, which named the half of the tab a reader reaches
+   * last: the route, the identifier and the read-only switch above the field table are the
+   * collection rather than the record, and a tab is named for what is on it.
+   *
+   * `Seeds` is the answer to a different question: which of them are already there when the world
+   * starts. That used to be a box in the rail holding the whole of `data/<service>.json` as raw
+   * JSON, one service-sized textarea for every collection at once — so adding a customer to the
+   * starting world meant hand-writing an object into an array inside a blob, getting the path right,
+   * and getting no help at all from the fields declared a few hundred pixels above it. The fields
+   * are right here. The form that adds a record on the map is built out of them, and so is this one.
+   */
   function renderCollectionDrawer() {
     const { service, collection } = collectionTarget;
     const redraw = (deep) => { commit(deep); renderCollectionDrawer(); };
@@ -3411,7 +3500,35 @@
     // The route used to sit in the head band, above the boxes that spelled it. It is now a chip
     // under the path that derives it, which is where the service and channel panels put theirs.
     $('drawer-chip').hidden = true;
+    $('drawer-title').textContent = service.name + ' - ' + (collection.label || collection.key);
 
+    const started = seedRecords(service, collection).length;
+    const tab = (key, label) =>
+      h('button', { type: 'button', 'aria-selected': collectionTab === key ? 'true' : 'false', onclick: () => { collectionTab = key; renderCollectionDrawer(); } }, label);
+
+    const body = clear($('drawer-body'));
+    body.append(
+      h('div', { class: 'tabs' }, tab('record', 'Collection'), tab('seed', 'Seeds' + (started ? ' (' + started + ')' : ''))),
+      ...(collectionTab === 'record' ? collectionRecordTab(service, collection, redraw) : collectionSeedTab(service, collection, redraw)).filter(Boolean),
+    );
+
+    const foot = clear($('drawer-foot'));
+    foot.append(
+      h('button', {
+        class: 'danger tiny',
+        type: 'button',
+        onclick: () => {
+          service.collections = service.collections.filter((entry) => entry !== collection);
+          closeDrawer();
+        },
+      }, 'Remove collection'),
+      h('span', { style: { flex: 1 } }),
+      keptOnClose(),
+      h('button', { type: 'button', onclick: closeDrawer }, 'Done'),
+    );
+  }
+
+  function collectionRecordTab(service, collection, redraw) {
     /**
      * The title and the route, written where they stand rather than by rendering the drawer again.
      *
@@ -3565,8 +3682,7 @@
      *  not between two expression boxes that have nothing to do with it. */
     const readOnly = toggle('Read-only', collection.readOnly, (value) => { collection.readOnly = value; redraw(true); }, 'a table to look at; the app writes it, not you');
 
-    const body = clear($('drawer-body'));
-    body.append(
+    const out = [
       naming,
       h('div', { class: 'keyline derives' }, routeChip),
       h(
@@ -3617,12 +3733,12 @@
           }),
         ),
       ]),
-    );
+    ];
 
     if (collection.readOnly) {
-      body.append(readOnly, h('p', { class: 'muted', style: { fontSize: '12px' } }, 'Read-only, so there is no add form to describe. The table still shows whatever the app writes there.'));
+      out.push(readOnly, h('p', { class: 'muted', style: { fontSize: '12px' } }, 'Read-only, so there is no add form to describe. The table still shows whatever the app writes there.'));
     } else {
-      body.append(
+      out.push(
         readOnly,
         h('div', { class: 'rowhead' }, h('h2', { class: 'section' }, 'fields on a record')),
         collection.fields.length
@@ -3632,20 +3748,402 @@
       );
     }
 
-    const foot = clear($('drawer-foot'));
-    foot.append(
-      h('button', {
-        class: 'danger tiny',
-        type: 'button',
-        onclick: () => {
-          service.collections = service.collections.filter((entry) => entry !== collection);
-          closeDrawer();
-        },
-      }, 'Remove collection'),
-      h('span', { style: { flex: 1 } }),
-      keptOnClose(),
-      h('button', { type: 'button', onclick: closeDrawer }, 'Done'),
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The seed, one collection at a time
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Where this collection's records sit inside the service's seed.
+   *
+   * `make` digs the path out on the way — `regions.de.customers` becomes two objects and an array
+   * the first time somebody adds a record — and without it a collection whose slice has never been
+   * written reads as empty rather than quietly growing a container nobody asked for.
+   */
+  function seedSpot(service, collection, make) {
+    const parts = String(collection.at ?? '').split('.').filter(Boolean);
+    if (!parts.length) return null;
+    if (!service.seed || typeof service.seed !== 'object' || Array.isArray(service.seed)) {
+      if (!make) return null;
+      service.seed = {};
+    }
+    let node = service.seed;
+    for (const part of parts.slice(0, -1)) {
+      if (!node[part] || typeof node[part] !== 'object' || Array.isArray(node[part])) {
+        if (!make) return null;
+        node[part] = {};
+      }
+      node = node[part];
+    }
+    const last = parts[parts.length - 1];
+    if (node[last] === null || node[last] === undefined) {
+      if (!make) return null;
+      node[last] = collection.shape === 'map' ? {} : [];
+    }
+    return { parent: node, key: last, value: node[last] };
+  }
+
+  /**
+   * The seed records as rows — `{ key, value }` each, in the order they are written down.
+   *
+   * One shape for both, which is the whole reason it exists: on a list the key is the position and
+   * on a map it is the property the record is filed under, and everything above this can then stop
+   * caring which. Whatever is not an object comes back as it is, so the guard below can see it.
+   */
+  function seedRecords(service, collection) {
+    const container = seedSpot(service, collection, false)?.value;
+    if (collection.shape === 'map') {
+      if (!container || typeof container !== 'object' || Array.isArray(container)) return [];
+      return Object.entries(container).map(([key, value]) => ({ key, value }));
+    }
+    if (!Array.isArray(container)) return [];
+    return container.map((value, index) => ({ key: String(index), value }));
+  }
+
+  /** The rows back into the seed, as a whole. Rewriting the container rather than patching it is
+   *  what makes renaming a map's key an ordinary edit instead of a delete and an insert. */
+  function writeSeedRows(service, collection, rows) {
+    const spot = seedSpot(service, collection, true);
+    if (!spot) return;
+    spot.parent[spot.key] = collection.shape === 'map'
+      ? Object.fromEntries(rows.map((row) => [row.key, row.value]))
+      : rows.map((row) => row.value);
+  }
+
+  /**
+   * Why the form cannot stand in for the JSON, when it cannot — and nothing when it can.
+   *
+   * Three answers, and each of them is a real collection somebody has written rather than a defensive
+   * check. The mode strip shows the reason where the form would have been, because "the Form button
+   * does nothing" is the version of this that wastes an afternoon.
+   */
+  function seedFormBlocked(service, collection) {
+    if (collection.value) {
+      return 'These records are shaped by an expression rather than by the fields, so a form built out of the fields would be describing something else.';
+    }
+    if (!collection.fields.length) return 'No fields are declared yet, so there is no form to build one out of. Add them on the record tab.';
+    if (seedRecords(service, collection).some((row) => !row.value || typeof row.value !== 'object' || Array.isArray(row.value))) {
+      return 'Something in here is not an object of fields — a bare string or a list — and a form would not be able to show it.';
+    }
+    return null;
+  }
+
+  /**
+   * The columns of the seed form: the declared fields, with the id marked where it is the key.
+   *
+   * On a map the id is not a field of the record, it is the property the record is filed under, and
+   * the two are edited in different places — so the column is flagged and the cell writes the key.
+   * A map whose id is not declared as a field at all still gets the column, because a record with no
+   * key is not a record.
+   */
+  function seedColumns(collection) {
+    const keyed = collection.shape === 'map';
+    const columns = collection.fields.map((field) => (keyed && field.name === collection.id ? { ...field, isKey: true } : field));
+    if (keyed && !columns.some((column) => column.isKey)) {
+      return [{ name: collection.id, label: collection.id, type: 'text', default: '', invent: null, options: [], required: true, isKey: true }, ...columns];
+    }
+    return columns;
+  }
+
+  /**
+   * What a blank in this column turns into, said in the box that is blank.
+   *
+   * This is the answer to the question the whole seed form exists to stop being asked: *do I have to
+   * type this one?* The default, the inventor's name, `newId`, or `required` — which is the one case
+   * where the answer is yes.
+   */
+  function seedFill(collection, column) {
+    if (column.default !== '' && column.default !== undefined && column.default !== null) return String(column.default);
+    if (column.invent) return '~ ' + column.invent.as;
+    if (column.name === collection.id && collection.newId) return '~ newId';
+    return column.required ? 'required' : '';
+  }
+
+  /**
+   * What a typed cell holds.
+   *
+   * A number is kept as a number, so the seed reads like the file it becomes — except when what was
+   * typed is a template. `{{ range(3) }}` is a string until something renders it, and `Number()` of
+   * it is `NaN`, which would throw the expression away between two keystrokes.
+   */
+  function seedTyped(column, text) {
+    if (text === '') return undefined;
+    if (String(text).includes('{{')) return text;
+    if (column.type === 'number') return Number.isNaN(Number(text)) ? text : Number(text);
+    if (column.type === 'json') {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return text;
+      }
+    }
+    return text;
+  }
+
+  /** What a cell shows for what it holds: JSON for the shapes, the thing itself for the rest. */
+  const seedShown = (held) =>
+    held === undefined || held === null ? '' : typeof held === 'object' ? JSON.stringify(held) : String(held);
+
+  /** One cell of the seed form. `isKey` writes the row's key, everything else writes a property. */
+  function seedCell(collection, column, row, flush) {
+    const held = column.isKey ? row.key : row.value[column.name];
+    const put = (value) => {
+      if (column.isKey) row.key = value === undefined ? '' : String(value);
+      else if (value === undefined) delete row.value[column.name];
+      else row.value[column.name] = value;
+      flush();
+    };
+    const fills = seedFill(collection, column);
+
+    if (column.type === 'checkbox' && !column.isKey) {
+      // Three states rather than two, because a seed has a third one an add form does not: a box
+      // that was never ticked either way, which is what leaves the field's own default in charge.
+      return barePicker(held === true ? 'true' : held === false ? 'false' : '', [
+        { value: '', label: fills ? fills : '—' },
+        { value: 'true', label: 'on' },
+        { value: 'false', label: 'off' },
+      ], (value) => put(value === '' ? undefined : value === 'true'));
+    }
+
+    if (column.type === 'select' && !column.isKey && column.options?.length) {
+      return barePicker(seedShown(held), [
+        { value: '', label: fills ? fills : '—' },
+        ...column.options.map((option) => ({ value: option.value, label: option.label ?? option.value })),
+      ], (value) => put(value === '' ? undefined : value));
+    }
+
+    return bareInput(seedShown(held), (value) => put(seedTyped(column, value)), {
+      mono: column.isKey || column.type === 'json',
+      placeholder: fills,
+      title: column.isKey ? 'the key this record is filed under' : 'values.' + column.name,
+    });
+  }
+
+  /**
+   * The seed as a table of records, built out of the same fields the console's add form is built out
+   * of — which is the point of the whole tab.
+   *
+   * The rows are read once and written back whole on every keystroke. That costs nothing at these
+   * sizes and buys the thing a per-cell write cannot: renaming a map key is just an edit, and a
+   * record that is half-typed is still exactly where it was in the order.
+   */
+  function seedTable(service, collection, redraw) {
+    const rows = seedRecords(service, collection);
+    const columns = seedColumns(collection);
+    const flush = () => { writeSeedRows(service, collection, rows); commit(false); };
+    const template = { gridTemplateColumns: 'repeat(' + columns.length + ', minmax(112px, 1fr)) auto' };
+
+    const note = h('p', { class: 'seednote' }, '');
+    const sayKeys = () => {
+      if (collection.shape !== 'map') return;
+      const keys = rows.map((row) => row.key);
+      const blank = keys.filter((key) => key === '').length;
+      const twice = [...new Set(keys.filter((key, index) => key !== '' && keys.indexOf(key) !== index))];
+      note.textContent = twice.length
+        ? twice.map((key) => '‘' + key + '’').join(', ') + (twice.length === 1 ? ' is used twice, and the later record wins' : ' are each used twice, and the later record wins')
+        : blank
+          ? blank + (blank === 1 ? ' record has no key' : ' records have no key') + ' — ' + (collection.newId || columns.find((column) => column.isKey)?.invent ? 'one is minted for it when the world is sown' : 'give it one, or nothing will be able to look it up')
+          : '';
+    };
+    sayKeys();
+
+    return h(
+      'div',
+      {},
+      h(
+        'div',
+        { class: 'seedwrap' },
+        h(
+          'div',
+          { class: 'seedrows' },
+          h(
+            'div',
+            { class: 'head', style: template },
+            ...columns.map((column) =>
+              h('div', { title: column.required ? 'required' : null }, (column.label || column.name) + (column.required ? ' *' : '') + (column.isKey ? ' · key' : '')),
+            ),
+            h('div', {}, ''),
+          ),
+          ...rows.map((row, index) =>
+            h(
+              'div',
+              { class: 'row', style: template },
+              ...columns.map((column) => seedCell(collection, column, row, () => { flush(); sayKeys(); })),
+              h(
+                'div',
+                { class: 'acts' },
+                h('button', {
+                  class: 'danger tiny',
+                  type: 'button',
+                  title: 'take this record out of the starting world',
+                  onclick: () => {
+                    rows.splice(index, 1);
+                    writeSeedRows(service, collection, rows);
+                    redraw(true);
+                    fitDrawer();
+                  },
+                }, 'Remove'),
+              ),
+            ),
+          ),
+        ),
+      ),
+      note,
+      rows.length
+        ? null
+        : h(
+            'div',
+            { class: 'empty' },
+            'No records yet. A world that starts empty is a fine world — add one here when the first call you are mocking has to find something already there.',
+          ),
     );
+  }
+
+  /** What the seed makes, asked of the server rather than guessed at here. The draft goes up with
+   *  the request, so a preview reflects the fields as they stand rather than as they were saved. */
+  async function seedPreview(service, collection, into) {
+    into.textContent = 'sowing…';
+    try {
+      const result = await api('POST', '/__admin/config/services/' + service.key + '/seed/preview', { service: clone(service) });
+      if (!result.ok) {
+        into.textContent = result.error;
+        into.className = 'out bad';
+        return;
+      }
+      const slice = String(collection.at ?? '').split('.').filter(Boolean)
+        .reduce((node, part) => (node === null || node === undefined ? undefined : node[part]), result.world);
+      into.className = 'out';
+      into.textContent = slice === undefined
+        ? 'Nothing at state.' + collection.at + ' — this collection starts empty.'
+        : JSON.stringify(slice, null, 2);
+    } catch (e) {
+      into.textContent = e.message;
+      into.className = 'out bad';
+    }
+  }
+
+  let seedMode = 'form';
+
+  /**
+   * The other half of a collection: which of these records are already there.
+   *
+   * Two ways in and one truth under them. The form is the fields, which is what makes a seed record
+   * cost the same as an add on the map; the JSON is the slice itself, which is what a collection
+   * whose records are not objects of fields needs, and what anybody pasting fifty of them from
+   * somewhere else wants. Both write `service.seed` at this collection's path and nowhere else, so
+   * the rest of the state — a `nextRef`, a rate table, the keys no collection declares — is not
+   * something this tab can reach, let alone lose.
+   */
+  function collectionSeedTab(service, collection, redraw) {
+    const blocked = seedFormBlocked(service, collection);
+    if (blocked && seedMode === 'form') seedMode = 'json';
+    const spot = seedSpot(service, collection, false);
+
+    const mode = (key, label, why) =>
+      h('button', {
+        class: 'quiet tiny' + (seedMode === key ? ' on' : ''),
+        type: 'button',
+        title: why,
+        onclick: () => { seedMode = key; redraw(false); fitDrawer(); },
+      }, label);
+
+    const out = [
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px', margin: '0 0 12px' } },
+        'The records this collection starts with. They are written into ',
+        h('code', {}, 'data/' + service.key + '.json'),
+        ' on first use and on every reset — and written finished: a cell left blank takes the field’s default and then whatever its ',
+        h('b', {}, 'invents'),
+        ' picker says, and a cell holding ',
+        h('code', {}, '{{ fullName(\'DE\') }}'),
+        ' is run like any other template. All of it from a fixed seed, so the same starting world comes back on every reset.',
+      ),
+      h(
+        'div',
+        { class: 'modes' },
+        mode('form', 'Form', blocked ?? 'one row per record, built out of the fields on the record tab'),
+        mode('json', 'JSON', 'the slice of the seed itself, for pasting records in or for shapes a form cannot show'),
+        mode('preview', 'Preview', 'what this seed makes once the blanks are filled and the expressions are run'),
+        h('span', { style: { flex: 1 } }),
+        h('span', { class: 'keychip', title: 'where these records sit in the seed' }, 'state.' + (collection.at || '…')),
+      ),
+    ];
+
+    if (seedMode === 'form') {
+      out.push(
+        seedTable(service, collection, redraw),
+        h(
+          'div',
+          { class: 'addrow' },
+          h('button', {
+            class: 'quiet tiny',
+            type: 'button',
+            onclick: () => {
+              const rows = seedRecords(service, collection);
+              // Blank, deliberately: every cell of it says what it will fill itself with, and a row
+              // of placeholders is a better invitation than a row of values somebody has to clear.
+              rows.push({ key: '', value: {} });
+              writeSeedRows(service, collection, rows);
+              redraw(true);
+              fitDrawer();
+            },
+          }, '+ Record'),
+        ),
+      );
+    } else if (seedMode === 'json') {
+      out.push(
+        blocked ? h('p', { class: 'muted', style: { fontSize: '12px', margin: '0 0 8px' } }, blocked) : null,
+        jsonArea('', spot ? spot.value : (collection.shape === 'map' ? {} : []), (value) => {
+          const target = seedSpot(service, collection, true);
+          if (target) target.parent[target.key] = value ?? (collection.shape === 'map' ? {} : []);
+          commit(false);
+        }, {
+          rows: 14,
+          emptyAs: collection.shape === 'map' ? {} : [],
+          placeholder: collection.shape === 'map'
+            ? '{\n  "' + (collection.id || 'id') + '-1": { }\n}'
+            : '[\n  { }\n]',
+          hint: 'only this collection’s slice of the seed — state.' + (collection.at || '…'),
+        }),
+      );
+    } else {
+      const into = h('pre', { class: 'out' }, '');
+      seedPreview(service, collection, into);
+      out.push(
+        h(
+          'p',
+          { class: 'muted', style: { fontSize: '12px', margin: '0 0 8px' } },
+          'What a reset would put in data/' + service.key + '.json, sown from the seed as it stands here — unsaved fields included. Nothing is written.',
+        ),
+        into,
+      );
+    }
+
+    out.push(
+      h(
+        'div',
+        { class: 'addrow', style: { marginTop: '14px', borderTop: '1px solid var(--line)', paddingTop: '12px' } },
+        h('button', {
+          class: 'quiet tiny',
+          type: 'button',
+          title: 'sow the whole of this service’s seed over data/' + service.key + '.json now',
+          onclick: async () => {
+            try {
+              await api('PUT', '/__admin/config/services/' + service.key + '/seed', service.seed);
+              await load('seeded ' + service.key);
+            } catch (e) {
+              toast(e.message, 'bad');
+            }
+          },
+        }, 'Apply to live state'),
+        h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'the whole service, not just this collection'),
+      ),
+    );
+
+    return out;
   }
 
   /**
@@ -3684,9 +4182,11 @@
       h(
         'p',
         { class: 'muted', style: { fontSize: '12px', margin: '0 0 12px' } },
-        'The world this service starts in. It is copied to data/' + service.key + '.json on first use and on every reset, and expressions read it as ',
+        'The whole of the world this service starts in, records and all. It is sown into data/' + service.key + '.json on first use and on every reset, and expressions read it as ',
         h('code', {}, 'state'),
-        '. The collections in the panel are the parts of it that are records; the rest is yours to shape.',
+        '. Each collection edits its own slice of this on its ',
+        h('b', {}, 'Seed'),
+        ' tab, with a form built out of its fields \u2014 which is the easier way in. This is the whole file, for the parts no collection declares and for pasting one in wholesale.',
       ),
       jsonArea('', service.seed, (value) => { service.seed = value ?? {}; commit(false); }, {
         rows: 16,
@@ -3734,22 +4234,6 @@
     );
   }
 
-  /** Bare controls, for the row editor: the column heading is stated once, so the cell is the input
-   *  and nothing else. `field()` and `picker()` still carry their own labels everywhere else. */
-  /**
-   * Fit the drawer to what it holds, once, and then stop.
-   *
-   * `.drawer.wide` is `height: auto` between a floor and a cap, which is the right height to *open*
-   * at — four fields should not reserve most of the window and twenty should not swallow it. What it
-   * must not do is keep chasing the content afterwards. The sheet is anchored to the bottom of the
-   * window, so every height change moves its top edge, and every row with it: giving one field a
-   * `select` adds an options line and slides the rows *above* it — which had nothing to do with the
-   * edit — 41px up the screen, out from under the pointer.
-   *
-   * So the height is pinned to whatever it fitted at, and only the gestures that are already a
-   * visible change to the list — adding a row, removing one — are allowed to re-fit it. A type
-   * picker and an inventor never move anything but their own row.
-   */
   /**
    * Redraw the table and put the caret back on the control that asked for it.
    *
@@ -3765,13 +4249,56 @@
     rows[rowIndex]?.querySelectorAll('select')[selectIndex]?.focus({ preventScroll: true });
   };
 
+  /**
+   * Fit the drawer to what it holds, once, and then stop.
+   *
+   * `.drawer.wide` is `height: auto` between a floor and a cap, which is the right height to *open*
+   * at — four fields should not reserve most of the window and twenty should not swallow it. What it
+   * must not do is keep chasing the content afterwards. The sheet is anchored to the bottom of the
+   * window, so every height change moves its top edge, and every row with it: giving one field a
+   * `select` adds an options line and slides the rows *above* it — which had nothing to do with the
+   * edit — 41px up the screen, out from under the pointer.
+   *
+   * So the height is pinned to whatever it fitted at, and only the gestures that are already a
+   * visible change to the list — adding a row, removing one — are allowed to re-fit it. A type
+   * picker and an inventor never move anything but their own row.
+    *
+   * A tab is not one of those gestures. The collection drawer holds two of them and they are two
+   * different lengths, so a height measured from whichever is on screen is a height the other one
+   * jumps to — the sheet growing or shrinking under the pointer for a switch that added nothing to
+   * it. Both are measured instead and the taller one wins: one height neither tab has to move to,
+   * and neither has to scroll inside when it did not have to.
+   */
   function fitDrawer() {
     const drawer = $('drawer');
     if (!drawer.classList.contains('wide')) return; // the endpoint editor keeps its fixed height
     drawer.style.height = '';
-    drawer.style.height = Math.round(drawer.getBoundingClientRect().height) + 'px';
+    drawer.style.height = Math.round(collectionTarget ? tallestCollectionTab() : drawer.getBoundingClientRect().height) + 'px';
   }
 
+  /**
+   * Both tabs at their natural height, and the drawer left showing the one it was showing.
+   *
+   * Measured by rendering them, because the height of a tab is the height of the rows it draws and
+   * nothing shorter knows that. Two extra renders of a drawer nobody is looking at yet, on a gesture
+   * that already rebuilds it once — against a sheet that moves every time you change tab.
+   */
+  function tallestCollectionTab() {
+    const drawer = $('drawer');
+    const showing = collectionTab;
+    let tallest = 0;
+    for (const key of ['record', 'seed']) {
+      collectionTab = key;
+      renderCollectionDrawer();
+      tallest = Math.max(tallest, drawer.getBoundingClientRect().height);
+    }
+    collectionTab = showing;
+    renderCollectionDrawer();
+    return tallest;
+  }
+
+  /** Bare controls, for the row editor: the column heading is stated once, so the cell is the input
+   *  and nothing else. `field()` and `picker()` still carry their own labels everywhere else. */
   const bareInput = (value, onChange, options = {}) =>
     h('input', {
       value: value ?? '',
@@ -3792,7 +4319,7 @@
       }),
     );
 
-  const blankField = (n) => ({ name: 'field' + n, label: 'field', type: 'text', options: [], default: '', hint: '', width: '', showWhen: null, invent: null, advanced: false });
+  const blankField = (n) => ({ name: 'field' + n, label: 'field', type: 'text', options: [], default: '', hint: '', width: '', showWhen: null, invent: null, advanced: false, required: false });
 
   /**
    * The second line of a field row: what it fills itself in with when nobody answered it.
@@ -3882,6 +4409,7 @@
                   h('b', {}, entry.label || entry.name),
                   h('code', {}, entry.name),
                   h('span', {}, entry.type),
+                  entry.required ? h('span', { class: 'req-dot', title: 'required' }, 'required') : null,
                   entry.invent ? h('span', { class: 'inv' }, '~ ' + entry.invent.as) : null,
                 ),
               ),
@@ -3933,6 +4461,7 @@
             h('div', {}, 'type'),
             h('div', {}, 'label'),
             h('div', {}, 'default'),
+            h('div', { class: 'req', title: 'a record is not a record without it' }, 'req'),
             h('div', {}, 'hint'),
             h('div', {}, ''),
           ),
@@ -3951,6 +4480,37 @@
                     h('span', {}, 'on'),
                   )
                 : bareInput(entry.default ?? '', (value) => { entry.default = entry.type === 'number' ? Number(value) : value; commit(false); }, { type: entry.type === 'number' ? 'number' : 'text' }),
+              /**
+               * Which of these a record cannot be missing.
+               *
+               * Next to `default` on purpose: the two of them are one question asked from opposite
+               * ends — what happens when this is left blank. A default (or an inventor on the line
+               * below) says *fill it in*; this says *there is no record without it*. A field with
+               * both is the ordinary case and not a contradiction: the value has to be there, and
+               * nobody has to be the one who types it.
+               */
+              (() => {
+                const said = (on) =>
+                  on
+                    ? 'required \u2014 an add with this blank is refused, and a seed record missing it is a warning'
+                    : 'optional \u2014 a record may leave this out entirely';
+                // `commit` rather than `redraw`: rebuilding the table would take the focus off the
+                // box that was just ticked, and nothing else on this row depends on the answer. The
+                // tooltip is the one thing that does, so it is written where it stands.
+                const box = h('label', { class: 'flag req', title: said(entry.required) });
+                box.append(
+                  h('input', {
+                    type: 'checkbox',
+                    checked: entry.required === true,
+                    onchange: (event) => {
+                      entry.required = event.target.checked;
+                      box.title = said(entry.required);
+                      commit(false);
+                    },
+                  }),
+                );
+                return box;
+              })(),
               bareInput(entry.hint ?? '', (value) => { entry.hint = value; commit(false); }, { placeholder: 'shown under the input' }),
               h(
                 'div',

@@ -17,6 +17,7 @@
  */
 
 import { json, text } from './lib/http.mjs';
+import { sow } from './lib/collections.mjs';
 import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
 import { catalogue } from './lib/behaviors.mjs';
 import { inventorCatalogue } from './lib/invent.mjs';
@@ -39,9 +40,18 @@ import {
   validate,
 } from './lib/config.mjs';
 
-/** Read the document, change it, save it — the shape every write here has. `mutator` returns what
- *  the route answers with when the save succeeds. */
-function edit(change, reason) {
+/**
+ * Read the document, change it, save it — the shape every write here has.
+ *
+ * `change` returns what the route answers with when the save succeeds. `after` is for the writes
+ * that also touch something outside the document — `data/<service>.json`, so far — and it runs
+ * **after** the save and against the *saved* config rather than the draft. Both halves of that
+ * matter: a mutator that had already overwritten a live world before `save` rejected the document
+ * would leave the two disagreeing with nothing to say so, and a draft is the config before
+ * `normalise` has been over it, which is to say before a field has its `invent` in the shape the
+ * thing reading it expects.
+ */
+function edit(change, reason, after) {
   const draft = structuredClone(config());
   let answer;
   try {
@@ -53,6 +63,7 @@ function edit(change, reason) {
 
   const result = save(draft, { reason });
   if (!result.ok) return json(422, { error: 'The config would not be valid', errors: result.errors, warnings: result.warnings });
+  after?.(result.config);
   return json(200, { ok: true, warnings: result.warnings, ...(answer ?? {}), config: result.config });
 }
 
@@ -259,12 +270,49 @@ export const adminRoutes = [
     method: 'PUT',
     pattern: /^\/__admin\/config\/services\/([\w-]+)\/seed$/,
     handler: ({ params, body, query }) =>
-      edit((draft) => {
-        const service = serviceIn(draft, params[0]) ?? missing(`No service '${params[0]}'`);
-        service.seed = body && typeof body === 'object' ? body : {};
-        if (query.apply !== 'false') storeFor(params[0]).replace(structuredClone(service.seed));
-        return { seeded: params[0], applied: query.apply !== 'false' };
-      }, `service ${params[0]} seed updated`),
+      edit(
+        (draft) => {
+          const service = serviceIn(draft, params[0]) ?? missing(`No service '${params[0]}'`);
+          service.seed = body && typeof body === 'object' ? body : {};
+          return { seeded: params[0], applied: query.apply !== 'false' };
+        },
+        `service ${params[0]} seed updated`,
+        (saved) => {
+          if (query.apply === 'false') return;
+          const service = saved.services.find((candidate) => candidate.key === params[0]);
+          // Sown, so what lands in `data/` is the world the seed describes rather than the seed —
+          // the blanks filled from the fields, the expressions run. It is what a reset would give,
+          // which is the only sensible answer to "apply this seed now".
+          if (service) storeFor(params[0]).replace(sow(saved, service));
+        },
+      ),
+  },
+  /**
+   * What that seed would actually make, without writing anything anywhere.
+   *
+   * The designer's seed form lets a cell say `{{ fullName('DE') }}` and lets a required field say
+   * nothing at all, both of which are answered at *reset* time — which is a long way from the box
+   * you typed them into, and a poor place to discover that an inventor's name was misspelt. So the
+   * draft is sown here and handed straight back. It reads the document only for the core, and the
+   * service comes off the request, so a preview reflects the collections and fields as they stand
+   * in an unsaved designer rather than as they were last saved.
+   */
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/services\/([\w-]+)\/seed\/preview$/,
+    handler: ({ params, body }) => {
+      const live = config();
+      const draft = body?.service && typeof body.service === 'object' ? body.service : live.services.find((candidate) => candidate.key === params[0]);
+      if (!draft) return text(404, `No service '${params[0]}'`);
+      const service = normalise({ core: live.core, services: [{ ...draft, key: params[0] }] }).services[0];
+      try {
+        return json(200, { ok: true, world: sow(live, service) });
+      } catch (e) {
+        // An expression that does not compile is the ordinary case here — this is where somebody
+        // finds that out — so it is an answer rather than a 500.
+        return json(200, { ok: false, error: e.message });
+      }
+    },
   },
 
   // -- endpoints --------------------------------------------------------------------------------
