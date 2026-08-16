@@ -3855,11 +3855,26 @@
    * where the answer is yes.
    */
   function seedFill(collection, column) {
-    if (column.default !== '' && column.default !== undefined && column.default !== null) return String(column.default);
+    if (column.default !== '' && column.default !== undefined && column.default !== null) {
+      // A checkbox's default is a boolean and its cell offers `on` and `off`, so `String(false)`
+      // would have the placeholder and the choices it sits above naming the same state two ways.
+      return column.type === 'checkbox' ? (column.default === true ? 'on' : 'off') : String(column.default);
+    }
     if (column.invent) return '~ ' + column.invent.as;
     if (column.name === collection.id && collection.newId) return '~ newId';
     return column.required ? 'required' : '';
   }
+
+  /**
+   * The same answer, said where it cannot be mistaken for one of the choices.
+   *
+   * In a text cell "what fills a blank" is the placeholder, and placeholder styling — grey, italic —
+   * is what says *this is not the value*. A `select` has no such register: an option is an option,
+   * so a field defaulting to `GERMANY` whose options include `GERMANY` offered `GERMANY` twice with
+   * nothing to tell you that the first one meant "leave it blank and you get this". The dash is the
+   * missing register. It reads as "nothing chosen", and nothing chosen is exactly what it is.
+   */
+  const seedBlank = (fills) => (fills ? '\u2014 ' + fills : '\u2014');
 
   /**
    * What a typed cell holds.
@@ -3901,7 +3916,7 @@
       // Three states rather than two, because a seed has a third one an add form does not: a box
       // that was never ticked either way, which is what leaves the field's own default in charge.
       return barePicker(held === true ? 'true' : held === false ? 'false' : '', [
-        { value: '', label: fills ? fills : '—' },
+        { value: '', label: seedBlank(fills) },
         { value: 'true', label: 'on' },
         { value: 'false', label: 'off' },
       ], (value) => put(value === '' ? undefined : value === 'true'));
@@ -3909,7 +3924,7 @@
 
     if (column.type === 'select' && !column.isKey && column.options?.length) {
       return barePicker(seedShown(held), [
-        { value: '', label: fills ? fills : '—' },
+        { value: '', label: seedBlank(fills) },
         ...column.options.map((option) => ({ value: option.value, label: option.label ?? option.value })),
       ], (value) => put(value === '' ? undefined : value));
     }
