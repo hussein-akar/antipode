@@ -3734,8 +3734,15 @@
        * separating the necessary from the optional is the whole of what made this drawer hard to
        * read cold. A band rather than a fold, because folding here is for the things a config
        * accumulates and a setting is not a list — see `fixedBox`.
+       *
+       * The title says the rule that holds for all three rather than the occasion for breaking it.
+       * `When the defaults are wrong` named a moment — and to know you were in it you had to
+       * already know which defaults were meant, which is the thing the box exists to tell you.
+       * Saying they are answered says a blank box here is finished work, and `unless you say
+       * otherwise` says what typing in one does: replaces the answer, rather than supplying a
+       * missing one.
        */
-      fixedBox('When the defaults are wrong', [
+      fixedBox('Already answered, unless you say otherwise', [
         field('Columns', collection.columns.join(', '), (value) => {
           collection.columns = value.split(',').map((column) => column.trim()).filter(Boolean);
           commit(false);
