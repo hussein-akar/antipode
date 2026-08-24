@@ -1,0 +1,120 @@
+# Five configs that already work
+
+Every file here is lifted verbatim out of a world that runs — the `reference` preset — rather than
+written to illustrate a point. That matters more than it sounds: config that has never been loaded
+reads fine and fails in ways this document would then be teaching. If something here looks wrong,
+load it and find out; it answered when it was taken.
+
+They are **excerpts**, so each one is a fragment of the whole document — a `services[]` entry, or a
+`channels[]` entry with the `transports[]` it needs. Drop one into the right array rather than saving
+it as a config.
+
+For the whole world in one piece, ask a running Antipode for it:
+
+```bash
+curl -s localhost:8090/__admin/config/presets/reference | jq .
+curl -X POST localhost:8090/__admin/config/presets/reference/apply   # and then click around
+```
+
+| file | reach for it when |
+|---|---|
+| `stateful-service.json` | a system holds state and the next call has to agree with the last one |
+| `answer-now-publish-later.json` | the real system answers immediately and the consequence arrives later |
+| `service-with-collections.json` | somebody needs to see and edit a system's world in the console |
+| `channel-presigned-upload.json` | a delivery carries something the service itself minted |
+| `channel-drawn-from-state.json` | a delivery has to name somebody who genuinely exists |
+
+---
+
+## `stateful-service.json` — a hold, checked and remembered
+
+The Holds service places holds against balances that live in *another* service, and refuses when
+the money is not there. The whole of it is config.
+
+What to take from it:
+
+- **`rules` are tried in order and the first match answers.** They are the refusals; `respond` is the
+  happy path underneath. Writing the refusal as an `if` inside `respond` is the common mistake and
+  costs you the readable list.
+- **`when` is an array and every entry must hold.** That is an `and`; there is no `or` key, so an
+  `or` goes inside one expression with `||`.
+- **A rule reads across services** — `services.balances.accounts[body.accountId].balance` — which is
+  what makes "available is balance minus held, and held is over here" expressible without code.
+- **`idempotency` is a whole object, not a boolean**: `{ header, store, replayStatus, countAttempts }`.
+  `store` names a key in this service's own state where the replies are kept, so a retried call gets
+  the first answer back rather than placing a second hold. `countAttempts` is what lets a test assert
+  the client actually retried.
+- **Money never touches a float.** `cents()` in, `amount()` out, `decimalAdd`/`decimalSubtract` for
+  the arithmetic, `decimal()` when it has to reach the caller as a JSON number with its scale intact.
+  `1250.00` and `1250` are different values to a listener parsing into a scale-sensitive decimal.
+
+## `answer-now-publish-later.json` — 202 now, the event afterwards
+
+The Fees service accepts a charge and answers `202` immediately, then publishes `CHARGED` some seconds later.
+Real systems do this constantly and it is the shape that catches services out, because the code under
+test has to cope with the answer arriving before the event.
+
+What to take from it:
+
+- **`emit` inside `respond`** sends down a transport after the response has gone.
+- **`afterMs` on a mutation** delays the state change itself, so a balance that "settles later" really
+  does read the old value until it does not. Both are how you get a race the service must survive.
+- The response and the later event are written next to each other, which is the only way to keep them
+  agreeing about the id they share.
+
+## `service-with-collections.json` — a world somebody can edit
+
+Directory filters a roster of people, and refuses to invent one it has never heard of.
+
+What to take from it:
+
+- **`collections` are the console's view of a service's state** — a table, and a form to add a row.
+  `at` is the path into the state, `shape` is `map` or `list`, `id` names the identifying field.
+- **`columns` is a display choice**, a subset of `fields` in the order you want them; omitting it
+  shows them all. `fields` is what the add-form asks for, and a collection without them has no form
+  and earns a validation warning.
+- **`readOnly: true`** is the honest alternative when a collection is only ever looked at.
+- Seed records are hand-written literals on purpose. Fixed ids survive `POST /__admin/reset`, so an id
+  pasted into a curl still resolves after the world is reset — which is worth more than ids that look
+  freshly minted. Generate them once with a real UUID generator; do not type `0000-4000-8000` by hand,
+  because it reads as fake to everyone who sees it afterwards.
+
+## `channel-presigned-upload.json` — a delivery that has to ask first
+
+An agent upload carries a storage key the **service** minted, so no template over the sender's answers
+can produce one. `steps` runs the calls that get it.
+
+What to take from it:
+
+- **`request.steps[]`** runs before the delivery, in order; each answer binds under its `as`, so the
+  body reads `{{ slot.body.storageKey }}`. A step's answer is `{{ x.status }}`, `{{ x.ok }}` and
+  `{{ x.body }}` — parsed when the answer is JSON, the raw text when it is not.
+- **A failing step ends the delivery** and names itself, instead of sending a document built on an
+  answer that never came. A dry run describes the steps and runs none of them, because they act.
+- **`via` names a transport to *connect to*, not to send down** — the one thing an `s3` transport is
+  for, and the reason this example carries its `transports[]` entry with it. A presigned URL is signed
+  for the endpoint the service knows (`localhost:9000` for a service on the host), which is not an
+  address Antipode can resolve from inside Docker, and the host header is part of the signature so
+  rewriting it breaks it. `via` connects to the transport's `connect` while sending the signed `Host`.
+- **Do not give the minted value a field.** The storage key is the service's to choose; a field for it
+  is a blank that fails every time it is left alone. Fields are for what the *sender* decides.
+
+## `channel-drawn-from-state.json` — a delivery that names somebody real
+
+The ops feed announces account operations. A message naming an account nobody has heard of dead-ends
+on the service's first lookup, so this one draws its account out of a service's actual state.
+
+What to take from it:
+
+- **`services` is in scope in a channel body, read-only** — `services.accounts.customers` is the world
+  as it stands right now, so a delivery can agree with it.
+- **`$let` binds in order**, each name available to the next, which is how a customer is chosen and
+  *then* an account of that customer. Nesting the whole lookup five times instead is the alternative.
+- **`$map` with `$as`** avoids the trap underneath it: `filter(…, it.x)` binds `it` per element, so a
+  filter inside a filter shadows the outer one and silently matches nothing. Naming the outer loop
+  with `$as` is how the inner one stays reachable.
+- **Do not name a `$let` binding after a function.** A binding called `amount` shadows `amount()`, and
+  the next line that calls it dies with `amount is not a function`.
+- **`i` is in scope per delivery.** Walking a list by `i % len(list)` gives a run of five deliveries
+  five *different* records; `pick()` gives five draws, which collide about as often as you would
+  expect and produce duplicates the service is right to refuse.

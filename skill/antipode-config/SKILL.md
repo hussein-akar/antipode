@@ -119,6 +119,22 @@ Four things in there are load-bearing and easy to get wrong:
   warns. `readOnly: true` is the alternative when a collection is only ever looked at. Its `columns`
   are which of those fields the console shows as table columns, in order — a display choice, not a
   schema; leaving it out shows them all.
+- **A channel's prep calls are `request.steps`**, beside `body` inside `request` — not on the channel.
+  A delivery carrying something the service minted needs them; most channels have none. Phase 2.3 has
+  the shape.
+
+### Five of these that already run
+
+`examples/` beside this file holds excerpts taken verbatim out of a world that loads, with a README
+saying what each one is for and which trap it avoids — a stateful service with idempotency and
+cross-service reads, an endpoint that answers `202` now and publishes later, a service with editable
+collections, a channel that presigns and uploads before it delivers, and a channel that draws a real
+record out of another service's state. **Read the one nearest what you are writing before you write
+it.** For a whole world rather than a fragment, a running Antipode will hand you one:
+
+```bash
+curl -s localhost:8090/__admin/config/presets/reference | jq .
+```
 
 Two keys this file does not otherwise cover, so you recognise them rather than invent a use:
 
@@ -127,8 +143,11 @@ Two keys this file does not otherwise cover, so you recognise them rather than i
   That is the escape hatch for logic no config should hold, and it is *not* something to generate: an
   endpoint naming a handler no mounted pack publishes answers 501, and `validate` warns about it. Leave
   it unset. Mention it only if the repo already has a pack and you are extending it.
-- **`transports`** names the brokers and buckets a non-HTTP channel arrives over. Deployment detail
-  rather than anything readable from the source, so it is configured by hand; leave it `[]`.
+- **`transports`** names the brokers and buckets a channel reaches. Deployment detail rather than
+  anything readable from the source, so it is configured by hand. Leave it `[]` unless you are
+  generating a `kafka`/`amqp` channel, which names one to publish down, or a step with `via`, which
+  names one to *connect to* — see `request.steps` in Phase 2. An `s3` transport is only ever the
+  second kind: nothing publishes down it.
 
 ---
 

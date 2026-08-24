@@ -1,0 +1,183 @@
+{
+  "key": "holds",
+  "name": "Holds",
+  "sub": "holds · releases",
+  "enabled": true,
+  "behavior": null,
+  "layout": {
+    "x": 766,
+    "y": 246
+  },
+  "seed": {
+    "rejectWhenInsufficientFunds": true,
+    "holds": {},
+    "holdsByIdempotencyKey": {}
+  },
+  "collections": [
+    {
+      "key": "holds",
+      "label": "Holds",
+      "at": "holds",
+      "shape": "map",
+      "id": "holdReference",
+      "newId": null,
+      "value": null,
+      "columns": [
+        "accountId",
+        "amount",
+        "remaining",
+        "status",
+        "attempts"
+      ],
+      "fields": [],
+      "readOnly": true
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "4c856196b2",
+      "enabled": true,
+      "method": "POST",
+      "path": "/api/holds",
+      "match": "^/api/holds$",
+      "params": [],
+      "sample": "/api/holds",
+      "display": "/api/holds",
+      "caller": "hold · ReservationClient",
+      "note": "write · the staged attempt’s key (a tracked decision0); 422 means it would not fit",
+      "latencyMs": 0,
+      "idempotency": {
+        "header": "Idempotency-Key",
+        "store": "holdsByIdempotencyKey",
+        "replayStatus": 200,
+        "countAttempts": true
+      },
+      "rules": [
+        {
+          "name": "no account named",
+          "when": [
+            "!exists(body.accountId) || body.accountId == \"\""
+          ],
+          "respond": {
+            "status": 400,
+            "contentType": "text/plain",
+            "body": "accountId is required"
+          }
+        },
+        {
+          "name": "insufficient funds",
+          "when": [
+            "state.rejectWhenInsufficientFunds",
+            "cents(body.amount ?? 0) > max(0, cents(services.balances.accounts[body.accountId].balance ?? services.balances.defaultBalance) - cents(services.balances.accounts[body.accountId].held ?? 0))"
+          ],
+          "respond": {
+            "status": 422,
+            "contentType": "text/plain",
+            "body": "Insufficient funds on account {{ body.accountId }}: requested {{ amount(cents(body.amount ?? 0)) }} {{ body.currency ?? \"EUR\" }}, available {{ amount(max(0, cents(services.balances.accounts[body.accountId].balance ?? services.balances.defaultBalance) - cents(services.balances.accounts[body.accountId].held ?? 0))) }} {{ body.currency ?? \"EUR\" }}"
+          }
+        }
+      ],
+      "respond": {
+        "status": 200,
+        "let": {
+          "holdReference": "{{ ref(\"HOLD\") }}"
+        },
+        "mutate": [
+          {
+            "op": "set",
+            "target": "services.balances.accounts[body.accountId]",
+            "when": "!has(services.balances.accounts, body.accountId) && services.balances.provisionUnknownAccounts",
+            "value": {
+              "balance": "{{ services.balances.defaultBalance }}",
+              "held": "0.00",
+              "currency": "{{ services.balances.currency }}"
+            }
+          },
+          {
+            "op": "decimalAdd",
+            "target": "services.balances.accounts[body.accountId].held",
+            "value": "{{ amount(cents(body.amount ?? 0)) }}"
+          },
+          {
+            "op": "set",
+            "target": "state.holds[holdReference]",
+            "value": {
+              "accountId": "{{ body.accountId }}",
+              "amount": "{{ amount(cents(body.amount ?? 0)) }}",
+              "remaining": "{{ amount(cents(body.amount ?? 0)) }}",
+              "currency": "{{ body.currency ?? \"EUR\" }}",
+              "status": "ACTIVE",
+              "idempotencyKey": "{{ key ?? null }}",
+              "placedAt": "{{ now() }}",
+              "attempts": 1
+            }
+          }
+        ],
+        "body": {
+          "holdReference": "{{ holdReference }}"
+        }
+      },
+      "index": 0,
+      "service": "holds"
+    },
+    {
+      "id": "20b85a1606",
+      "enabled": true,
+      "method": "POST",
+      "path": "/api/holds/{holdReference}/release",
+      "match": "^/api/holds/([^/]+)/release$",
+      "params": [
+        "holdReference"
+      ],
+      "sample": "/api/holds/holdreference/release",
+      "display": "/api/holds/{holdReference}/release",
+      "caller": "hold · ReservationClient",
+      "note": "write · a fresh key per call, and deliberately not deduplicated",
+      "latencyMs": 0,
+      "idempotency": null,
+      "rules": [
+        {
+          "name": "unknown hold",
+          "when": [
+            "!has(state.holds, params.holdReference)"
+          ],
+          "respond": {
+            "status": 404,
+            "contentType": "text/plain",
+            "body": "Unknown hold {{ params.holdReference }}"
+          }
+        }
+      ],
+      "respond": {
+        "status": 204,
+        "let": {
+          "releasing": "{{ amount(min(cents(exists(body.amount) ? body.amount : state.holds[params.holdReference].remaining), cents(state.holds[params.holdReference].remaining))) }}"
+        },
+        "mutate": [
+          {
+            "op": "decimalSubtract",
+            "target": "services.balances.accounts[state.holds[params.holdReference].accountId].held",
+            "value": "{{ releasing }}"
+          },
+          {
+            "op": "set",
+            "target": "state.holds[params.holdReference].status",
+            "value": "{{ cents(state.holds[params.holdReference].remaining) - cents(releasing) == 0 ? \"RELEASED\" : \"PARTIALLY_RELEASED\" }}"
+          },
+          {
+            "op": "decimalSubtract",
+            "target": "state.holds[params.holdReference].remaining",
+            "value": "{{ releasing }}"
+          },
+          {
+            "op": "set",
+            "target": "state.holds[params.holdReference].releasedAt",
+            "value": "{{ now() }}"
+          }
+        ]
+      },
+      "index": 1,
+      "service": "holds"
+    }
+  ]
+}

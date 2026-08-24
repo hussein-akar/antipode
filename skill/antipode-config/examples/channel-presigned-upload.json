@@ -1,0 +1,145 @@
+{
+  "transports": [
+    {
+      "key": "objectstore",
+      "kind": "s3",
+      "connect": "host.docker.internal:9000"
+    }
+  ],
+  "channels": [
+    {
+      "key": "agent-upload",
+      "name": "Agent upload",
+      "sub": "REST · presign, upload, register",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 259
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{ core.baseUrl }}/api/intake/manual",
+        "contentType": "application/json",
+        "headers": {},
+        "steps": [
+          {
+            "as": "slot",
+            "method": "POST",
+            "url": "{{ core.baseUrl }}/api/files/upload-url",
+            "contentType": "application/json",
+            "headers": {},
+            "body": null,
+            "via": null
+          },
+          {
+            "as": "scan",
+            "method": "PUT",
+            "url": "{{ slot.body.uploadUrl }}",
+            "contentType": "application/pdf",
+            "headers": {},
+            "body": "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Size 4/Root 1 0 R>>\n%%EOF\n",
+            "via": "objectstore"
+          }
+        ],
+        "body": {
+          "market": "{{ values.market }}",
+          "documentType": "{{ values.documentType }}",
+          "agent": "{{ values.agent }}",
+          "storageKey": "{{ slot.body.storageKey }}",
+          "filename": "{{ values.filename }}"
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "documentType",
+          "label": "documentType",
+          "type": "select",
+          "options": [
+            {
+              "value": "ORDER",
+              "label": "ORDER"
+            },
+            {
+              "value": "AMENDMENT",
+              "label": "AMENDMENT"
+            },
+            {
+              "value": "CANCELLATION",
+              "label": "CANCELLATION"
+            },
+            {
+              "value": "NOTICE",
+              "label": "NOTICE"
+            }
+          ],
+          "default": "ORDER",
+          "hint": "what the agent scanned — the document is born empty whichever it is, and the data goes in afterwards",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "market",
+          "label": "market",
+          "type": "select",
+          "options": [
+            {
+              "value": "GERMANY",
+              "label": "GERMANY"
+            },
+            {
+              "value": "FRANCE",
+              "label": "FRANCE"
+            },
+            {
+              "value": "ITALY",
+              "label": "ITALY"
+            },
+            {
+              "value": "SPAIN",
+              "label": "SPAIN"
+            }
+          ],
+          "default": "GERMANY",
+          "hint": "an agent uploads in the market they work in",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "agent",
+          "label": "agent",
+          "type": "text",
+          "options": [],
+          "default": "agent@myservice.example",
+          "hint": "who does it",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "email"
+          }
+        },
+        {
+          "name": "filename",
+          "label": "filename",
+          "type": "text",
+          "options": [],
+          "default": "order.pdf",
+          "hint": "what the agent called the scan on their own machine — and a lever, not decoration: Scanner's stand-in fails any filename containing 'infected', so 'order-infected.pdf' is how you reach the quarantine path without touching anything else",
+          "width": "md",
+          "showWhen": null,
+          "advanced": false
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    }
+  ]
+}

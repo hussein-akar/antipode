@@ -1,0 +1,340 @@
+{
+  "key": "directory",
+  "name": "Directory",
+  "sub": "customer search",
+  "enabled": true,
+  "behavior": null,
+  "layout": {
+    "x": 766,
+    "y": 30
+  },
+  "seed": {
+    "comment": "A cast of twelve, six per market, seeded so a demo has somebody to match on the first document it sends. `profile` is what each person is here to reach and is what the intake channels draw on: two clean, a namesake pair sharing a last name and date of birth (MULTIPLE_MATCHES), one carrying an RESTRICTED_FLAG in Labels and one carrying INACTIVE. The ids are fixed, so one pasted into a curl is still there after a reset. Add your own with the form on this collection.",
+    "neverMatchLastNames": [
+      "Nomatch"
+    ],
+    "customers": [
+      {
+        "customerId": "aba85fa0-832a-424a-80b4-1ebad1812637",
+        "firstName": "Erika",
+        "lastName": "Mustermann",
+        "dateOfBirth": "1982-03-14",
+        "city": "Berlin",
+        "zipCode": "14193",
+        "legalEntity": "GERMANY",
+        "profile": "clean"
+      },
+      {
+        "customerId": "c56e643d-58f2-490e-a306-b00060aee51b",
+        "firstName": "Lukas",
+        "lastName": "Weber",
+        "dateOfBirth": "1977-06-30",
+        "city": "Hamburg",
+        "zipCode": "20095",
+        "legalEntity": "GERMANY",
+        "profile": "clean"
+      },
+      {
+        "customerId": "31496362-75ad-4b51-b1c1-c435fd1ff680",
+        "firstName": "Bernd",
+        "lastName": "Hartmann",
+        "dateOfBirth": "1969-11-02",
+        "city": "Koeln",
+        "zipCode": "50667",
+        "legalEntity": "GERMANY",
+        "profile": "namesake"
+      },
+      {
+        "customerId": "1ae27a70-9dc3-47f8-b7c3-9fc1149fc843",
+        "firstName": "Nadine",
+        "lastName": "Hartmann",
+        "dateOfBirth": "1969-11-02",
+        "city": "Koeln",
+        "zipCode": "50667",
+        "legalEntity": "GERMANY",
+        "profile": "namesake"
+      },
+      {
+        "customerId": "2fe26603-bc83-48f7-946f-1a172f67a078",
+        "firstName": "Jonas",
+        "lastName": "Krueger",
+        "dateOfBirth": "1990-07-21",
+        "city": "Muenchen",
+        "zipCode": "80331",
+        "legalEntity": "GERMANY",
+        "profile": "aml-flagged"
+      },
+      {
+        "customerId": "a8909024-0339-4eb5-8b1d-e2c48d07db56",
+        "firstName": "Petra",
+        "lastName": "Lehmann",
+        "dateOfBirth": "1948-01-09",
+        "city": "Leipzig",
+        "zipCode": "04109",
+        "legalEntity": "GERMANY",
+        "profile": "deceased"
+      },
+      {
+        "customerId": "8e1d5170-7cd5-4fd6-8c2e-be732b898aae",
+        "firstName": "Camille",
+        "lastName": "Dubois",
+        "dateOfBirth": "1986-05-30",
+        "city": "Lyon",
+        "zipCode": "69003",
+        "legalEntity": "FRANCE",
+        "profile": "clean"
+      },
+      {
+        "customerId": "d71cf5e8-edbe-4132-a3d7-2d5eee43fe8e",
+        "firstName": "Hugo",
+        "lastName": "Moreau",
+        "dateOfBirth": "1974-02-18",
+        "city": "Nantes",
+        "zipCode": "44000",
+        "legalEntity": "FRANCE",
+        "profile": "clean"
+      },
+      {
+        "customerId": "bfa1549b-4b82-49c0-bda5-362a4c121a2e",
+        "firstName": "Julien",
+        "lastName": "Fournier",
+        "dateOfBirth": "1981-09-05",
+        "city": "Bordeaux",
+        "zipCode": "33000",
+        "legalEntity": "FRANCE",
+        "profile": "namesake"
+      },
+      {
+        "customerId": "dab2151a-9840-4e0e-8b7b-075184bbf544",
+        "firstName": "Manon",
+        "lastName": "Fournier",
+        "dateOfBirth": "1981-09-05",
+        "city": "Bordeaux",
+        "zipCode": "33000",
+        "legalEntity": "FRANCE",
+        "profile": "namesake"
+      },
+      {
+        "customerId": "4ff7630a-4ee4-4bbe-923c-c60f5eca843e",
+        "firstName": "Antoine",
+        "lastName": "Girard",
+        "dateOfBirth": "1993-12-11",
+        "city": "Lille",
+        "zipCode": "59000",
+        "legalEntity": "FRANCE",
+        "profile": "aml-flagged"
+      },
+      {
+        "customerId": "3ecdeb9f-7280-4eb6-b535-aa71772130ae",
+        "firstName": "Celine",
+        "lastName": "Mercier",
+        "dateOfBirth": "1952-04-27",
+        "city": "Strasbourg",
+        "zipCode": "67000",
+        "legalEntity": "FRANCE",
+        "profile": "deceased"
+      }
+    ]
+  },
+  "collections": [
+    {
+      "key": "customers",
+      "label": "Roster",
+      "at": "customers",
+      "shape": "list",
+      "id": "customerId",
+      "newId": "{{ derived('directory', values.lastName, values.firstName ?? '', values.dateOfBirth ?? '', values.city ?? '', values.zipCode ?? '', values.legalEntity ?? '') }}",
+      "value": null,
+      "columns": [
+        "lastName",
+        "firstName",
+        "dateOfBirth",
+        "city",
+        "legalEntity",
+        "profile"
+      ],
+      "fields": [
+        {
+          "name": "firstName",
+          "label": "first name",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "",
+          "width": "md",
+          "showWhen": null
+        },
+        {
+          "name": "lastName",
+          "label": "last name",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "",
+          "width": "md",
+          "showWhen": null
+        },
+        {
+          "name": "dateOfBirth",
+          "label": "date of birth",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "YYYY-MM-DD; last name + DOB is one way to match",
+          "width": "md",
+          "showWhen": null
+        },
+        {
+          "name": "city",
+          "label": "city",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "",
+          "width": "md",
+          "showWhen": null
+        },
+        {
+          "name": "zipCode",
+          "label": "zip",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        },
+        {
+          "name": "legalEntity",
+          "label": "legal entity",
+          "type": "select",
+          "options": [
+            {
+              "value": "GERMANY",
+              "label": "GERMANY"
+            },
+            {
+              "value": "FRANCE",
+              "label": "FRANCE"
+            },
+            {
+              "value": "ITALY",
+              "label": "ITALY"
+            },
+            {
+              "value": "SPAIN",
+              "label": "SPAIN"
+            }
+          ],
+          "default": "GERMANY",
+          "hint": "the market they are booked in — a case in another one cannot link them",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "profile",
+          "label": "profile",
+          "type": "select",
+          "options": [
+            {
+              "value": "clean",
+              "label": "clean"
+            },
+            {
+              "value": "namesake",
+              "label": "namesake"
+            },
+            {
+              "value": "aml-flagged",
+              "label": "aml-flagged"
+            },
+            {
+              "value": "deceased",
+              "label": "deceased"
+            }
+          ],
+          "default": "clean",
+          "hint": "which branch this person is here to reach — the intake channels draw a subject by it",
+          "width": "md",
+          "showWhen": null
+        }
+      ],
+      "readOnly": false
+    },
+    {
+      "key": "never-match",
+      "label": "Names that never match",
+      "at": "neverMatchLastNames",
+      "shape": "list",
+      "id": "lastName",
+      "newId": null,
+      "value": "{{ values.lastName }}",
+      "columns": [
+        "lastName"
+      ],
+      "fields": [
+        {
+          "name": "lastName",
+          "label": "last name",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "forces a NoMatch whatever the roster says",
+          "width": "md",
+          "showWhen": null
+        }
+      ],
+      "readOnly": false
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "31e616c333",
+      "enabled": true,
+      "method": "POST",
+      "path": "/api/customers/search",
+      "match": "^/api/customers/search$",
+      "params": [],
+      "sample": "/api/customers/search",
+      "display": "/api/customers/search",
+      "caller": "intake · CustomerDirectoryClient",
+      "note": "read · the name on the claim, answered as one customer, none, or several",
+      "latencyMs": 0,
+      "idempotency": null,
+      "rules": [
+        {
+          "name": "a name that never matches",
+          "when": [
+            "some(state.neverMatchLastNames, same(it, body.lastName))"
+          ],
+          "respond": {
+            "status": 200,
+            "body": {
+              "matches": []
+            }
+          }
+        }
+      ],
+      "respond": {
+        "status": 200,
+        "body": {
+          "matches": {
+            "$map": "{{ filter(state.customers, same(it.lastName, body.lastName) && (!exists(body.firstName) || trim(body.firstName) == \"\" || same(it.firstName, body.firstName)) && (!exists(body.dateOfBirth) || body.dateOfBirth == \"\" || it.dateOfBirth == body.dateOfBirth) && (!exists(body.city) || trim(body.city) == \"\" || same(it.city, body.city)) && (!exists(body.zipCode) || trim(body.zipCode) == \"\" || same(it.zipCode, body.zipCode)) && (!exists(body.legalEntity) || trim(body.legalEntity) == \"\" || same(it.legalEntity, body.legalEntity))) }}",
+            "$as": "customer",
+            "$do": {
+              "customerId": "{{ customer.customerId }}",
+              "firstName": "{{ customer.firstName }}",
+              "lastName": "{{ customer.lastName }}",
+              "dateOfBirth": "{{ customer.dateOfBirth }}",
+              "city": "{{ customer.city }}",
+              "zipCode": "{{ customer.zipCode }}",
+              "legalEntity": "{{ customer.legalEntity ?? null }}"
+            }
+          }
+        }
+      },
+      "index": 0,
+      "service": "directory"
+    }
+  ]
+}

@@ -1,0 +1,2668 @@
+{
+  "version": 1,
+  "meta": {
+    "name": "Reference world",
+    "description": "A worked world with genuinely stateful systems in it: six services the core calls — a directory that filters, accounts, balances that really move, reservations checked against them, labels and fees — and nine channels that call it, over REST, Kafka and AMQP. Every endpoint is answered by the config (rules, templates, seed state, idempotency, delayed changes) and so is every delivery, including an agent upload that presigns, PUTs the scan to object storage and registers the key it was given. No behaviour pack behind any of it.",
+    "updatedAt": null
+  },
+  "server": {
+    "port": 8090,
+    "requestLogLimit": 500
+  },
+  "core": {
+    "key": "core",
+    "name": "MyService",
+    "sub": "orders, reservations, dispatch, billing",
+    "baseUrl": "http://host.docker.internal:8080",
+    "openApi": "/v3/api-docs",
+    "layout": {
+      "x": 420,
+      "y": 163,
+      "w": 200,
+      "h": 150
+    }
+  },
+  "transports": [
+    {
+      "key": "kafka",
+      "kind": "kafka",
+      "brokers": "kafka:9092",
+      "clientId": "antipode"
+    },
+    {
+      "key": "rabbit",
+      "kind": "amqp",
+      "url": "http://rabbitmq:15672",
+      "username": "myuser",
+      "password": "secret",
+      "vhost": "/",
+      "exchange": "amq.default"
+    },
+    {
+      "key": "postgres",
+      "kind": "postgres",
+      "host": "postgres",
+      "port": 5432,
+      "username": "myuser",
+      "password": "secret",
+      "database": "mydatabase"
+    },
+    {
+      "key": "objectstore",
+      "kind": "s3",
+      "connect": "host.docker.internal:9000"
+    }
+  ],
+  "services": [
+    {
+      "key": "directory",
+      "name": "Directory",
+      "sub": "customer search",
+      "enabled": true,
+      "behavior": null,
+      "layout": {
+        "x": 766,
+        "y": 30
+      },
+      "seed": {
+        "comment": "A cast of twelve, six per market, seeded so a demo has somebody to match on the first document it sends. `profile` is what each person is here to reach and is what the intake channels draw on: two clean, a duplicate pair sharing a last name and date of birth (MULTIPLE_MATCHES), one carrying an RESTRICTED_FLAG in Restrictions and one carrying INACTIVE. The ids are fixed, so one pasted into a curl is still there after a reset. Add your own with the form on this collection.",
+        "neverMatchLastNames": [
+          "Nomatch"
+        ],
+        "customers": [
+          {
+            "customerId": "aba85fa0-832a-424a-80b4-1ebad1812637",
+            "firstName": "Erika",
+            "lastName": "Mustermann",
+            "dateOfBirth": "1982-03-14",
+            "city": "Berlin",
+            "zipCode": "14193",
+            "legalEntity": "GERMANY",
+            "profile": "clean"
+          },
+          {
+            "customerId": "c56e643d-58f2-490e-a306-b00060aee51b",
+            "firstName": "Lukas",
+            "lastName": "Weber",
+            "dateOfBirth": "1977-06-30",
+            "city": "Hamburg",
+            "zipCode": "20095",
+            "legalEntity": "GERMANY",
+            "profile": "clean"
+          },
+          {
+            "customerId": "31496362-75ad-4b51-b1c1-c435fd1ff680",
+            "firstName": "Bernd",
+            "lastName": "Hartmann",
+            "dateOfBirth": "1969-11-02",
+            "city": "Koeln",
+            "zipCode": "50667",
+            "legalEntity": "GERMANY",
+            "profile": "duplicate"
+          },
+          {
+            "customerId": "1ae27a70-9dc3-47f8-b7c3-9fc1149fc843",
+            "firstName": "Nadine",
+            "lastName": "Hartmann",
+            "dateOfBirth": "1969-11-02",
+            "city": "Koeln",
+            "zipCode": "50667",
+            "legalEntity": "GERMANY",
+            "profile": "duplicate"
+          },
+          {
+            "customerId": "2fe26603-bc83-48f7-946f-1a172f67a078",
+            "firstName": "Jonas",
+            "lastName": "Krueger",
+            "dateOfBirth": "1990-07-21",
+            "city": "Muenchen",
+            "zipCode": "80331",
+            "legalEntity": "GERMANY",
+            "profile": "restricted"
+          },
+          {
+            "customerId": "a8909024-0339-4eb5-8b1d-e2c48d07db56",
+            "firstName": "Petra",
+            "lastName": "Lehmann",
+            "dateOfBirth": "1948-01-09",
+            "city": "Leipzig",
+            "zipCode": "04109",
+            "legalEntity": "GERMANY",
+            "profile": "discontinued"
+          },
+          {
+            "customerId": "8e1d5170-7cd5-4fd6-8c2e-be732b898aae",
+            "firstName": "Camille",
+            "lastName": "Dubois",
+            "dateOfBirth": "1986-05-30",
+            "city": "Lyon",
+            "zipCode": "69003",
+            "legalEntity": "FRANCE",
+            "profile": "clean"
+          },
+          {
+            "customerId": "d71cf5e8-edbe-4132-a3d7-2d5eee43fe8e",
+            "firstName": "Hugo",
+            "lastName": "Moreau",
+            "dateOfBirth": "1974-02-18",
+            "city": "Nantes",
+            "zipCode": "44000",
+            "legalEntity": "FRANCE",
+            "profile": "clean"
+          },
+          {
+            "customerId": "bfa1549b-4b82-49c0-bda5-362a4c121a2e",
+            "firstName": "Julien",
+            "lastName": "Fournier",
+            "dateOfBirth": "1981-09-05",
+            "city": "Bordeaux",
+            "zipCode": "33000",
+            "legalEntity": "FRANCE",
+            "profile": "duplicate"
+          },
+          {
+            "customerId": "dab2151a-9840-4e0e-8b7b-075184bbf544",
+            "firstName": "Manon",
+            "lastName": "Fournier",
+            "dateOfBirth": "1981-09-05",
+            "city": "Bordeaux",
+            "zipCode": "33000",
+            "legalEntity": "FRANCE",
+            "profile": "duplicate"
+          },
+          {
+            "customerId": "4ff7630a-4ee4-4bbe-923c-c60f5eca843e",
+            "firstName": "Antoine",
+            "lastName": "Girard",
+            "dateOfBirth": "1993-12-11",
+            "city": "Lille",
+            "zipCode": "59000",
+            "legalEntity": "FRANCE",
+            "profile": "restricted"
+          },
+          {
+            "customerId": "3ecdeb9f-7280-4eb6-b535-aa71772130ae",
+            "firstName": "Celine",
+            "lastName": "Mercier",
+            "dateOfBirth": "1952-04-27",
+            "city": "Strasbourg",
+            "zipCode": "67000",
+            "legalEntity": "FRANCE",
+            "profile": "discontinued"
+          }
+        ]
+      },
+      "collections": [
+        {
+          "key": "customers",
+          "label": "Roster",
+          "at": "customers",
+          "shape": "list",
+          "id": "customerId",
+          "newId": "{{ derived('directory', values.lastName, values.firstName ?? '', values.dateOfBirth ?? '', values.city ?? '', values.zipCode ?? '', values.legalEntity ?? '') }}",
+          "value": null,
+          "columns": [
+            "lastName",
+            "firstName",
+            "dateOfBirth",
+            "city",
+            "legalEntity",
+            "profile"
+          ],
+          "fields": [
+            {
+              "name": "firstName",
+              "label": "first name",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "md",
+              "showWhen": null
+            },
+            {
+              "name": "lastName",
+              "label": "last name",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "md",
+              "showWhen": null
+            },
+            {
+              "name": "dateOfBirth",
+              "label": "date of birth",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "YYYY-MM-DD; last name + DOB is one way to match",
+              "width": "md",
+              "showWhen": null
+            },
+            {
+              "name": "city",
+              "label": "city",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "md",
+              "showWhen": null
+            },
+            {
+              "name": "zipCode",
+              "label": "zip",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "sm",
+              "showWhen": null
+            },
+            {
+              "name": "legalEntity",
+              "label": "legal entity",
+              "type": "select",
+              "options": [
+                {
+                  "value": "GERMANY",
+                  "label": "GERMANY"
+                },
+                {
+                  "value": "FRANCE",
+                  "label": "FRANCE"
+                },
+                {
+                  "value": "ITALY",
+                  "label": "ITALY"
+                },
+                {
+                  "value": "SPAIN",
+                  "label": "SPAIN"
+                }
+              ],
+              "default": "GERMANY",
+              "hint": "the market they are booked in — a case in another one cannot link them",
+              "width": "",
+              "showWhen": null
+            },
+            {
+              "name": "profile",
+              "label": "profile",
+              "type": "select",
+              "options": [
+                {
+                  "value": "clean",
+                  "label": "clean"
+                },
+                {
+                  "value": "duplicate",
+                  "label": "duplicate"
+                },
+                {
+                  "value": "restricted",
+                  "label": "restricted"
+                },
+                {
+                  "value": "discontinued",
+                  "label": "discontinued"
+                }
+              ],
+              "default": "clean",
+              "hint": "which branch this person is here to reach — the intake channels draw a buyer by it",
+              "width": "md",
+              "showWhen": null
+            }
+          ],
+          "readOnly": false
+        },
+        {
+          "key": "never-match",
+          "label": "Names that never match",
+          "at": "neverMatchLastNames",
+          "shape": "list",
+          "id": "lastName",
+          "newId": null,
+          "value": "{{ values.lastName }}",
+          "columns": [
+            "lastName"
+          ],
+          "fields": [
+            {
+              "name": "lastName",
+              "label": "last name",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "forces a NoMatch whatever the roster says",
+              "width": "md",
+              "showWhen": null
+            }
+          ],
+          "readOnly": false
+        }
+      ],
+      "endpoints": [
+        {
+          "id": "31e616c333",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/customers/search",
+          "match": "^/api/customers/search$",
+          "params": [],
+          "sample": "/api/customers/search",
+          "display": "/api/customers/search",
+          "caller": "intake · CustomerDirectoryClient",
+          "note": "read · the name on the order, answered as one customer, none, or several",
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [
+            {
+              "name": "a name that never matches",
+              "when": [
+                "some(state.neverMatchLastNames, same(it, body.lastName))"
+              ],
+              "respond": {
+                "status": 200,
+                "body": {
+                  "matches": []
+                }
+              }
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {
+              "matches": {
+                "$map": "{{ filter(state.customers, same(it.lastName, body.lastName) && (!exists(body.firstName) || trim(body.firstName) == \"\" || same(it.firstName, body.firstName)) && (!exists(body.dateOfBirth) || body.dateOfBirth == \"\" || it.dateOfBirth == body.dateOfBirth) && (!exists(body.city) || trim(body.city) == \"\" || same(it.city, body.city)) && (!exists(body.zipCode) || trim(body.zipCode) == \"\" || same(it.zipCode, body.zipCode)) && (!exists(body.legalEntity) || trim(body.legalEntity) == \"\" || same(it.legalEntity, body.legalEntity))) }}",
+                "$as": "customer",
+                "$do": {
+                  "customerId": "{{ customer.customerId }}",
+                  "firstName": "{{ customer.firstName }}",
+                  "lastName": "{{ customer.lastName }}",
+                  "dateOfBirth": "{{ customer.dateOfBirth }}",
+                  "city": "{{ customer.city }}",
+                  "zipCode": "{{ customer.zipCode }}",
+                  "legalEntity": "{{ customer.legalEntity ?? null }}"
+                }
+              }
+            }
+          },
+          "index": 0,
+          "service": "directory"
+        }
+      ]
+    },
+    {
+      "key": "accounts",
+      "name": "Accounts",
+      "sub": "accounts",
+      "enabled": true,
+      "behavior": null,
+      "layout": {
+        "x": 766,
+        "y": 102
+      },
+      "seed": {
+        "comment": "No customers: they arrive with POST /__admin/customers, which writes here, into Directory, into Stock and into Restrictions at once. `accountTemplates` is what an account defaults to when a request does not name a balance — and what `provisionUnknownCustomers` invents for a customer the app asks about who was never set up (simulate's duplicates, say).",
+        "provisionUnknownCustomers": true,
+        "legalEntities": [
+          "GERMANY",
+          "FRANCE",
+          "ITALY",
+          "SPAIN"
+        ],
+        "accountTemplates": [
+          {
+            "category": "MAIN",
+            "status": "ACTIVE",
+            "openingBalance": "1250.00"
+          },
+          {
+            "category": "BULK",
+            "status": "ACTIVE",
+            "openingBalance": "300.00"
+          },
+          {
+            "category": "RESERVE",
+            "status": "ACTIVE",
+            "openingBalance": "8400.00"
+          },
+          {
+            "category": "SHARED",
+            "status": "ACTIVE",
+            "openingBalance": "2000.00"
+          }
+        ],
+        "customers": {}
+      },
+      "collections": [
+        {
+          "key": "customers",
+          "label": "Customers",
+          "at": "customers",
+          "shape": "map",
+          "id": "customerId",
+          "newId": null,
+          "value": null,
+          "columns": [
+            "legalEntity",
+            "accounts"
+          ],
+          "fields": [
+            {
+              "name": "customerId",
+              "label": "customerId",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "",
+              "showWhen": null
+            },
+            {
+              "name": "legalEntity",
+              "label": "legal entity",
+              "type": "select",
+              "options": [
+                {
+                  "value": "GERMANY",
+                  "label": "GERMANY"
+                },
+                {
+                  "value": "FRANCE",
+                  "label": "FRANCE"
+                },
+                {
+                  "value": "ITALY",
+                  "label": "ITALY"
+                },
+                {
+                  "value": "SPAIN",
+                  "label": "SPAIN"
+                }
+              ],
+              "default": "GERMANY",
+              "hint": "",
+              "width": "",
+              "showWhen": null
+            },
+            {
+              "name": "accounts",
+              "label": "accounts",
+              "type": "json",
+              "options": [],
+              "default": "",
+              "hint": "[{\"accountId\":\"…\",\"category\":\"MAIN\",\"status\":\"ACTIVE\"}]",
+              "width": "",
+              "showWhen": null
+            }
+          ],
+          "readOnly": false
+        },
+        {
+          "key": "templates",
+          "label": "Account templates",
+          "at": "accountTemplates",
+          "shape": "list",
+          "id": "category",
+          "newId": null,
+          "value": null,
+          "columns": [
+            "category",
+            "status",
+            "openingBalance"
+          ],
+          "fields": [
+            {
+              "name": "category",
+              "label": "category",
+              "type": "select",
+              "options": [
+                {
+                  "value": "MAIN",
+                  "label": "MAIN"
+                },
+                {
+                  "value": "BULK",
+                  "label": "BULK"
+                },
+                {
+                  "value": "BULK_NO_CODE",
+                  "label": "BULK_NO_CODE"
+                },
+                {
+                  "value": "RESERVE",
+                  "label": "RESERVE"
+                },
+                {
+                  "value": "SHARED",
+                  "label": "SHARED"
+                }
+              ],
+              "default": "MAIN",
+              "hint": "",
+              "width": "",
+              "showWhen": null
+            },
+            {
+              "name": "status",
+              "label": "status",
+              "type": "select",
+              "options": [
+                {
+                  "value": "ACTIVE",
+                  "label": "ACTIVE"
+                },
+                {
+                  "value": "BLOCKED",
+                  "label": "BLOCKED"
+                },
+                {
+                  "value": "CLOSED",
+                  "label": "CLOSED"
+                }
+              ],
+              "default": "ACTIVE",
+              "hint": "",
+              "width": "",
+              "showWhen": null
+            },
+            {
+              "name": "openingBalance",
+              "label": "opens with",
+              "type": "text",
+              "options": [],
+              "default": "1000.00",
+              "hint": "",
+              "width": "sm",
+              "showWhen": null
+            }
+          ],
+          "readOnly": false
+        }
+      ],
+      "endpoints": [
+        {
+          "id": "9d98de3e7a",
+          "enabled": true,
+          "method": "GET",
+          "path": "/api/customers/{customerId:uuid}/accounts",
+          "match": "^/api/customers/([0-9a-fA-F-]{36})/accounts$",
+          "params": [
+            "customerId"
+          ],
+          "sample": "/api/customers/00000000-0000-0000-0000-000000000000/accounts",
+          "display": "/api/customers/{customerId}/accounts",
+          "caller": "orders · AccountClient",
+          "note": "read · hold reads it too, through one shared wire client (a tracked decision8)",
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [
+            {
+              "name": "a customer we have seen",
+              "when": [
+                "has(state.customers, params.customerId)"
+              ],
+              "respond": {
+                "status": 200,
+                "body": {
+                  "legalEntity": "{{ state.customers[params.customerId].legalEntity }}",
+                  "accounts": "{{ state.customers[params.customerId].accounts }}"
+                }
+              }
+            },
+            {
+              "name": "provisioning is off",
+              "when": [
+                "!state.provisionUnknownCustomers"
+              ],
+              "respond": {
+                "status": 200,
+                "body": {
+                  "legalEntity": null,
+                  "accounts": []
+                }
+              }
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "let": {
+              "legalEntity": "{{ find(services.directory.customers, it.customerId == params.customerId).legalEntity ?? pick(state.legalEntities, params.customerId) }}"
+            },
+            "mutate": [
+              {
+                "op": "set",
+                "target": "state.customers[params.customerId]",
+                "value": {
+                  "legalEntity": "{{ legalEntity }}",
+                  "provisioned": true,
+                  "accounts": {
+                    "$map": "{{ state.accountTemplates }}",
+                    "$as": "template",
+                    "$do": {
+                      "accountId": "{{ derived(params.customerId, \"accounts-account\", i) }}",
+                      "category": "{{ template.category }}",
+                      "status": "{{ template.status }}"
+                    }
+                  }
+                }
+              },
+              {
+                "op": "set",
+                "each": "state.accountTemplates",
+                "as": "template",
+                "target": "services.stock.accounts[derived(params.customerId, \"accounts-account\", i)]",
+                "value": {
+                  "balance": "{{ template.openingBalance }}",
+                  "held": "0.00",
+                  "currency": "{{ services.stock.currency }}"
+                }
+              }
+            ],
+            "body": {
+              "legalEntity": "{{ legalEntity }}",
+              "accounts": "{{ state.customers[params.customerId].accounts }}"
+            }
+          },
+          "index": 0,
+          "service": "accounts"
+        }
+      ]
+    },
+    {
+      "key": "stock",
+      "name": "Stock",
+      "sub": "balances · payments",
+      "enabled": true,
+      "behavior": null,
+      "layout": {
+        "x": 766,
+        "y": 174
+      },
+      "seed": {
+        "comment": "No accounts: they arrive with their customer. `defaultBalance` is the fallback for an account Accounts invented without saying what is in it.",
+        "currency": "EUR",
+        "defaultBalance": "1000.00",
+        "provisionUnknownAccounts": true,
+        "accounts": {},
+        "payments": {},
+        "paymentsByIdempotencyKey": {}
+      },
+      "collections": [
+        {
+          "key": "accounts",
+          "label": "Accounts",
+          "at": "accounts",
+          "shape": "map",
+          "id": "accountId",
+          "newId": null,
+          "value": null,
+          "columns": [
+            "balance",
+            "held",
+            "currency"
+          ],
+          "fields": [
+            {
+              "name": "accountId",
+              "label": "accountId",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "",
+              "showWhen": null
+            },
+            {
+              "name": "balance",
+              "label": "balance",
+              "type": "text",
+              "options": [],
+              "default": "1000.00",
+              "hint": "",
+              "width": "sm",
+              "showWhen": null
+            },
+            {
+              "name": "held",
+              "label": "held",
+              "type": "text",
+              "options": [],
+              "default": "0.00",
+              "hint": "balance minus held is what a reservation can reach",
+              "width": "sm",
+              "showWhen": null
+            },
+            {
+              "name": "currency",
+              "label": "currency",
+              "type": "text",
+              "options": [],
+              "default": "EUR",
+              "hint": "",
+              "width": "sm",
+              "showWhen": null
+            }
+          ],
+          "readOnly": false
+        },
+        {
+          "key": "payments",
+          "label": "Payments",
+          "at": "payments",
+          "shape": "map",
+          "id": "paymentReference",
+          "newId": null,
+          "value": null,
+          "columns": [
+            "consigneeIban",
+            "amount",
+            "currency",
+            "attempts"
+          ],
+          "fields": [],
+          "readOnly": true
+        }
+      ],
+      "endpoints": [
+        {
+          "id": "cd1b9f4f18",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/accounts/balances",
+          "match": "^/api/accounts/balances$",
+          "params": [],
+          "sample": "/api/accounts/balances",
+          "display": "/api/accounts/balances",
+          "caller": "hold · StockLevelClient",
+          "note": "read · one round trip per reservation decision, not one per account",
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [],
+          "respond": {
+            "status": 200,
+            "mutate": [
+              {
+                "op": "set",
+                "each": "filter(body.accountIds, !has(state.accounts, it))",
+                "as": "id",
+                "when": "state.provisionUnknownAccounts",
+                "target": "state.accounts[id]",
+                "value": {
+                  "balance": "{{ state.defaultBalance }}",
+                  "held": "0.00",
+                  "currency": "{{ state.currency }}"
+                }
+              }
+            ],
+            "body": {
+              "balances": {
+                "$map": "{{ filter(body.accountIds ?? [], has(state.accounts, it)) }}",
+                "$as": "id",
+                "$do": {
+                  "accountId": "{{ id }}",
+                  "available": "{{ decimal(amount(max(0, cents(state.accounts[id].balance) - cents(state.accounts[id].held)))) }}",
+                  "currency": "{{ state.accounts[id].currency }}"
+                }
+              }
+            }
+          },
+          "index": 0,
+          "service": "balances"
+        },
+        {
+          "id": "719b977995",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/payments",
+          "match": "^/api/payments$",
+          "params": [],
+          "sample": "/api/payments",
+          "display": "/api/payments",
+          "caller": "dispatchs · MovementClient",
+          "note": "write · the dispatch’s own Idempotency-Key; 400/409/422 is a refusal, not a retry",
+          "latencyMs": 0,
+          "idempotency": {
+            "header": "Idempotency-Key",
+            "store": "paymentsByIdempotencyKey",
+            "replayStatus": 200,
+            "countAttempts": true
+          },
+          "rules": [],
+          "respond": {
+            "status": 200,
+            "let": {
+              "paymentReference": "{{ ref(\"BAL-PAY\") }}"
+            },
+            "mutate": [
+              {
+                "op": "set",
+                "target": "state.payments[paymentReference]",
+                "value": {
+                  "consigneeIban": "{{ body.consigneeIban ?? null }}",
+                  "amount": "{{ amount(cents(body.amount ?? 0)) }}",
+                  "currency": "{{ body.currency ?? state.currency }}",
+                  "idempotencyKey": "{{ key ?? null }}",
+                  "executedAt": "{{ now() }}",
+                  "attempts": 1
+                }
+              }
+            ],
+            "body": {
+              "paymentReference": "{{ paymentReference }}"
+            }
+          },
+          "index": 1,
+          "service": "balances"
+        }
+      ]
+    },
+    {
+      "key": "reservations",
+      "name": "Reservations",
+      "sub": "reservations · releases",
+      "enabled": true,
+      "behavior": null,
+      "layout": {
+        "x": 766,
+        "y": 246
+      },
+      "seed": {
+        "rejectWhenInsufficientFunds": true,
+        "reservations": {},
+        "reservationsByIdempotencyKey": {}
+      },
+      "collections": [
+        {
+          "key": "reservations",
+          "label": "Reservations",
+          "at": "reservations",
+          "shape": "map",
+          "id": "holdReference",
+          "newId": null,
+          "value": null,
+          "columns": [
+            "accountId",
+            "amount",
+            "remaining",
+            "status",
+            "attempts"
+          ],
+          "fields": [],
+          "readOnly": true
+        }
+      ],
+      "endpoints": [
+        {
+          "id": "4c856196b2",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/reservations",
+          "match": "^/api/reservations$",
+          "params": [],
+          "sample": "/api/reservations",
+          "display": "/api/reservations",
+          "caller": "hold · ReservationClient",
+          "note": "write · the staged attempt’s key (a tracked decision0); 422 means it would not fit",
+          "latencyMs": 0,
+          "idempotency": {
+            "header": "Idempotency-Key",
+            "store": "reservationsByIdempotencyKey",
+            "replayStatus": 200,
+            "countAttempts": true
+          },
+          "rules": [
+            {
+              "name": "no account named",
+              "when": [
+                "!exists(body.accountId) || body.accountId == \"\""
+              ],
+              "respond": {
+                "status": 400,
+                "contentType": "text/plain",
+                "body": "accountId is required"
+              }
+            },
+            {
+              "name": "insufficient funds",
+              "when": [
+                "state.rejectWhenInsufficientFunds",
+                "cents(body.amount ?? 0) > max(0, cents(services.stock.accounts[body.accountId].balance ?? services.stock.defaultBalance) - cents(services.stock.accounts[body.accountId].held ?? 0))"
+              ],
+              "respond": {
+                "status": 422,
+                "contentType": "text/plain",
+                "body": "Insufficient funds on account {{ body.accountId }}: requested {{ amount(cents(body.amount ?? 0)) }} {{ body.currency ?? \"EUR\" }}, available {{ amount(max(0, cents(services.stock.accounts[body.accountId].balance ?? services.stock.defaultBalance) - cents(services.stock.accounts[body.accountId].held ?? 0))) }} {{ body.currency ?? \"EUR\" }}"
+              }
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "let": {
+              "holdReference": "{{ ref(\"HOLD\") }}"
+            },
+            "mutate": [
+              {
+                "op": "set",
+                "target": "services.stock.accounts[body.accountId]",
+                "when": "!has(services.stock.accounts, body.accountId) && services.stock.provisionUnknownAccounts",
+                "value": {
+                  "balance": "{{ services.stock.defaultBalance }}",
+                  "held": "0.00",
+                  "currency": "{{ services.stock.currency }}"
+                }
+              },
+              {
+                "op": "decimalAdd",
+                "target": "services.stock.accounts[body.accountId].held",
+                "value": "{{ amount(cents(body.amount ?? 0)) }}"
+              },
+              {
+                "op": "set",
+                "target": "state.reservations[holdReference]",
+                "value": {
+                  "accountId": "{{ body.accountId }}",
+                  "amount": "{{ amount(cents(body.amount ?? 0)) }}",
+                  "remaining": "{{ amount(cents(body.amount ?? 0)) }}",
+                  "currency": "{{ body.currency ?? \"EUR\" }}",
+                  "status": "ACTIVE",
+                  "idempotencyKey": "{{ key ?? null }}",
+                  "placedAt": "{{ now() }}",
+                  "attempts": 1
+                }
+              }
+            ],
+            "body": {
+              "holdReference": "{{ holdReference }}"
+            }
+          },
+          "index": 0,
+          "service": "reservations"
+        },
+        {
+          "id": "20b85a1606",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/reservations/{holdReference}/release",
+          "match": "^/api/reservations/([^/]+)/release$",
+          "params": [
+            "holdReference"
+          ],
+          "sample": "/api/reservations/holdreference/release",
+          "display": "/api/reservations/{holdReference}/release",
+          "caller": "hold · ReservationClient",
+          "note": "write · a fresh key per call, and deliberately not deduplicated",
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [
+            {
+              "name": "unknown hold",
+              "when": [
+                "!has(state.reservations, params.holdReference)"
+              ],
+              "respond": {
+                "status": 404,
+                "contentType": "text/plain",
+                "body": "Unknown hold {{ params.holdReference }}"
+              }
+            }
+          ],
+          "respond": {
+            "status": 204,
+            "let": {
+              "releasing": "{{ amount(min(cents(exists(body.amount) ? body.amount : state.reservations[params.holdReference].remaining), cents(state.reservations[params.holdReference].remaining))) }}"
+            },
+            "mutate": [
+              {
+                "op": "decimalSubtract",
+                "target": "services.stock.accounts[state.reservations[params.holdReference].accountId].held",
+                "value": "{{ releasing }}"
+              },
+              {
+                "op": "set",
+                "target": "state.reservations[params.holdReference].status",
+                "value": "{{ cents(state.reservations[params.holdReference].remaining) - cents(releasing) == 0 ? \"RELEASED\" : \"PARTIALLY_RELEASED\" }}"
+              },
+              {
+                "op": "decimalSubtract",
+                "target": "state.reservations[params.holdReference].remaining",
+                "value": "{{ releasing }}"
+              },
+              {
+                "op": "set",
+                "target": "state.reservations[params.holdReference].releasedAt",
+                "value": "{{ now() }}"
+              }
+            ]
+          },
+          "index": 1,
+          "service": "reservations"
+        }
+      ]
+    },
+    {
+      "key": "restrictions",
+      "name": "Restrictions",
+      "sub": "restriction labels",
+      "enabled": true,
+      "behavior": null,
+      "layout": {
+        "x": 766,
+        "y": 318
+      },
+      "seed": {
+        "comment": "Compliance labels keyed by customer id. Four of the seeded roster carry one, two per market: RESTRICTED_FLAG escalates to review, INACTIVE hard-rejects. Everyone else screens clean, so a clean buyer reaches a decided order. Add {\"<customerId>\": [\"RESTRICTED_FLAG\"]} to flag somebody else.",
+        "labels": {
+          "2fe26603-bc83-48f7-946f-1a172f67a078": [
+            "RESTRICTED_FLAG"
+          ],
+          "4ff7630a-4ee4-4bbe-923c-c60f5eca843e": [
+            "RESTRICTED_FLAG"
+          ],
+          "a8909024-0339-4eb5-8b1d-e2c48d07db56": [
+            "INACTIVE"
+          ],
+          "3ecdeb9f-7280-4eb6-b535-aa71772130ae": [
+            "INACTIVE"
+          ]
+        }
+      },
+      "collections": [
+        {
+          "key": "restrictions",
+          "label": "Compliance labels",
+          "at": "labels",
+          "shape": "map",
+          "id": "customerId",
+          "newId": null,
+          "value": "{{ map(split(values.labels, \",\"), trim(it)) }}",
+          "columns": [],
+          "fields": [
+            {
+              "name": "customerId",
+              "label": "customerId",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "",
+              "width": "",
+              "showWhen": null
+            },
+            {
+              "name": "labels",
+              "label": "labels",
+              "type": "text",
+              "options": [],
+              "default": "",
+              "hint": "RESTRICTED_FLAG escalates to review, INACTIVE hard-rejects; comma separated",
+              "width": "md",
+              "showWhen": null
+            }
+          ],
+          "readOnly": false
+        }
+      ],
+      "endpoints": [
+        {
+          "id": "4b84634f14",
+          "enabled": true,
+          "method": "GET",
+          "path": "/api/customers/{customerId:uuid}/labels",
+          "match": "^/api/customers/([0-9a-fA-F-]{36})/labels$",
+          "params": [
+            "customerId"
+          ],
+          "sample": "/api/customers/00000000-0000-0000-0000-000000000000/labels",
+          "display": "/api/customers/{customerId}/labels",
+          "caller": "orders · RestrictionClient",
+          "note": "read · fails closed: no answer is not the same as screens clean",
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [],
+          "respond": {
+            "status": 200,
+            "body": {
+              "labels": "{{ state.labels[params.customerId] ?? [] }}"
+            }
+          },
+          "index": 0,
+          "service": "labels"
+        }
+      ]
+    },
+    {
+      "key": "surcharges",
+      "name": "Surcharges",
+      "sub": "fees → AMQP",
+      "enabled": true,
+      "behavior": null,
+      "layout": {
+        "x": 766,
+        "y": 390
+      },
+      "seed": {
+        "notificationQueue": "myservice.surcharges.notifications",
+        "fees": {}
+      },
+      "collections": [
+        {
+          "key": "surcharges",
+          "label": "Surcharges",
+          "at": "fees",
+          "shape": "map",
+          "id": "reference",
+          "newId": null,
+          "value": null,
+          "columns": [
+            "status",
+            "amount",
+            "currency",
+            "attempts"
+          ],
+          "fields": [],
+          "readOnly": true
+        }
+      ],
+      "endpoints": [
+        {
+          "id": "3f73c55d5d",
+          "enabled": true,
+          "method": "POST",
+          "path": "/api/fees",
+          "match": "^/api/fees$",
+          "params": [],
+          "sample": "/api/fees",
+          "display": "/api/fees",
+          "caller": "fees · SurchargeClient",
+          "note": "202 now, CHARGED later over RabbitMQ — the answer is not in the response",
+          "latencyMs": 0,
+          "idempotency": null,
+          "rules": [
+            {
+              "name": "no reference",
+              "when": [
+                "!exists(body.reference) || body.reference == \"\""
+              ],
+              "respond": {
+                "status": 400,
+                "contentType": "text/plain",
+                "body": "reference is required"
+              }
+            },
+            {
+              "name": "already queued — not charging twice",
+              "when": [
+                "has(state.fees, body.reference)"
+              ],
+              "respond": {
+                "status": 202,
+                "mutate": [
+                  {
+                    "op": "increment",
+                    "target": "state.fees[body.reference].attempts",
+                    "value": 1
+                  }
+                ]
+              }
+            }
+          ],
+          "respond": {
+            "status": 202,
+            "let": {
+              "feesReference": "{{ ref(\"GRAV-FEE\") }}"
+            },
+            "mutate": [
+              {
+                "op": "set",
+                "target": "state.fees[body.reference]",
+                "value": {
+                  "reference": "{{ body.reference }}",
+                  "customerId": "{{ body.customerId ?? null }}",
+                  "orderId": "{{ body.orderId ?? null }}",
+                  "amount": "{{ amount(cents(body.amount ?? 0)) }}",
+                  "currency": "{{ body.currency ?? \"EUR\" }}",
+                  "idempotencyKey": "{{ key ?? null }}",
+                  "status": "REQUESTED",
+                  "requestedAt": "{{ now() }}",
+                  "attempts": 1
+                }
+              },
+              {
+                "op": "merge",
+                "afterMs": 10000,
+                "target": "state.fees[body.reference]",
+                "when": "state.fees[body.reference].status == \"REQUESTED\"",
+                "value": {
+                  "status": "CHARGED",
+                  "feesReference": "{{ feesReference }}",
+                  "chargedAt": "{{ now() }}"
+                }
+              }
+            ],
+            "emit": [
+              {
+                "transport": "rabbit",
+                "target": "{{ state.notificationQueue }}",
+                "afterMs": 10000,
+                "when": "state.fees[body.reference].status == \"CHARGED\"",
+                "payload": {
+                  "type": "SURCHARGE_FEE",
+                  "event": "CHARGED",
+                  "reference": "{{ body.reference }}",
+                  "feesReference": "{{ state.fees[body.reference].feesReference }}"
+                }
+              }
+            ]
+          },
+          "index": 0,
+          "service": "fees"
+        }
+      ]
+    }
+  ],
+  "channels": [
+    {
+      "key": "scan-orders",
+      "name": "Scan intake",
+      "sub": "REST multipart · DE scans",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 58
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{ core.baseUrl }}/api/intake/scan/orders",
+        "contentType": "multipart/form-data",
+        "headers": {},
+        "body": {
+          "$let": {
+            "roster": "{{ filter(services.directory.customers, it.legalEntity == \"GERMANY\") }}",
+            "drawn": "{{ values.buyer == \"no-match\" ? null : pick(filter(roster, it.profile == values.buyer)) }}",
+            "stranger": "{{ person(\"DE\") }}",
+            "buyer": "{{ drawn == null ? { firstName: stranger.firstName, lastName: \"Nomatch\", dateOfBirth: stranger.dateOfBirth, city: stranger.city, zipCode: stranger.zipCode } : { firstName: values.buyer == \"duplicate\" ? null : drawn.firstName, lastName: drawn.lastName, dateOfBirth: drawn.dateOfBirth, city: drawn.city, zipCode: drawn.zipCode } }}",
+            "consignee": "{{ merge(pick([{\"name\":\"Northgate Supplies\",\"address\":\"Ritterstrasse 12, 10969 Berlin\"},{\"name\":\"Ostwerk Trading\",\"address\":\"Deroystrasse 12, 80335 Muenchen\"},{\"name\":\"Allmend Insurance\",\"address\":\"Bramfelder Strasse 140, 22305 Hamburg\"},{\"name\":\"Rheinwerk Energy GmbH\",\"address\":\"Parkguertel 24, 50823 Koeln\"},{\"name\":\"Suedhafen Logistik\",\"address\":\"Hahnemannstrasse 1, 70191 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
+            "representative": "{{ merge(pick([{\"name\":\"Agency Meier & Partner mbB\",\"address\":\"Hafenweg 4, 20457 Hamburg\"},{\"name\":\"Agency Hoffmann Krause\",\"address\":\"Rathausmarkt 5, 20095 Hamburg\"},{\"name\":\"Agency Vogt Sauer Reinhardt\",\"address\":\"Bahnhofstrasse 27, 70173 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
+            "deliveryDate": "{{ dateOf(minusDays(today(), random(0, 10))) }}",
+            "originDate": "{{ dateOf(minusDays(today(), random(11, 70))) }}",
+            "missing": "{{ values.data == \"incomplete\" ? pick([\"amount\", \"currency\", \"deliveryDate\", \"externalReference\", \"shipTo\"]) : \"\" }}"
+          },
+          "$in": {
+            "$merge": [
+              {
+                "orderType": "{{ values.orderType }}",
+                "customer": "{{ buyer }}",
+                "consignee": "{{ consignee }}",
+                "consigneeAgent": "{{ values.shipTo == \"FORWARDER\" || chance(0.5) ? representative : null }}",
+                "shipTo": "{{ missing == \"shipTo\" ? null : values.shipTo }}",
+                "amount": "{{ missing == \"amount\" ? null : decimal(amount(cents(values.amount))) }}",
+                "currency": "{{ missing == \"currency\" ? null : values.currency }}",
+                "originDate": "{{ originDate }}",
+                "deliveryDate": "{{ missing == \"deliveryDate\" ? null : deliveryDate }}",
+                "externalReference": "{{ missing == \"externalReference\" ? null : values.externalReference }}",
+                "transferReference": "{{ chance(0.6) ? \"FTN-\" + digits(8) : null }}",
+                "interest": "{{ chance(0.6) ? { startDate: originDate, rate: decimal(amount(random(300, 900))), periodicity: pick([\"YEARLY\", \"YEARLY\", \"MONTHLY\", \"DAILY\"]), type: chance(0.75) ? \"FLAT\" : \"COMPOUND\", endDate: null } : null }}",
+                "extraCosts": {
+                  "$map": "{{ range(random(0, 2)) }}",
+                  "$as": "cost",
+                  "$do": {
+                    "label": "{{ pick([\"Registry fee\",\"Delivery cost\",\"Legal fee\",\"Enforcement cost\",\"Service fee\"]) }}",
+                    "amount": "{{ decimal(amount(random(1500, 25000))) }}"
+                  }
+                }
+              },
+              "{{ values.overrides }}"
+            ]
+          }
+        },
+        "parts": [
+          {
+            "name": "data",
+            "contentType": "application/json",
+            "value": "$body"
+          },
+          {
+            "name": "file",
+            "filename": "{{ \"order-\" + values.externalReference + \".pdf\" }}",
+            "contentType": "application/pdf",
+            "value": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n6 0 obj\n<< /Length 479 >>\nstream\nBT\n1 0 0 1 56 786 Tm\n/F2 15 Tf\n18 TL\n(DELIVERY NOTE) Tj\nT*\n/F1 10 Tf\n14 TL\nT*\n(Issued by) Tj\n150 0 Td\n(the dispatch register) Tj\n-150 0 Td\nT*\n(Channel) Tj\n150 0 Td\n(scanned intake) Tj\n-150 0 Td\nT*\nT*\n(SUBJECT, CONSIGNEE AND CLAIM) Tj\nT*\n(The extracted fields for this document travel beside it,) Tj\nT*\n(in the JSON the same delivery carries. This page is the) Tj\nT*\n(scan an agent opens next to them.) Tj\nT*\nT*\n(Preset) Tj\n150 0 Td\n(MyService) Tj\n-150 0 Td\nT*\nET\nendstream\nendobj\nxref\n0 7\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000251 00000 n \n0000000348 00000 n \n0000000450 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n980\n%%EOF\n"
+          }
+        ]
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "buyer",
+          "label": "buyer",
+          "type": "select",
+          "options": [
+            {
+              "value": "clean",
+              "label": "clean"
+            },
+            {
+              "value": "duplicate",
+              "label": "duplicate"
+            },
+            {
+              "value": "restricted",
+              "label": "restricted"
+            },
+            {
+              "value": "discontinued",
+              "label": "discontinued"
+            },
+            {
+              "value": "no-match",
+              "label": "no-match"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "clean",
+          "hint": "who the paperwork names, drawn from Directory's GERMANY roster — clean matches one, duplicate matches two, restricted and inactive are labelled in Restrictions, no-match is nobody",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "data",
+          "label": "data",
+          "type": "select",
+          "options": [
+            {
+              "value": "complete",
+              "label": "complete"
+            },
+            {
+              "value": "incomplete",
+              "label": "incomplete"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "complete",
+          "hint": "incomplete takes one required field back out, so intake dead-ends and opens a review task",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "orderType",
+          "label": "orderType",
+          "type": "select",
+          "options": [
+            {
+              "value": "RETAIL",
+              "label": "RETAIL"
+            },
+            {
+              "value": "WHOLESALE",
+              "label": "WHOLESALE"
+            },
+            {
+              "value": "INTERNAL_TRANSFER",
+              "label": "INTERNAL_TRANSFER"
+            },
+            {
+              "value": "HAZARDOUS",
+              "label": "HAZARDOUS"
+            },
+            {
+              "value": "EXPEDITED",
+              "label": "EXPEDITED"
+            },
+            {
+              "value": "BACKORDER",
+              "label": "BACKORDER"
+            },
+            {
+              "value": "RECALL_NOTICE",
+              "label": "RECALL_NOTICE"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "random",
+          "hint": "EXPEDITED and BACKORDER escalate on the type alone, before compliance is consulted",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "shipTo",
+          "label": "shipTo",
+          "type": "select",
+          "options": [
+            {
+              "value": "CONSIGNEE",
+              "label": "CONSIGNEE"
+            },
+            {
+              "value": "FORWARDER",
+              "label": "FORWARDER"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "random",
+          "hint": "who the money is owed to — the representative is filled in either way, some of the time",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "amount",
+          "label": "order amount",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one between 250.00 and 15000.00",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "amount",
+            "args": {
+              "min": 250,
+              "max": 15000
+            }
+          }
+        },
+        {
+          "name": "currency",
+          "label": "currency",
+          "type": "text",
+          "options": [],
+          "default": "EUR",
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        },
+        {
+          "name": "externalReference",
+          "label": "file number",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one; the scan is named after it, and pinning it is how you send the same document twice",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "AZ"
+            }
+          }
+        },
+        {
+          "name": "overrides",
+          "label": "overrides (JSON, merged into every document)",
+          "type": "json",
+          "options": [],
+          "default": "",
+          "hint": "{\"customer\":{\"lastName\":\"Mueller\"}} — merged field by field, all the way down, so send only the part you mean",
+          "width": "",
+          "showWhen": null,
+          "advanced": true
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "queue-orders",
+      "name": "Queue intake",
+      "sub": "Kafka · DE scans",
+      "enabled": true,
+      "kind": "kafka",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 125
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "$let": {
+            "roster": "{{ filter(services.directory.customers, it.legalEntity == \"GERMANY\") }}",
+            "drawn": "{{ values.buyer == \"no-match\" ? null : pick(filter(roster, it.profile == values.buyer)) }}",
+            "stranger": "{{ person(\"DE\") }}",
+            "buyer": "{{ drawn == null ? { firstName: stranger.firstName, lastName: \"Nomatch\", dateOfBirth: stranger.dateOfBirth, city: stranger.city, zipCode: stranger.zipCode } : { firstName: values.buyer == \"duplicate\" ? null : drawn.firstName, lastName: drawn.lastName, dateOfBirth: drawn.dateOfBirth, city: drawn.city, zipCode: drawn.zipCode } }}",
+            "consignee": "{{ merge(pick([{\"name\":\"Northgate Supplies\",\"address\":\"Ritterstrasse 12, 10969 Berlin\"},{\"name\":\"Ostwerk Trading\",\"address\":\"Deroystrasse 12, 80335 Muenchen\"},{\"name\":\"Allmend Insurance\",\"address\":\"Bramfelder Strasse 140, 22305 Hamburg\"},{\"name\":\"Rheinwerk Energy GmbH\",\"address\":\"Parkguertel 24, 50823 Koeln\"},{\"name\":\"Suedhafen Logistik\",\"address\":\"Hahnemannstrasse 1, 70191 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
+            "representative": "{{ merge(pick([{\"name\":\"Agency Meier & Partner mbB\",\"address\":\"Hafenweg 4, 20457 Hamburg\"},{\"name\":\"Agency Hoffmann Krause\",\"address\":\"Rathausmarkt 5, 20095 Hamburg\"},{\"name\":\"Agency Vogt Sauer Reinhardt\",\"address\":\"Bahnhofstrasse 27, 70173 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
+            "deliveryDate": "{{ dateOf(minusDays(today(), random(0, 10))) }}",
+            "originDate": "{{ dateOf(minusDays(today(), random(11, 70))) }}",
+            "missing": "{{ values.data == \"incomplete\" ? pick([\"amount\", \"currency\", \"deliveryDate\", \"externalReference\", \"shipTo\"]) : \"\" }}"
+          },
+          "$in": {
+            "$merge": [
+              {
+                "orderType": "{{ values.orderType }}",
+                "customer": "{{ buyer }}",
+                "consignee": "{{ consignee }}",
+                "consigneeAgent": "{{ values.shipTo == \"FORWARDER\" || chance(0.5) ? representative : null }}",
+                "shipTo": "{{ missing == \"shipTo\" ? null : values.shipTo }}",
+                "amount": "{{ missing == \"amount\" ? null : decimal(amount(cents(values.amount))) }}",
+                "currency": "{{ missing == \"currency\" ? null : values.currency }}",
+                "originDate": "{{ originDate }}",
+                "deliveryDate": "{{ missing == \"deliveryDate\" ? null : deliveryDate }}",
+                "externalReference": "{{ missing == \"externalReference\" ? null : values.externalReference }}",
+                "transferReference": "{{ chance(0.6) ? \"FTN-\" + digits(8) : null }}",
+                "interest": "{{ chance(0.6) ? { startDate: originDate, rate: decimal(amount(random(300, 900))), periodicity: pick([\"YEARLY\", \"YEARLY\", \"MONTHLY\", \"DAILY\"]), type: chance(0.75) ? \"FLAT\" : \"COMPOUND\", endDate: null } : null }}",
+                "extraCosts": {
+                  "$map": "{{ range(random(0, 2)) }}",
+                  "$as": "cost",
+                  "$do": {
+                    "label": "{{ pick([\"Registry fee\",\"Delivery cost\",\"Legal fee\",\"Enforcement cost\",\"Service fee\"]) }}",
+                    "amount": "{{ decimal(amount(random(1500, 25000))) }}"
+                  }
+                },
+                "file": {
+                  "filename": "{{ \"order-\" + values.externalReference + \".pdf\" }}",
+                  "contentType": "application/pdf",
+                  "contentBase64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA1OTUgODQyXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiAvRjIgNSAwIFIgPj4gPj4gL0NvbnRlbnRzIDYgMCBSID4+CmVuZG9iago0IDAgb2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZvbnQgL0hlbHZldGljYSAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyA+PgplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EtQm9sZCAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyA+PgplbmRvYmoKNiAwIG9iago8PCAvTGVuZ3RoIDQ1NyA+PgpzdHJlYW0KQlQKMSAwIDAgMSA1NiA3ODYgVG0KL0YyIDE1IFRmCjE4IFRMCihERUxJVkVSWSBOT1RFKSBUagpUKgovRjEgMTAgVGYKMTQgVEwKVCoKKElzc3VlZCBieSkgVGoKMTUwIDAgVGQKKHRoZSBkaXNwYXRjaCBkZXNrKSBUagotMTUwIDAgVGQKVCoKKENoYW5uZWwpIFRqCjE1MCAwIFRkCihzY2FubmVkIGludGFrZSkgVGoKLTE1MCAwIFRkClQqClQqCihCVVlFUiwgQ09OU0lHTkVFIEFORCBPUkRFUikgVGoKVCoKKFRoZSBleHRyYWN0ZWQgZmllbGRzIGZvciB0aGlzIGRvY3VtZW50IHRyYXZlbCBiZXNpZGUgaXQsKSBUagpUKgooaW4gdGhlIEpTT04gdGhlIHNhbWUgZGVsaXZlcnkgY2Fycmllcy4gVGhpcyBwYWdlIGlzIHRoZSkgVGoKVCoKKHNjYW4gYW4gYWdlbnQgb3BlbnMgbmV4dCB0byB0aGVtLikgVGoKVCoKVCoKKFByZXNldCkgVGoKMTUwIDAgVGQKKE15U2VydmljZSkgVGoKLTE1MCAwIFRkClQqCkVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDcKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjUxIDAwMDAwIG4gCjAwMDAwMDAzNDggMDAwMDAgbiAKMDAwMDAwMDQ1MCAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDcgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjk1NwolJUVPRgo="
+                }
+              },
+              "{{ values.overrides }}"
+            ]
+          }
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": "kafka",
+        "target": "myservice.intake.de.orders",
+        "key": "{{ values.externalReference }}"
+      },
+      "fields": [
+        {
+          "name": "buyer",
+          "label": "buyer",
+          "type": "select",
+          "options": [
+            {
+              "value": "clean",
+              "label": "clean"
+            },
+            {
+              "value": "duplicate",
+              "label": "duplicate"
+            },
+            {
+              "value": "restricted",
+              "label": "restricted"
+            },
+            {
+              "value": "discontinued",
+              "label": "discontinued"
+            },
+            {
+              "value": "no-match",
+              "label": "no-match"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "clean",
+          "hint": "who the paperwork names, drawn from Directory's GERMANY roster — clean matches one, duplicate matches two, restricted and inactive are labelled in Restrictions, no-match is nobody",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "data",
+          "label": "data",
+          "type": "select",
+          "options": [
+            {
+              "value": "complete",
+              "label": "complete"
+            },
+            {
+              "value": "incomplete",
+              "label": "incomplete"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "complete",
+          "hint": "incomplete takes one required field back out, so intake dead-ends and opens a review task",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "orderType",
+          "label": "orderType",
+          "type": "select",
+          "options": [
+            {
+              "value": "RETAIL",
+              "label": "RETAIL"
+            },
+            {
+              "value": "WHOLESALE",
+              "label": "WHOLESALE"
+            },
+            {
+              "value": "INTERNAL_TRANSFER",
+              "label": "INTERNAL_TRANSFER"
+            },
+            {
+              "value": "HAZARDOUS",
+              "label": "HAZARDOUS"
+            },
+            {
+              "value": "EXPEDITED",
+              "label": "EXPEDITED"
+            },
+            {
+              "value": "BACKORDER",
+              "label": "BACKORDER"
+            },
+            {
+              "value": "RECALL_NOTICE",
+              "label": "RECALL_NOTICE"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "random",
+          "hint": "EXPEDITED and BACKORDER escalate on the type alone, before compliance is consulted",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "shipTo",
+          "label": "shipTo",
+          "type": "select",
+          "options": [
+            {
+              "value": "CONSIGNEE",
+              "label": "CONSIGNEE"
+            },
+            {
+              "value": "FORWARDER",
+              "label": "FORWARDER"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "random",
+          "hint": "who the money is owed to — the representative is filled in either way, some of the time",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "amount",
+          "label": "order amount",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one between 250.00 and 15000.00",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "amount",
+            "args": {
+              "min": 250,
+              "max": 15000
+            }
+          }
+        },
+        {
+          "name": "currency",
+          "label": "currency",
+          "type": "text",
+          "options": [],
+          "default": "EUR",
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        },
+        {
+          "name": "externalReference",
+          "label": "file number",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one; the scan is named after it, and pinning it is how you send the same document twice",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "AZ"
+            }
+          }
+        },
+        {
+          "name": "overrides",
+          "label": "overrides (JSON, merged into every document)",
+          "type": "json",
+          "options": [],
+          "default": "",
+          "hint": "{\"customer\":{\"lastName\":\"Mueller\"}} — merged field by field, all the way down, so send only the part you mean",
+          "width": "",
+          "showWhen": null,
+          "advanced": true
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "partner-feed",
+      "name": "Partner feed",
+      "sub": "RabbitMQ · FR tax",
+      "enabled": true,
+      "kind": "amqp",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 192
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "$let": {
+            "roster": "{{ filter(services.directory.customers, it.legalEntity == \"FRANCE\") }}",
+            "drawn": "{{ values.buyer == \"no-match\" ? null : pick(filter(roster, it.profile == values.buyer)) }}",
+            "stranger": "{{ person(\"FR\") }}",
+            "buyer": "{{ drawn == null ? { firstName: stranger.firstName, lastName: \"Nomatch\", dateOfBirth: stranger.dateOfBirth, city: stranger.city, zipCode: stranger.zipCode } : { firstName: values.buyer == \"duplicate\" ? null : drawn.firstName, lastName: drawn.lastName, dateOfBirth: drawn.dateOfBirth, city: drawn.city, zipCode: drawn.zipCode } }}",
+            "consignee": "{{ merge(pick([{\"name\":\"Depot Central Bercy\",\"address\":\"139 rue de Bercy, 75012 Paris\"},{\"name\":\"Regie Municipale de Lyon\",\"address\":\"3 rue Charles Biennier, 69002 Lyon\"},{\"name\":\"Bureau des Recettes Particuliers\",\"address\":\"16 rue Nationale, 44000 Nantes\"}]), { iban: iban(\"FR\") }) }}",
+            "representative": "{{ merge(pick([{\"name\":\"Cabinet Dubois Agents\",\"address\":\"22 avenue Foch, 75116 Paris\"},{\"name\":\"SCP Renaud et Associes\",\"address\":\"8 rue Nationale, 59000 Lille\"},{\"name\":\"Cabinet Lemoine Agents\",\"address\":\"14 quai de la Loire, 44000 Nantes\"}]), { iban: iban(\"FR\") }) }}",
+            "deliveryDate": "{{ dateOf(minusDays(today(), random(0, 10))) }}",
+            "originDate": "{{ dateOf(minusDays(today(), random(11, 70))) }}",
+            "missing": "{{ values.data == \"incomplete\" ? pick([\"amount\", \"currency\", \"deliveryDate\", \"externalReference\", \"shipTo\"]) : \"\" }}"
+          },
+          "$in": {
+            "$merge": [
+              {
+                "batchId": "{{ trim(str(values.batchId)) != \"\" ? values.batchId : ref(\"BATCH\") }}",
+                "customer": "{{ buyer }}",
+                "consignee": "{{ consignee }}",
+                "consigneeAgent": "{{ values.shipTo == \"FORWARDER\" || chance(0.5) ? representative : null }}",
+                "shipTo": "{{ missing == \"shipTo\" ? null : values.shipTo }}",
+                "amount": "{{ missing == \"amount\" ? null : decimal(amount(cents(values.amount))) }}",
+                "currency": "{{ missing == \"currency\" ? null : values.currency }}",
+                "originDate": "{{ originDate }}",
+                "deliveryDate": "{{ missing == \"deliveryDate\" ? null : deliveryDate }}",
+                "externalReference": "{{ missing == \"externalReference\" ? null : values.externalReference }}",
+                "transferReference": "{{ chance(0.6) ? \"FTN-\" + digits(8) : null }}",
+                "interest": "{{ chance(0.6) ? { startDate: originDate, rate: decimal(amount(random(300, 900))), periodicity: pick([\"YEARLY\", \"YEARLY\", \"MONTHLY\", \"DAILY\"]), type: chance(0.75) ? \"FLAT\" : \"COMPOUND\", endDate: null } : null }}",
+                "extraCosts": {
+                  "$map": "{{ range(random(0, 2)) }}",
+                  "$as": "cost",
+                  "$do": {
+                    "label": "{{ pick([\"Registry fee\",\"Delivery cost\",\"Legal fee\",\"Enforcement cost\",\"Service fee\"]) }}",
+                    "amount": "{{ decimal(amount(random(1500, 25000))) }}"
+                  }
+                }
+              },
+              "{{ values.overrides }}"
+            ]
+          }
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": "rabbit",
+        "target": "myservice.intake.fr.partner-orders",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "buyer",
+          "label": "buyer",
+          "type": "select",
+          "options": [
+            {
+              "value": "clean",
+              "label": "clean"
+            },
+            {
+              "value": "duplicate",
+              "label": "duplicate"
+            },
+            {
+              "value": "restricted",
+              "label": "restricted"
+            },
+            {
+              "value": "discontinued",
+              "label": "discontinued"
+            },
+            {
+              "value": "no-match",
+              "label": "no-match"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "clean",
+          "hint": "who the paperwork names, drawn from Directory's FRANCE roster — clean matches one, duplicate matches two, restricted and inactive are labelled in Restrictions, no-match is nobody",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "data",
+          "label": "data",
+          "type": "select",
+          "options": [
+            {
+              "value": "complete",
+              "label": "complete"
+            },
+            {
+              "value": "incomplete",
+              "label": "incomplete"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "complete",
+          "hint": "incomplete takes one required field back out, so intake dead-ends and opens a review task",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "shipTo",
+          "label": "shipTo",
+          "type": "select",
+          "options": [
+            {
+              "value": "CONSIGNEE",
+              "label": "CONSIGNEE"
+            },
+            {
+              "value": "FORWARDER",
+              "label": "FORWARDER"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "random",
+          "hint": "who the money is owed to — the representative is filled in either way, some of the time",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "amount",
+          "label": "order amount",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one between 250.00 and 15000.00",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "amount",
+            "args": {
+              "min": 250,
+              "max": 15000
+            }
+          }
+        },
+        {
+          "name": "currency",
+          "label": "currency",
+          "type": "text",
+          "options": [],
+          "default": "EUR",
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        },
+        {
+          "name": "externalReference",
+          "label": "file number",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one; the scan is named after it, and pinning it is how you send the same document twice",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "AVIS"
+            }
+          }
+        },
+        {
+          "name": "overrides",
+          "label": "overrides (JSON, merged into every document)",
+          "type": "json",
+          "options": [],
+          "default": "",
+          "hint": "{\"customer\":{\"lastName\":\"Mueller\"}} — merged field by field, all the way down, so send only the part you mean",
+          "width": "",
+          "showWhen": null,
+          "advanced": true
+        },
+        {
+          "name": "batchId",
+          "label": "batchId",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank mints one per document; pin it to put a run in one batch",
+          "width": "md",
+          "showWhen": null,
+          "advanced": true
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "agent-upload",
+      "name": "Agent upload",
+      "sub": "REST · presign, upload, register",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 259
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{ core.baseUrl }}/api/intake/manual",
+        "contentType": "application/json",
+        "headers": {},
+        "steps": [
+          {
+            "as": "slot",
+            "method": "POST",
+            "url": "{{ core.baseUrl }}/api/files/upload-url",
+            "contentType": "application/json",
+            "headers": {},
+            "body": null,
+            "via": null
+          },
+          {
+            "as": "scan",
+            "method": "PUT",
+            "url": "{{ slot.body.uploadUrl }}",
+            "contentType": "application/pdf",
+            "headers": {},
+            "body": "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Size 4/Root 1 0 R>>\n%%EOF\n",
+            "via": "objectstore"
+          }
+        ],
+        "body": {
+          "market": "{{ values.market }}",
+          "documentType": "{{ values.documentType }}",
+          "agent": "{{ values.agent }}",
+          "storageKey": "{{ slot.body.storageKey }}",
+          "filename": "{{ values.filename }}"
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "documentType",
+          "label": "documentType",
+          "type": "select",
+          "options": [
+            {
+              "value": "ORDER",
+              "label": "ORDER"
+            },
+            {
+              "value": "AMENDMENT",
+              "label": "AMENDMENT"
+            },
+            {
+              "value": "CANCELLATION",
+              "label": "CANCELLATION"
+            },
+            {
+              "value": "NOTICE",
+              "label": "NOTICE"
+            }
+          ],
+          "default": "ORDER",
+          "hint": "what the agent scanned — the document is born empty whichever it is, and the data goes in afterwards",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "market",
+          "label": "market",
+          "type": "select",
+          "options": [
+            {
+              "value": "GERMANY",
+              "label": "GERMANY"
+            },
+            {
+              "value": "FRANCE",
+              "label": "FRANCE"
+            },
+            {
+              "value": "ITALY",
+              "label": "ITALY"
+            },
+            {
+              "value": "SPAIN",
+              "label": "SPAIN"
+            }
+          ],
+          "default": "GERMANY",
+          "hint": "an agent uploads in the market they work in",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "agent",
+          "label": "agent",
+          "type": "text",
+          "options": [],
+          "default": "agent@myservice.example",
+          "hint": "who does it",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "email"
+          }
+        },
+        {
+          "name": "filename",
+          "label": "filename",
+          "type": "text",
+          "options": [],
+          "default": "order.pdf",
+          "hint": "what the agent called the scan on their own machine — and a lever, not decoration: Scanner's stand-in fails any filename containing 'infected', so 'order-infected.pdf' is how you reach the quarantine path without touching anything else",
+          "width": "md",
+          "showWhen": null,
+          "advanced": false
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "ops-feed",
+      "name": "Ops feed",
+      "sub": "Kafka · account operations",
+      "enabled": true,
+      "kind": "kafka",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 326
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "$let": {
+            "releasable": "{{ values.type == \"RESERVATION_RELEASED\" ? filter(services.reservations.reservations, it.status == \"ACTIVE\" && cents(it.remaining) > 0) : [] }}",
+            "reservation": "{{ len(releasable) == 0 ? null : releasable[i % len(releasable)] }}",
+            "owners": {
+              "$map": "{{ entries(services.accounts.customers) }}",
+              "$as": "row",
+              "$do": {
+                "customerId": "{{ row.key }}",
+                "accountIds": "{{ pluck(row.value.accounts, \"accountId\") }}"
+              }
+            },
+            "heldBy": "{{ hold == null ? null : first(filter(owners, contains(it.accountIds, hold.accountId))) }}",
+            "customerId": "{{ trim(str(values.customerId)) != \"\" ? values.customerId : (heldBy != null ? heldBy.customerId : (pick(keys(services.accounts.customers)) ?? \"\")) }}",
+            "accounts": "{{ services.accounts.customers[customerId].accounts ?? [] }}",
+            "accountId": "{{ trim(str(values.accountId)) != \"\" ? values.accountId : (hold != null && heldBy != null ? hold.accountId : (first(filter(accounts, it.status == \"ACTIVE\")).accountId ?? \"\")) }}",
+            "released": "{{ hold == null ? values.amount : amount(min(cents(values.amount), cents(hold.remaining))) }}"
+          },
+          "$in": {
+            "customerId": "{{ customerId }}",
+            "accountId": "{{ accountId }}",
+            "type": "{{ values.type }}",
+            "amount": "{{ decimal(amount(cents(released))) }}",
+            "currency": "{{ values.currency }}",
+            "valueDate": "{{ trim(str(values.valueDate)) != \"\" ? values.valueDate : now() }}",
+            "operationId": "{{ values.type == \"DEPOSIT\" ? ref(\"BAL-DEP\") : ref(\"BAL-REL\") }}"
+          }
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": "kafka",
+        "target": "myservice.reservations.movements",
+        "key": "{{ values.accountId }}"
+      },
+      "fields": [
+        {
+          "name": "type",
+          "label": "type",
+          "type": "select",
+          "options": [
+            {
+              "value": "DEPOSIT",
+              "label": "DEPOSIT"
+            },
+            {
+              "value": "RESERVATION_RELEASED",
+              "label": "RESERVATION_RELEASED"
+            }
+          ],
+          "default": "DEPOSIT",
+          "hint": "a deposit announces money in; a release announces a reservation given back — and a release is only true of an account Reservations is actually holding money on, so it picks one of those and takes the customer from it. Reservation something first: with no ACTIVE hold anywhere there is nothing to give back, and the app retries the message five times before dead-lettering it",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "amount",
+          "label": "amount",
+          "type": "text",
+          "options": [],
+          "default": "500.00",
+          "hint": "announced, not credited: a channel cannot move Stock's balance, so put the money there first — PUT /__admin/state/balances/accounts/{accountId} with the whole record, {\"balance\",\"held\",\"currency\"}, because it replaces rather than patches and a balance sent alone zeroes the reservations already on it. A release is capped at what the chosen hold has left",
+          "width": "md",
+          "showWhen": null
+        },
+        {
+          "name": "currency",
+          "label": "currency",
+          "type": "text",
+          "options": [],
+          "default": "EUR",
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        },
+        {
+          "name": "customerId",
+          "label": "customerId",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank picks a customer Accounts has already provisioned accounts for — nobody until the app has asked about somebody, so send a order first. For a release, blank instead picks whoever owns the account being released",
+          "width": "lg",
+          "showWhen": null
+        },
+        {
+          "name": "accountId",
+          "label": "accountId",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank takes their first ACTIVE account; pinning it also keys the Kafka record, which is what keeps a run in order",
+          "width": "lg",
+          "showWhen": null
+        },
+        {
+          "name": "valueDate",
+          "label": "valueDate",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "ISO-8601 instant, default now — the reservation's maturity anchors on it",
+          "width": "md",
+          "showWhen": null,
+          "advanced": true
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "scan-notice",
+      "name": "Scan intake · notice",
+      "sub": "REST multipart · DE filings",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 393
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{ core.baseUrl }}/api/intake/scan/notices",
+        "contentType": "multipart/form-data",
+        "headers": {},
+        "body": {
+          "$let": {
+            "roster": "{{ filter(services.directory.customers, it.legalEntity == \"GERMANY\") }}",
+            "drawn": "{{ values.buyer == \"no-match\" ? null : pick(filter(roster, it.profile == values.buyer)) }}",
+            "stranger": "{{ person(\"DE\") }}",
+            "buyer": "{{ drawn == null ? { firstName: stranger.firstName, lastName: \"Nomatch\", dateOfBirth: stranger.dateOfBirth, city: stranger.city, zipCode: stranger.zipCode } : { firstName: values.buyer == \"duplicate\" ? null : drawn.firstName, lastName: drawn.lastName, dateOfBirth: drawn.dateOfBirth, city: drawn.city, zipCode: drawn.zipCode } }}"
+          },
+          "$in": {
+            "$merge": [
+              {
+                "orderReference": "{{ values.orderReference }}",
+                "buyer": {
+                  "firstName": "{{ buyer.firstName }}",
+                  "lastName": "{{ buyer.lastName }}",
+                  "dateOfBirth": "{{ buyer.dateOfBirth }}",
+                  "city": "{{ buyer.city }}",
+                  "zipCode": "{{ buyer.zipCode }}"
+                },
+                "filedOn": "{{ values.filedOn }}"
+              },
+              "{{ values.overrides }}"
+            ]
+          }
+        },
+        "parts": [
+          {
+            "name": "data",
+            "contentType": "application/json",
+            "value": "$body"
+          },
+          {
+            "name": "file",
+            "filename": "{{ \"notice-\" + values.orderReference + \".pdf\" }}",
+            "contentType": "application/pdf",
+            "value": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n6 0 obj\n<< /Length 479 >>\nstream\nBT\n1 0 0 1 56 786 Tm\n/F2 15 Tf\n18 TL\n(DELIVERY NOTE) Tj\nT*\n/F1 10 Tf\n14 TL\nT*\n(Issued by) Tj\n150 0 Td\n(the dispatch register) Tj\n-150 0 Td\nT*\n(Channel) Tj\n150 0 Td\n(scanned intake) Tj\n-150 0 Td\nT*\nT*\n(SUBJECT, CONSIGNEE AND CLAIM) Tj\nT*\n(The extracted fields for this document travel beside it,) Tj\nT*\n(in the JSON the same delivery carries. This page is the) Tj\nT*\n(scan an agent opens next to them.) Tj\nT*\nT*\n(Preset) Tj\n150 0 Td\n(MyService) Tj\n-150 0 Td\nT*\nET\nendstream\nendobj\nxref\n0 7\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000251 00000 n \n0000000348 00000 n \n0000000450 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n980\n%%EOF\n"
+          }
+        ]
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "buyer",
+          "label": "buyer",
+          "type": "select",
+          "options": [
+            {
+              "value": "clean",
+              "label": "clean"
+            },
+            {
+              "value": "duplicate",
+              "label": "duplicate"
+            },
+            {
+              "value": "restricted",
+              "label": "restricted"
+            },
+            {
+              "value": "discontinued",
+              "label": "discontinued"
+            },
+            {
+              "value": "no-match",
+              "label": "no-match"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "clean",
+          "hint": "who the filing names, drawn from Directory's GERMANY roster — the same draw the order channels make, so a proceeding and a order can land on one person",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "orderReference",
+          "label": "purchase order number",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "the proceeding's identity together with the market — pin it and send twice to check a rescan registers the same proceeding, not a second one",
+          "width": "lg",
+          "showWhen": null,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "IN"
+            }
+          }
+        },
+        {
+          "name": "filedOn",
+          "label": "filed on",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents a date in the last two months",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "date",
+            "args": {
+              "minDays": 1,
+              "maxDays": 60
+            }
+          }
+        },
+        {
+          "name": "overrides",
+          "label": "overrides (JSON, merged into every filing)",
+          "type": "json",
+          "options": [],
+          "default": "",
+          "hint": "{\"buyer\":{\"lastName\":\"Mueller\"}} — merged field by field",
+          "width": "",
+          "showWhen": null,
+          "advanced": true
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "queue-notice",
+      "name": "Queue intake · notice",
+      "sub": "Kafka · DE filings",
+      "enabled": true,
+      "kind": "kafka",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 460
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "$let": {
+            "roster": "{{ filter(services.directory.customers, it.legalEntity == \"GERMANY\") }}",
+            "drawn": "{{ values.buyer == \"no-match\" ? null : pick(filter(roster, it.profile == values.buyer)) }}",
+            "stranger": "{{ person(\"DE\") }}",
+            "buyer": "{{ drawn == null ? { firstName: stranger.firstName, lastName: \"Nomatch\", dateOfBirth: stranger.dateOfBirth, city: stranger.city, zipCode: stranger.zipCode } : { firstName: values.buyer == \"duplicate\" ? null : drawn.firstName, lastName: drawn.lastName, dateOfBirth: drawn.dateOfBirth, city: drawn.city, zipCode: drawn.zipCode } }}"
+          },
+          "$in": {
+            "$merge": [
+              {
+                "orderReference": "{{ values.orderReference }}",
+                "buyer": {
+                  "firstName": "{{ buyer.firstName }}",
+                  "lastName": "{{ buyer.lastName }}",
+                  "dateOfBirth": "{{ buyer.dateOfBirth }}",
+                  "city": "{{ buyer.city }}",
+                  "zipCode": "{{ buyer.zipCode }}"
+                },
+                "filedOn": "{{ values.filedOn }}",
+                "file": {
+                  "filename": "{{ \"notice-\" + values.orderReference + \".pdf\" }}",
+                  "contentType": "application/pdf",
+                  "contentBase64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA1OTUgODQyXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiAvRjIgNSAwIFIgPj4gPj4gL0NvbnRlbnRzIDYgMCBSID4+CmVuZG9iago0IDAgb2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZvbnQgL0hlbHZldGljYSAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyA+PgplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EtQm9sZCAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyA+PgplbmRvYmoKNiAwIG9iago8PCAvTGVuZ3RoIDQ1NyA+PgpzdHJlYW0KQlQKMSAwIDAgMSA1NiA3ODYgVG0KL0YyIDE1IFRmCjE4IFRMCihERUxJVkVSWSBOT1RFKSBUagpUKgovRjEgMTAgVGYKMTQgVEwKVCoKKElzc3VlZCBieSkgVGoKMTUwIDAgVGQKKHRoZSBkaXNwYXRjaCBkZXNrKSBUagotMTUwIDAgVGQKVCoKKENoYW5uZWwpIFRqCjE1MCAwIFRkCihzY2FubmVkIGludGFrZSkgVGoKLTE1MCAwIFRkClQqClQqCihCVVlFUiwgQ09OU0lHTkVFIEFORCBPUkRFUikgVGoKVCoKKFRoZSBleHRyYWN0ZWQgZmllbGRzIGZvciB0aGlzIGRvY3VtZW50IHRyYXZlbCBiZXNpZGUgaXQsKSBUagpUKgooaW4gdGhlIEpTT04gdGhlIHNhbWUgZGVsaXZlcnkgY2Fycmllcy4gVGhpcyBwYWdlIGlzIHRoZSkgVGoKVCoKKHNjYW4gYW4gYWdlbnQgb3BlbnMgbmV4dCB0byB0aGVtLikgVGoKVCoKVCoKKFByZXNldCkgVGoKMTUwIDAgVGQKKE15U2VydmljZSkgVGoKLTE1MCAwIFRkClQqCkVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDcKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjUxIDAwMDAwIG4gCjAwMDAwMDAzNDggMDAwMDAgbiAKMDAwMDAwMDQ1MCAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDcgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjk1NwolJUVPRgo="
+                }
+              },
+              "{{ values.overrides }}"
+            ]
+          }
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": "kafka",
+        "target": "myservice.intake.de.notices",
+        "key": "{{ values.orderReference }}"
+      },
+      "fields": [
+        {
+          "name": "buyer",
+          "label": "buyer",
+          "type": "select",
+          "options": [
+            {
+              "value": "clean",
+              "label": "clean"
+            },
+            {
+              "value": "duplicate",
+              "label": "duplicate"
+            },
+            {
+              "value": "restricted",
+              "label": "restricted"
+            },
+            {
+              "value": "discontinued",
+              "label": "discontinued"
+            },
+            {
+              "value": "no-match",
+              "label": "no-match"
+            },
+            {
+              "value": "random",
+              "label": "random"
+            }
+          ],
+          "default": "clean",
+          "hint": "who the filing names, drawn from Directory's GERMANY roster — the same draw the order channels make, so a proceeding and a order can land on one person",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "orderReference",
+          "label": "purchase order number",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "the proceeding's identity together with the market — pin it and send twice to check a rescan registers the same proceeding, not a second one",
+          "width": "lg",
+          "showWhen": null,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "IN"
+            }
+          }
+        },
+        {
+          "name": "filedOn",
+          "label": "filed on",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents a date in the last two months",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "date",
+            "args": {
+              "minDays": 1,
+              "maxDays": 60
+            }
+          }
+        },
+        {
+          "name": "overrides",
+          "label": "overrides (JSON, merged into every filing)",
+          "type": "json",
+          "options": [],
+          "default": "",
+          "hint": "{\"buyer\":{\"lastName\":\"Mueller\"}} — merged field by field",
+          "width": "",
+          "showWhen": null,
+          "advanced": true
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "reorder-level",
+      "name": "Reorder level",
+      "sub": "REST · France's unreserved floor",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 527
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{ core.baseUrl }}/api/admin/reservations/reorder-levels",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "agent": "{{ values.agent }}",
+          "amount": "{{ decimal(amount(cents(values.amount))) }}",
+          "effectiveFrom": "{{ trim(str(values.effectiveFrom)) != \"\" ? values.effectiveFrom : today() }}"
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "amount",
+          "label": "announced value",
+          "type": "text",
+          "options": [],
+          "default": "635.71",
+          "hint": "EUR — the floor a reservation may not take, off the first account in the allocation order",
+          "width": "md",
+          "showWhen": null
+        },
+        {
+          "name": "effectiveFrom",
+          "label": "effective from",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank is today; periods are dated by their start alone, so a new row supersedes rather than overlaps",
+          "width": "md",
+          "showWhen": null
+        },
+        {
+          "name": "agent",
+          "label": "agent",
+          "type": "text",
+          "options": [],
+          "default": "antipode",
+          "hint": "who read it off the announcement",
+          "width": "md",
+          "showWhen": null
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "custom",
+      "name": "Custom call",
+      "sub": "any method · any path",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": true,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 594
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": null,
+        "parts": []
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [],
+      "defaults": {},
+      "maxCount": 5000
+    }
+  ]
+}

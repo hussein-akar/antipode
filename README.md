@@ -76,11 +76,19 @@ what it is playing.
 in the middle and nothing around it. Load a world, or start naming things:
 
 ```bash
-curl -X POST localhost:8090/__admin/config/presets/starter/apply   # a whole world, to look at
-curl -X POST localhost:8090/__admin/config/presets/empty/apply     # and back to nothing, whenever
+curl -X POST localhost:8090/__admin/config/presets/starter/apply     # a whole world, to look at
+curl -X POST localhost:8090/__admin/config/presets/reference/apply   # and a much harder one
+curl -X POST localhost:8090/__admin/config/presets/empty/apply       # and back to nothing, whenever
 curl -X PUT   localhost:8090/__admin/config -d '{"core":{"name":"My service"}}' \
      -H 'Content-Type: application/json'                           # or just say what yours is called
 ```
+
+`starter` is the one to read first, because it is small enough to hold in your head. `reference` is
+the one to read when you want to know where the ceiling is: six systems whose state really moves, an
+available balance summed across two of them, a hold refused against it in a sentence, a fee that
+answers `202` now and publishes `CHARGED` later, and nine channels over REST, Kafka and AMQP —
+including an agent upload that presigns, PUTs a scan to object storage and registers the key it was
+handed. There is no JavaScript behind any of it.
 
 Empty rather than exemplary on purpose. A server that ships with three imaginary systems in it is a
 server you have to *delete* before you can build yours, and the first thing every reader does is
