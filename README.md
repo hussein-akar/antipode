@@ -690,15 +690,55 @@ A `kafka` or `amqp` channel names a **transport**, and so does an `emit`:
 An `http` channel with a `multipart/…` content type declares its `parts`, where `"value": "$body"`
 means "this part is the rendered document" — the common shape, one JSON part plus one file part.
 
+#### Deliveries that have to ask first
+
+Some documents cannot be built before they are sent. An agent upload carries a storage key the *app*
+minted, so no template over the sender's answers can produce one — what is needed is a call, and then
+a call that reads its answer. `steps` is that: an ordered list run before the delivery, each answer in
+scope for everything after it.
+
+```json
+"request": {
+  "method": "POST",
+  "url": "{{ core.baseUrl }}/api/intake/manual",
+  "steps": [
+    { "as": "slot", "method": "POST", "url": "{{ core.baseUrl }}/api/files/upload-url" },
+    { "as": "scan", "method": "PUT", "url": "{{ slot.body.uploadUrl }}", "via": "objectstore",
+      "contentType": "application/pdf", "body": "%PDF-1.4…" }
+  ],
+  "body": { "storageKey": "{{ slot.body.storageKey }}", "filename": "{{ values.filename }}" }
+}
+```
+
+A step is `as`, `method`, `url`, `contentType`, `headers`, `body`, `via`. Its answer reads as
+`{{ slot.status }}`, `{{ slot.ok }}` and `{{ slot.body }}` — parsed when the answer is JSON, the text
+of it when it is not. One that answers 4xx or 5xx **ends the delivery there** and names itself in the
+result, rather than sending a document built on an answer that never came; and a dry run *describes*
+the steps and runs none of them, because each one acts on something outside this process. **No step is
+an arrival**: the number on a channel's card counts documents, one per delivery, and a two-step upload
+that logged its own machinery would report twice as many as it sent. What each step did comes back in
+the run's `steps`, with its method, URL and status.
+
+**`via` names a transport to connect to rather than to send down**, which is what an `s3` transport is
+for. A presigned URL is signed for the endpoint the *app* knows — `localhost:9000` for an app on the
+host — and inside a container that address is the container. Rewriting the host breaks the signature,
+since the host header is part of what was signed. `via` connects to the transport's `connect` while
+sending the signed `Host`, the way a proxy in front of an object store does:
+
+```json
+{ "key": "objectstore", "kind": "s3", "connect": "host.docker.internal:9000" }
+```
+
 ### Behaviour packs: where the config stops
 
-Further out than it used to. `POST /api/holds` — a hold checked against a balance two systems away
-and refused with a sentence — was this section's example of something that had to be code, and it is
-config now. What is left is not "stand-ins that are programs" but **what is not an answer**: acting
-on the world outside this process (uploading to a presigned URL, a real database, a PDF), making the
-traffic that comes *in*, admin routes a product brings with it, and an answer that has to call
-something else on the way — the engine can send a message and change the world, but not yet make a
-request and use what comes back.
+Further out than it used to be, twice. `POST /api/holds` — a hold checked against a balance two
+systems away and refused with a sentence — was this section's example of something that had to be
+code, and it is config now; so was uploading to a presigned URL, until a channel's `steps` took it.
+What is left is not "stand-ins that are programs" but **what is not an answer**: acting on the world
+outside this process (a real database, a rendered PDF), making traffic no ordered list of calls can
+describe, admin routes a product brings with it, and an answer that has to call something else on the
+way — an *endpoint* can send a message and change the world, but still not make a request and use what
+comes back.
 
 So a module under `behaviors/` publishes named handlers, and an endpoint can name one:
 

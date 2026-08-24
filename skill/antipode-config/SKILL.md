@@ -339,6 +339,42 @@ disclosure, still pinnable).
   rest of the document, `parts` is passed through untouched, so an invented key survives and is then
   ignored by the sender.
 
+- **An operation whose input the service mints is a channel with `steps`.** The tell in a spec is a
+  request body carrying an id the caller cannot invent — a `storageKey`, an upload token, a session
+  handle — with a *second* operation next to it that hands one out. A presigned upload is the usual
+  shape, and it is three calls, not one:
+
+  ```json
+  "request": {
+    "method": "POST",
+    "url": "{{ core.baseUrl }}/api/intake/manual",
+    "steps": [
+      { "as": "slot", "method": "POST", "url": "{{ core.baseUrl }}/api/files/upload-url" },
+      { "as": "scan", "method": "PUT", "url": "{{ slot.body.uploadUrl }}", "via": "objectstore",
+        "contentType": "application/pdf", "body": "%PDF-1.4…" }
+    ],
+    "body": { "storageKey": "{{ slot.body.storageKey }}", "filename": "{{ values.filename }}" }
+  }
+  ```
+
+  A step takes `as`, `method`, `url`, `contentType`, `headers`, `body` and `via`. They run in order
+  before the delivery, and each one's answer is in scope for everything after it as
+  `{{ <as>.status }}`, `{{ <as>.ok }}` and `{{ <as>.body }}` — parsed when the answer is JSON, the raw
+  text when it is not. A step that answers 4xx/5xx ends the delivery there and names itself in the
+  result, rather than sending a document built on an answer that never came.
+
+  **`via` names a transport to connect to, not to send down** — the one place an `s3` transport is
+  load-bearing. A presigned URL is signed for the endpoint *the service* knows (`localhost:9000` for
+  an app on the host), which is not an address this server can resolve from inside Docker, and the
+  host header is part of the signature so rewriting it breaks it. `via` connects to the transport's
+  `connect` while sending the signed `Host`, the way a proxy does. Without it, the step is an ordinary
+  call to the URL as written.
+
+  **Do not give the minted value a field.** The storage key is the service's to choose, so there is
+  nothing for a sender to type; a field for it is a blank that fails every time it is left alone,
+  which is the bug this replaced. Fields are for what the *sender* decides — market, document type,
+  the filename on their machine.
+
 ---
 
 ## Phase 3 — write it, prove it, hand it over
