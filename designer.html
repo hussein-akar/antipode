@@ -4780,7 +4780,13 @@
     const tab = (key, label) =>
       h('button', { type: 'button', 'aria-selected': drawerTab === key ? 'true' : 'false', onclick: () => { drawerTab = key; renderDrawer(service, endpoint); } }, label);
 
-    body.append(h('div', { class: 'tabs' }, tab('answer', 'The answer'), tab('rules', 'Rules (' + endpoint.rules.length + ')'), tab('effects', 'Effects'), tab('try', 'Try it')));
+    // Counted on the tab for the same reason the rules are: the drawer opens on the answer, and an
+    // endpoint that quietly writes state looks exactly like one that does not until you click
+    // through. This counts what the tab itself holds — the changes and the sends. A rule's own
+    // changes sit behind the rules count, where the rule is.
+    const effects = endpoint.respond.mutate.length + endpoint.respond.emit.length;
+
+    body.append(h('div', { class: 'tabs' }, tab('answer', 'The answer'), tab('rules', 'Rules (' + endpoint.rules.length + ')'), tab('effects', 'Effects (' + effects + ')'), tab('try', 'Try it')));
 
     // `.filter(Boolean)` because a tab is allowed to answer "nothing here": `codeBox` is null when
     // no pack is mounted and none is named, which is every fresh clone. `h()` drops a null child;
