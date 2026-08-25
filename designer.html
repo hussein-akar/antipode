@@ -952,11 +952,11 @@
 
   /* Code is a fact about a thing, not a control you are invited to use.
 
-     `behaviors/` is gitignored but for its README, because a pack belongs in the repository of the
-     service it stands in for and is mounted in here. So in a clone with nothing mounted there is
-     nothing to point at, and the picker this replaces was a select with a single option — `none` —
-     sitting on every endpoint, every service and every channel. This is a statement instead, and it
-     is only rendered when there is something true to state. */
+     `behaviors/` is gitignored and a clean checkout has no such directory at all, because a pack
+     belongs in the repository of the service it stands in for and is mounted in here. So in a clone
+     with nothing mounted there is nothing to point at, and the picker this replaces was a select
+     with a single option — `none` — sitting on every endpoint, every service and every channel.
+     This is a statement instead, and it is only rendered when there is something true to state. */
   .codebox {
     border: 1px solid color-mix(in srgb, var(--out) 30%, var(--line));
     border-left: 3px solid var(--out);
@@ -2609,12 +2609,12 @@
   /**
    * What a pack has taken over, said as a fact rather than offered as a control.
    *
-   * `behaviors/` is gitignored but for its README: a pack belongs in the repository of the service
-   * it stands in for and is mounted in here. So a clone with nothing mounted has nothing to point
-   * at, and the picker this replaces was a select with a single option — `none` — sitting on every
-   * endpoint, every service and every channel. Worse, a preset naming a handler whose pack was not
-   * here showed `none` selected while the sentence under it said the endpoint was answered by that
-   * handler, and the server meanwhile answered 501.
+   * `behaviors/` is gitignored and a clean checkout has no such directory at all: a pack belongs in
+   * the repository of the service it stands in for and is mounted in here. So a clone with nothing
+   * mounted has nothing to point at, and the picker this replaces was a select with a single option
+   * — `none` — sitting on every endpoint, every service and every channel. Worse, a preset naming a
+   * handler whose pack was not here showed `none` selected while the sentence under it said the
+   * endpoint was answered by that handler, and the server meanwhile answered 501.
    *
    * Four states, and a picker is only one of them:
    *

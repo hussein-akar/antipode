@@ -32,8 +32,9 @@ See [generating one from the service's source](#a-config-from-your-service).
 
 A product that needs more than an answer ships a **behaviour pack** from its own repository and
 mounts it in — a directory under `behaviors/` with an `index.mjs` and, usually, a `preset.json`
-beside it. That is for acting on the world outside this process (a presigned URL, a real database, a
-PDF), for generating the traffic that comes *in*, and for admin routes a product brings with it. See
+beside it. That is for acting on the world outside this process (a real database, a rendered PDF),
+for traffic no ordered list of calls can describe, for admin routes a product brings with it, and
+for an answer that has to call something else on the way. See
 [behaviour packs](#behaviour-packs-where-the-config-stops).
 
 ## Why not a canned stub
