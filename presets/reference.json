@@ -2,7 +2,7 @@
   "version": 1,
   "meta": {
     "name": "Reference world",
-    "description": "A worked world with genuinely stateful systems in it: six services the core calls — a directory that filters, accounts, balances that really move, reservations checked against them, labels and fees — and nine channels that call it, over REST, Kafka and AMQP. Every endpoint is answered by the config (rules, templates, seed state, idempotency, delayed changes) and so is every delivery, including an agent upload that presigns, PUTs the scan to object storage and registers the key it was given. No behaviour pack behind any of it.",
+    "description": "A worked world with genuinely stateful systems in it: six services the core calls — a directory that filters, accounts, stock that really move, reservations checked against them, labels and fees — and nine channels that call it, over REST, Kafka and AMQP. Every endpoint is answered by the config (rules, templates, seed state, idempotency, delayed changes) and so is every delivery, including an agent upload that presigns, PUTs the scan to object storage and registers the key it was given. No behaviour pack behind any of it.",
     "updatedAt": null
   },
   "server": {
@@ -65,7 +65,7 @@
         "y": 30
       },
       "seed": {
-        "comment": "A cast of twelve, six per market, seeded so a demo has somebody to match on the first document it sends. `profile` is what each person is here to reach and is what the intake channels draw on: two clean, a duplicate pair sharing a last name and date of birth (MULTIPLE_MATCHES), one carrying an RESTRICTED_FLAG in Restrictions and one carrying INACTIVE. The ids are fixed, so one pasted into a curl is still there after a reset. Add your own with the form on this collection.",
+        "comment": "A cast of twelve, six per market, seeded so a demo has somebody to match on the first document it sends. `profile` is what each person is here to reach and is what the intake channels draw on: two clean, a duplicate pair sharing a last name and date of birth (MULTIPLE_MATCHES), one carrying an HAZMAT_FLAG in Labels and one carrying INACTIVE. The ids are fixed, so one pasted into a curl is still there after a reset. Add your own with the form on this collection.",
         "neverMatchLastNames": [
           "Nomatch"
         ],
@@ -128,7 +128,7 @@
             "city": "Leipzig",
             "zipCode": "04109",
             "legalEntity": "GERMANY",
-            "profile": "discontinued"
+            "profile": "inactive"
           },
           {
             "customerId": "8e1d5170-7cd5-4fd6-8c2e-be732b898aae",
@@ -188,7 +188,7 @@
             "city": "Strasbourg",
             "zipCode": "67000",
             "legalEntity": "FRANCE",
-            "profile": "discontinued"
+            "profile": "inactive"
           }
         ]
       },
@@ -305,8 +305,8 @@
                   "label": "restricted"
                 },
                 {
-                  "value": "discontinued",
-                  "label": "discontinued"
+                  "value": "inactive",
+                  "label": "inactive"
                 }
               ],
               "default": "clean",
@@ -405,7 +405,7 @@
         "y": 102
       },
       "seed": {
-        "comment": "No customers: they arrive with POST /__admin/customers, which writes here, into Directory, into Stock and into Restrictions at once. `accountTemplates` is what an account defaults to when a request does not name a balance — and what `provisionUnknownCustomers` invents for a customer the app asks about who was never set up (simulate's duplicates, say).",
+        "comment": "No customers: they arrive with POST /__admin/customers, which writes here, into Directory, into Stock and into Labels at once. `accountTemplates` is what an account defaults to when a request does not name a balance — and what `provisionUnknownCustomers` invents for a customer the app asks about who was never set up (simulate's duplicates, say).",
         "provisionUnknownCustomers": true,
         "legalEntities": [
           "GERMANY",
@@ -596,7 +596,7 @@
           "sample": "/api/customers/00000000-0000-0000-0000-000000000000/accounts",
           "display": "/api/customers/{customerId}/accounts",
           "caller": "orders · AccountClient",
-          "note": "read · hold reads it too, through one shared wire client (a tracked decision8)",
+          "note": "read · hold reads it too, through one shared wire client",
           "latencyMs": 0,
           "idempotency": null,
           "rules": [
@@ -657,7 +657,7 @@
                 "target": "services.stock.accounts[derived(params.customerId, \"accounts-account\", i)]",
                 "value": {
                   "balance": "{{ template.openingBalance }}",
-                  "held": "0.00",
+                  "reserved": "0.00",
                   "currency": "{{ services.stock.currency }}"
                 }
               }
@@ -675,7 +675,7 @@
     {
       "key": "stock",
       "name": "Stock",
-      "sub": "balances · payments",
+      "sub": "stock · payments",
       "enabled": true,
       "behavior": null,
       "layout": {
@@ -702,7 +702,7 @@
           "value": null,
           "columns": [
             "balance",
-            "held",
+            "reserved",
             "currency"
           ],
           "fields": [
@@ -727,12 +727,12 @@
               "showWhen": null
             },
             {
-              "name": "held",
-              "label": "held",
+              "name": "reserved",
+              "label": "reserved",
               "type": "text",
               "options": [],
               "default": "0.00",
-              "hint": "balance minus held is what a reservation can reach",
+              "hint": "balance minus held is what a freeze can reach",
               "width": "sm",
               "showWhen": null
             },
@@ -772,13 +772,13 @@
           "id": "cd1b9f4f18",
           "enabled": true,
           "method": "POST",
-          "path": "/api/accounts/balances",
-          "match": "^/api/accounts/balances$",
+          "path": "/api/stock/levels",
+          "match": "^/api/stock/levels$",
           "params": [],
-          "sample": "/api/accounts/balances",
-          "display": "/api/accounts/balances",
-          "caller": "hold · StockLevelClient",
-          "note": "read · one round trip per reservation decision, not one per account",
+          "sample": "/api/stock/levels",
+          "display": "/api/stock/levels",
+          "caller": "reserve · StockLevelClient",
+          "note": "read · one round trip per freeze decision, not one per account",
           "latencyMs": 0,
           "idempotency": null,
           "rules": [],
@@ -793,13 +793,13 @@
                 "target": "state.accounts[id]",
                 "value": {
                   "balance": "{{ state.defaultBalance }}",
-                  "held": "0.00",
+                  "reserved": "0.00",
                   "currency": "{{ state.currency }}"
                 }
               }
             ],
             "body": {
-              "balances": {
+              "stock": {
                 "$map": "{{ filter(body.accountIds ?? [], has(state.accounts, it)) }}",
                 "$as": "id",
                 "$do": {
@@ -811,18 +811,18 @@
             }
           },
           "index": 0,
-          "service": "balances"
+          "service": "stock"
         },
         {
           "id": "719b977995",
           "enabled": true,
           "method": "POST",
-          "path": "/api/payments",
-          "match": "^/api/payments$",
+          "path": "/api/movements",
+          "match": "^/api/movements$",
           "params": [],
-          "sample": "/api/payments",
-          "display": "/api/payments",
-          "caller": "dispatchs · MovementClient",
+          "sample": "/api/movements",
+          "display": "/api/movements",
+          "caller": "dispatch · MovementClient",
           "note": "write · the dispatch’s own Idempotency-Key; 400/409/422 is a refusal, not a retry",
           "latencyMs": 0,
           "idempotency": {
@@ -856,7 +856,7 @@
             }
           },
           "index": 1,
-          "service": "balances"
+          "service": "stock"
         }
       ]
     },
@@ -871,7 +871,7 @@
         "y": 246
       },
       "seed": {
-        "rejectWhenInsufficientFunds": true,
+        "rejectWhenInsufficientStock": true,
         "reservations": {},
         "reservationsByIdempotencyKey": {}
       },
@@ -881,7 +881,7 @@
           "label": "Reservations",
           "at": "reservations",
           "shape": "map",
-          "id": "holdReference",
+          "id": "reservationReference",
           "newId": null,
           "value": null,
           "columns": [
@@ -905,8 +905,8 @@
           "params": [],
           "sample": "/api/reservations",
           "display": "/api/reservations",
-          "caller": "hold · ReservationClient",
-          "note": "write · the staged attempt’s key (a tracked decision0); 422 means it would not fit",
+          "caller": "reserve · ReservationClient",
+          "note": "write · the staged attempt’s key; 422 means it would not fit",
           "latencyMs": 0,
           "idempotency": {
             "header": "Idempotency-Key",
@@ -927,22 +927,22 @@
               }
             },
             {
-              "name": "insufficient funds",
+              "name": "insufficient stock",
               "when": [
-                "state.rejectWhenInsufficientFunds",
+                "state.rejectWhenInsufficientStock",
                 "cents(body.amount ?? 0) > max(0, cents(services.stock.accounts[body.accountId].balance ?? services.stock.defaultBalance) - cents(services.stock.accounts[body.accountId].held ?? 0))"
               ],
               "respond": {
                 "status": 422,
                 "contentType": "text/plain",
-                "body": "Insufficient funds on account {{ body.accountId }}: requested {{ amount(cents(body.amount ?? 0)) }} {{ body.currency ?? \"EUR\" }}, available {{ amount(max(0, cents(services.stock.accounts[body.accountId].balance ?? services.stock.defaultBalance) - cents(services.stock.accounts[body.accountId].held ?? 0))) }} {{ body.currency ?? \"EUR\" }}"
+                "body": "Insufficient stock on account {{ body.accountId }}: requested {{ amount(cents(body.amount ?? 0)) }} {{ body.currency ?? \"EUR\" }}, available {{ amount(max(0, cents(services.stock.accounts[body.accountId].balance ?? services.stock.defaultBalance) - cents(services.stock.accounts[body.accountId].held ?? 0))) }} {{ body.currency ?? \"EUR\" }}"
               }
             }
           ],
           "respond": {
             "status": 200,
             "let": {
-              "holdReference": "{{ ref(\"HOLD\") }}"
+              "reservationReference": "{{ ref(\"RESERVATION\") }}"
             },
             "mutate": [
               {
@@ -951,7 +951,7 @@
                 "when": "!has(services.stock.accounts, body.accountId) && services.stock.provisionUnknownAccounts",
                 "value": {
                   "balance": "{{ services.stock.defaultBalance }}",
-                  "held": "0.00",
+                  "reserved": "0.00",
                   "currency": "{{ services.stock.currency }}"
                 }
               },
@@ -962,7 +962,7 @@
               },
               {
                 "op": "set",
-                "target": "state.reservations[holdReference]",
+                "target": "state.reservations[reservationReference]",
                 "value": {
                   "accountId": "{{ body.accountId }}",
                   "amount": "{{ amount(cents(body.amount ?? 0)) }}",
@@ -976,7 +976,7 @@
               }
             ],
             "body": {
-              "holdReference": "{{ holdReference }}"
+              "reservationReference": "{{ reservationReference }}"
             }
           },
           "index": 0,
@@ -986,14 +986,14 @@
           "id": "20b85a1606",
           "enabled": true,
           "method": "POST",
-          "path": "/api/reservations/{holdReference}/release",
+          "path": "/api/reservations/{reservationReference}/release",
           "match": "^/api/reservations/([^/]+)/release$",
           "params": [
-            "holdReference"
+            "reservationReference"
           ],
           "sample": "/api/reservations/holdreference/release",
-          "display": "/api/reservations/{holdReference}/release",
-          "caller": "hold · ReservationClient",
+          "display": "/api/reservations/{reservationReference}/release",
+          "caller": "reserve · ReservationClient",
           "note": "write · a fresh key per call, and deliberately not deduplicated",
           "latencyMs": 0,
           "idempotency": null,
@@ -1001,39 +1001,39 @@
             {
               "name": "unknown hold",
               "when": [
-                "!has(state.reservations, params.holdReference)"
+                "!has(state.reservations, params.reservationReference)"
               ],
               "respond": {
                 "status": 404,
                 "contentType": "text/plain",
-                "body": "Unknown hold {{ params.holdReference }}"
+                "body": "Unknown hold {{ params.reservationReference }}"
               }
             }
           ],
           "respond": {
             "status": 204,
             "let": {
-              "releasing": "{{ amount(min(cents(exists(body.amount) ? body.amount : state.reservations[params.holdReference].remaining), cents(state.reservations[params.holdReference].remaining))) }}"
+              "releasing": "{{ amount(min(cents(exists(body.amount) ? body.amount : state.reservations[params.reservationReference].remaining), cents(state.reservations[params.reservationReference].remaining))) }}"
             },
             "mutate": [
               {
                 "op": "decimalSubtract",
-                "target": "services.stock.accounts[state.reservations[params.holdReference].accountId].held",
+                "target": "services.stock.accounts[state.reservations[params.reservationReference].accountId].held",
                 "value": "{{ releasing }}"
               },
               {
                 "op": "set",
-                "target": "state.reservations[params.holdReference].status",
-                "value": "{{ cents(state.reservations[params.holdReference].remaining) - cents(releasing) == 0 ? \"RELEASED\" : \"PARTIALLY_RELEASED\" }}"
+                "target": "state.reservations[params.reservationReference].status",
+                "value": "{{ cents(state.reservations[params.reservationReference].remaining) - cents(releasing) == 0 ? \"RELEASED\" : \"PARTIALLY_RELEASED\" }}"
               },
               {
                 "op": "decimalSubtract",
-                "target": "state.reservations[params.holdReference].remaining",
+                "target": "state.reservations[params.reservationReference].remaining",
                 "value": "{{ releasing }}"
               },
               {
                 "op": "set",
-                "target": "state.reservations[params.holdReference].releasedAt",
+                "target": "state.reservations[params.reservationReference].releasedAt",
                 "value": "{{ now() }}"
               }
             ]
@@ -1046,7 +1046,7 @@
     {
       "key": "restrictions",
       "name": "Restrictions",
-      "sub": "restriction labels",
+      "sub": "product restrictions",
       "enabled": true,
       "behavior": null,
       "layout": {
@@ -1054,13 +1054,13 @@
         "y": 318
       },
       "seed": {
-        "comment": "Compliance labels keyed by customer id. Four of the seeded roster carry one, two per market: RESTRICTED_FLAG escalates to review, INACTIVE hard-rejects. Everyone else screens clean, so a clean buyer reaches a decided order. Add {\"<customerId>\": [\"RESTRICTED_FLAG\"]} to flag somebody else.",
-        "labels": {
+        "comment": "Compliance labels keyed by customer id. Four of the seeded roster carry one, two per market: HAZMAT_FLAG escalates to review, INACTIVE hard-rejects. Everyone else screens clean, so a clean buyer reaches a decided order. Add {\"<customerId>\": [\"HAZMAT_FLAG\"]} to flag somebody else.",
+        "restrictions": {
           "2fe26603-bc83-48f7-946f-1a172f67a078": [
-            "RESTRICTED_FLAG"
+            "HAZMAT_FLAG"
           ],
           "4ff7630a-4ee4-4bbe-923c-c60f5eca843e": [
-            "RESTRICTED_FLAG"
+            "HAZMAT_FLAG"
           ],
           "a8909024-0339-4eb5-8b1d-e2c48d07db56": [
             "INACTIVE"
@@ -1074,7 +1074,7 @@
         {
           "key": "restrictions",
           "label": "Compliance labels",
-          "at": "labels",
+          "at": "restrictions",
           "shape": "map",
           "id": "customerId",
           "newId": null,
@@ -1092,12 +1092,12 @@
               "showWhen": null
             },
             {
-              "name": "labels",
-              "label": "labels",
+              "name": "restrictions",
+              "label": "restrictions",
               "type": "text",
               "options": [],
               "default": "",
-              "hint": "RESTRICTED_FLAG escalates to review, INACTIVE hard-rejects; comma separated",
+              "hint": "HAZMAT_FLAG escalates to review, INACTIVE hard-rejects; comma separated",
               "width": "md",
               "showWhen": null
             }
@@ -1110,7 +1110,7 @@
           "id": "4b84634f14",
           "enabled": true,
           "method": "GET",
-          "path": "/api/customers/{customerId:uuid}/labels",
+          "path": "/api/customers/{customerId:uuid}/restrictions",
           "match": "^/api/customers/([0-9a-fA-F-]{36})/labels$",
           "params": [
             "customerId"
@@ -1125,11 +1125,11 @@
           "respond": {
             "status": 200,
             "body": {
-              "labels": "{{ state.labels[params.customerId] ?? [] }}"
+              "restrictions": "{{ state.restrictions[params.customerId] ?? [] }}"
             }
           },
           "index": 0,
-          "service": "labels"
+          "service": "restrictions"
         }
       ]
     },
@@ -1145,13 +1145,13 @@
       },
       "seed": {
         "notificationQueue": "myservice.surcharges.notifications",
-        "fees": {}
+        "surcharges": {}
       },
       "collections": [
         {
           "key": "surcharges",
-          "label": "Surcharges",
-          "at": "fees",
+          "label": "Fees",
+          "at": "surcharges",
           "shape": "map",
           "id": "reference",
           "newId": null,
@@ -1171,12 +1171,12 @@
           "id": "3f73c55d5d",
           "enabled": true,
           "method": "POST",
-          "path": "/api/fees",
-          "match": "^/api/fees$",
+          "path": "/api/surcharges",
+          "match": "^/api/surcharges$",
           "params": [],
-          "sample": "/api/fees",
-          "display": "/api/fees",
-          "caller": "fees · SurchargeClient",
+          "sample": "/api/surcharges",
+          "display": "/api/surcharges",
+          "caller": "billing · SurchargeClient",
           "note": "202 now, CHARGED later over RabbitMQ — the answer is not in the response",
           "latencyMs": 0,
           "idempotency": null,
@@ -1195,14 +1195,14 @@
             {
               "name": "already queued — not charging twice",
               "when": [
-                "has(state.fees, body.reference)"
+                "has(state.surcharges, body.reference)"
               ],
               "respond": {
                 "status": 202,
                 "mutate": [
                   {
                     "op": "increment",
-                    "target": "state.fees[body.reference].attempts",
+                    "target": "state.surcharges[body.reference].attempts",
                     "value": 1
                   }
                 ]
@@ -1217,7 +1217,7 @@
             "mutate": [
               {
                 "op": "set",
-                "target": "state.fees[body.reference]",
+                "target": "state.surcharges[body.reference]",
                 "value": {
                   "reference": "{{ body.reference }}",
                   "customerId": "{{ body.customerId ?? null }}",
@@ -1233,12 +1233,12 @@
               {
                 "op": "merge",
                 "afterMs": 10000,
-                "target": "state.fees[body.reference]",
-                "when": "state.fees[body.reference].status == \"REQUESTED\"",
+                "target": "state.surcharges[body.reference]",
+                "when": "state.surcharges[body.reference].status == \"REQUESTED\"",
                 "value": {
-                  "status": "CHARGED",
+                  "status": "BILLED",
                   "feesReference": "{{ feesReference }}",
-                  "chargedAt": "{{ now() }}"
+                  "billedAt": "{{ now() }}"
                 }
               }
             ],
@@ -1247,18 +1247,18 @@
                 "transport": "rabbit",
                 "target": "{{ state.notificationQueue }}",
                 "afterMs": 10000,
-                "when": "state.fees[body.reference].status == \"CHARGED\"",
+                "when": "state.surcharges[body.reference].status == \"CHARGED\"",
                 "payload": {
                   "type": "SURCHARGE_FEE",
-                  "event": "CHARGED",
+                  "event": "BILLED",
                   "reference": "{{ body.reference }}",
-                  "feesReference": "{{ state.fees[body.reference].feesReference }}"
+                  "feesReference": "{{ state.surcharges[body.reference].feesReference }}"
                 }
               }
             ]
           },
           "index": 0,
-          "service": "fees"
+          "service": "surcharges"
         }
       ]
     }
@@ -1288,7 +1288,7 @@
             "stranger": "{{ person(\"DE\") }}",
             "buyer": "{{ drawn == null ? { firstName: stranger.firstName, lastName: \"Nomatch\", dateOfBirth: stranger.dateOfBirth, city: stranger.city, zipCode: stranger.zipCode } : { firstName: values.buyer == \"duplicate\" ? null : drawn.firstName, lastName: drawn.lastName, dateOfBirth: drawn.dateOfBirth, city: drawn.city, zipCode: drawn.zipCode } }}",
             "consignee": "{{ merge(pick([{\"name\":\"Northgate Supplies\",\"address\":\"Ritterstrasse 12, 10969 Berlin\"},{\"name\":\"Ostwerk Trading\",\"address\":\"Deroystrasse 12, 80335 Muenchen\"},{\"name\":\"Allmend Insurance\",\"address\":\"Bramfelder Strasse 140, 22305 Hamburg\"},{\"name\":\"Rheinwerk Energy GmbH\",\"address\":\"Parkguertel 24, 50823 Koeln\"},{\"name\":\"Suedhafen Logistik\",\"address\":\"Hahnemannstrasse 1, 70191 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
-            "representative": "{{ merge(pick([{\"name\":\"Agency Meier & Partner mbB\",\"address\":\"Hafenweg 4, 20457 Hamburg\"},{\"name\":\"Agency Hoffmann Krause\",\"address\":\"Rathausmarkt 5, 20095 Hamburg\"},{\"name\":\"Agency Vogt Sauer Reinhardt\",\"address\":\"Bahnhofstrasse 27, 70173 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
+            "representative": "{{ merge(pick([{\"name\":\"Agency Meier & Partner mbB\",\"address\":\"Koenigsallee 14, 40212 Duesseldorf\"},{\"name\":\"Agency Hoffmann Krause\",\"address\":\"Rathausmarkt 5, 20095 Hamburg\"},{\"name\":\"Agency Vogt Sauer Reinhardt\",\"address\":\"Bahnhofstrasse 27, 70173 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
             "deliveryDate": "{{ dateOf(minusDays(today(), random(0, 10))) }}",
             "originDate": "{{ dateOf(minusDays(today(), random(11, 70))) }}",
             "missing": "{{ values.data == \"incomplete\" ? pick([\"amount\", \"currency\", \"deliveryDate\", \"externalReference\", \"shipTo\"]) : \"\" }}"
@@ -1299,7 +1299,7 @@
                 "orderType": "{{ values.orderType }}",
                 "customer": "{{ buyer }}",
                 "consignee": "{{ consignee }}",
-                "consigneeAgent": "{{ values.shipTo == \"FORWARDER\" || chance(0.5) ? representative : null }}",
+                "forwarder": "{{ values.shipTo == \"FORWARDER\" || chance(0.5) ? representative : null }}",
                 "shipTo": "{{ missing == \"shipTo\" ? null : values.shipTo }}",
                 "amount": "{{ missing == \"amount\" ? null : decimal(amount(cents(values.amount))) }}",
                 "currency": "{{ missing == \"currency\" ? null : values.currency }}",
@@ -1331,7 +1331,7 @@
             "name": "file",
             "filename": "{{ \"order-\" + values.externalReference + \".pdf\" }}",
             "contentType": "application/pdf",
-            "value": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n6 0 obj\n<< /Length 479 >>\nstream\nBT\n1 0 0 1 56 786 Tm\n/F2 15 Tf\n18 TL\n(DELIVERY NOTE) Tj\nT*\n/F1 10 Tf\n14 TL\nT*\n(Issued by) Tj\n150 0 Td\n(the dispatch register) Tj\n-150 0 Td\nT*\n(Channel) Tj\n150 0 Td\n(scanned intake) Tj\n-150 0 Td\nT*\nT*\n(SUBJECT, CONSIGNEE AND CLAIM) Tj\nT*\n(The extracted fields for this document travel beside it,) Tj\nT*\n(in the JSON the same delivery carries. This page is the) Tj\nT*\n(scan an agent opens next to them.) Tj\nT*\nT*\n(Preset) Tj\n150 0 Td\n(MyService) Tj\n-150 0 Td\nT*\nET\nendstream\nendobj\nxref\n0 7\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000251 00000 n \n0000000348 00000 n \n0000000450 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n980\n%%EOF\n"
+            "value": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n6 0 obj\n<< /Length 457 >>\nstream\nBT\n1 0 0 1 56 786 Tm\n/F2 15 Tf\n18 TL\n(DELIVERY NOTE) Tj\nT*\n/F1 10 Tf\n14 TL\nT*\n(Issued by) Tj\n150 0 Td\n(the dispatch desk) Tj\n-150 0 Td\nT*\n(Channel) Tj\n150 0 Td\n(scanned intake) Tj\n-150 0 Td\nT*\nT*\n(BUYER, CONSIGNEE AND ORDER) Tj\nT*\n(The extracted fields for this document travel beside it,) Tj\nT*\n(in the JSON the same delivery carries. This page is the) Tj\nT*\n(scan an agent opens next to them.) Tj\nT*\nT*\n(Preset) Tj\n150 0 Td\n(MyService) Tj\n-150 0 Td\nT*\nET\nendstream\nendobj\nxref\n0 7\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000251 00000 n \n0000000348 00000 n \n0000000450 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n957\n%%EOF\n"
           }
         ]
       },
@@ -1359,8 +1359,8 @@
               "label": "restricted"
             },
             {
-              "value": "discontinued",
-              "label": "discontinued"
+              "value": "inactive",
+              "label": "inactive"
             },
             {
               "value": "no-match",
@@ -1372,7 +1372,7 @@
             }
           ],
           "default": "clean",
-          "hint": "who the paperwork names, drawn from Directory's GERMANY roster — clean matches one, duplicate matches two, restricted and inactive are labelled in Restrictions, no-match is nobody",
+          "hint": "who the paperwork names, drawn from Directory's GERMANY roster — clean matches one, duplicate matches two, restricted and inactive are flagged in Restrictions, no-match is nobody",
           "width": "",
           "showWhen": null,
           "invent": {
@@ -1516,7 +1516,7 @@
           "invent": {
             "as": "reference",
             "args": {
-              "prefix": "AZ"
+              "prefix": "PO"
             }
           }
         },
@@ -1559,7 +1559,7 @@
             "stranger": "{{ person(\"DE\") }}",
             "buyer": "{{ drawn == null ? { firstName: stranger.firstName, lastName: \"Nomatch\", dateOfBirth: stranger.dateOfBirth, city: stranger.city, zipCode: stranger.zipCode } : { firstName: values.buyer == \"duplicate\" ? null : drawn.firstName, lastName: drawn.lastName, dateOfBirth: drawn.dateOfBirth, city: drawn.city, zipCode: drawn.zipCode } }}",
             "consignee": "{{ merge(pick([{\"name\":\"Northgate Supplies\",\"address\":\"Ritterstrasse 12, 10969 Berlin\"},{\"name\":\"Ostwerk Trading\",\"address\":\"Deroystrasse 12, 80335 Muenchen\"},{\"name\":\"Allmend Insurance\",\"address\":\"Bramfelder Strasse 140, 22305 Hamburg\"},{\"name\":\"Rheinwerk Energy GmbH\",\"address\":\"Parkguertel 24, 50823 Koeln\"},{\"name\":\"Suedhafen Logistik\",\"address\":\"Hahnemannstrasse 1, 70191 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
-            "representative": "{{ merge(pick([{\"name\":\"Agency Meier & Partner mbB\",\"address\":\"Hafenweg 4, 20457 Hamburg\"},{\"name\":\"Agency Hoffmann Krause\",\"address\":\"Rathausmarkt 5, 20095 Hamburg\"},{\"name\":\"Agency Vogt Sauer Reinhardt\",\"address\":\"Bahnhofstrasse 27, 70173 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
+            "representative": "{{ merge(pick([{\"name\":\"Agency Meier & Partner mbB\",\"address\":\"Koenigsallee 14, 40212 Duesseldorf\"},{\"name\":\"Agency Hoffmann Krause\",\"address\":\"Rathausmarkt 5, 20095 Hamburg\"},{\"name\":\"Agency Vogt Sauer Reinhardt\",\"address\":\"Bahnhofstrasse 27, 70173 Stuttgart\"}]), { iban: iban(\"DE\") }) }}",
             "deliveryDate": "{{ dateOf(minusDays(today(), random(0, 10))) }}",
             "originDate": "{{ dateOf(minusDays(today(), random(11, 70))) }}",
             "missing": "{{ values.data == \"incomplete\" ? pick([\"amount\", \"currency\", \"deliveryDate\", \"externalReference\", \"shipTo\"]) : \"\" }}"
@@ -1570,7 +1570,7 @@
                 "orderType": "{{ values.orderType }}",
                 "customer": "{{ buyer }}",
                 "consignee": "{{ consignee }}",
-                "consigneeAgent": "{{ values.shipTo == \"FORWARDER\" || chance(0.5) ? representative : null }}",
+                "forwarder": "{{ values.shipTo == \"FORWARDER\" || chance(0.5) ? representative : null }}",
                 "shipTo": "{{ missing == \"shipTo\" ? null : values.shipTo }}",
                 "amount": "{{ missing == \"amount\" ? null : decimal(amount(cents(values.amount))) }}",
                 "currency": "{{ missing == \"currency\" ? null : values.currency }}",
@@ -1623,8 +1623,8 @@
               "label": "restricted"
             },
             {
-              "value": "discontinued",
-              "label": "discontinued"
+              "value": "inactive",
+              "label": "inactive"
             },
             {
               "value": "no-match",
@@ -1636,7 +1636,7 @@
             }
           ],
           "default": "clean",
-          "hint": "who the paperwork names, drawn from Directory's GERMANY roster — clean matches one, duplicate matches two, restricted and inactive are labelled in Restrictions, no-match is nobody",
+          "hint": "who the paperwork names, drawn from Directory's GERMANY roster — clean matches one, duplicate matches two, restricted and inactive are flagged in Restrictions, no-match is nobody",
           "width": "",
           "showWhen": null,
           "invent": {
@@ -1780,7 +1780,7 @@
           "invent": {
             "as": "reference",
             "args": {
-              "prefix": "AZ"
+              "prefix": "PO"
             }
           }
         },
@@ -1834,7 +1834,7 @@
                 "batchId": "{{ trim(str(values.batchId)) != \"\" ? values.batchId : ref(\"BATCH\") }}",
                 "customer": "{{ buyer }}",
                 "consignee": "{{ consignee }}",
-                "consigneeAgent": "{{ values.shipTo == \"FORWARDER\" || chance(0.5) ? representative : null }}",
+                "forwarder": "{{ values.shipTo == \"FORWARDER\" || chance(0.5) ? representative : null }}",
                 "shipTo": "{{ missing == \"shipTo\" ? null : values.shipTo }}",
                 "amount": "{{ missing == \"amount\" ? null : decimal(amount(cents(values.amount))) }}",
                 "currency": "{{ missing == \"currency\" ? null : values.currency }}",
@@ -1882,8 +1882,8 @@
               "label": "restricted"
             },
             {
-              "value": "discontinued",
-              "label": "discontinued"
+              "value": "inactive",
+              "label": "inactive"
             },
             {
               "value": "no-match",
@@ -1895,7 +1895,7 @@
             }
           ],
           "default": "clean",
-          "hint": "who the paperwork names, drawn from Directory's FRANCE roster — clean matches one, duplicate matches two, restricted and inactive are labelled in Restrictions, no-match is nobody",
+          "hint": "who the paperwork names, drawn from Directory's FRANCE roster — clean matches one, duplicate matches two, restricted and inactive are flagged in Restrictions, no-match is nobody",
           "width": "",
           "showWhen": null,
           "invent": {
@@ -1993,7 +1993,7 @@
           "invent": {
             "as": "reference",
             "args": {
-              "prefix": "AVIS"
+              "prefix": "DN"
             }
           }
         },
@@ -2056,7 +2056,7 @@
             "url": "{{ slot.body.uploadUrl }}",
             "contentType": "application/pdf",
             "headers": {},
-            "body": "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Size 4/Root 1 0 R>>\n%%EOF\n",
+            "body": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n6 0 obj\n<< /Length 457 >>\nstream\nBT\n1 0 0 1 56 786 Tm\n/F2 15 Tf\n18 TL\n(DELIVERY NOTE) Tj\nT*\n/F1 10 Tf\n14 TL\nT*\n(Issued by) Tj\n150 0 Td\n(the dispatch desk) Tj\n-150 0 Td\nT*\n(Channel) Tj\n150 0 Td\n(scanned intake) Tj\n-150 0 Td\nT*\nT*\n(BUYER, CONSIGNEE AND ORDER) Tj\nT*\n(The extracted fields for this document travel beside it,) Tj\nT*\n(in the JSON the same delivery carries. This page is the) Tj\nT*\n(scan an agent opens next to them.) Tj\nT*\nT*\n(Preset) Tj\n150 0 Td\n(MyService) Tj\n-150 0 Td\nT*\nET\nendstream\nendobj\nxref\n0 7\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000251 00000 n \n0000000348 00000 n \n0000000450 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n957\n%%EOF\n",
             "via": "objectstore"
           }
         ],
@@ -2186,11 +2186,11 @@
                 "accountIds": "{{ pluck(row.value.accounts, \"accountId\") }}"
               }
             },
-            "heldBy": "{{ hold == null ? null : first(filter(owners, contains(it.accountIds, hold.accountId))) }}",
-            "customerId": "{{ trim(str(values.customerId)) != \"\" ? values.customerId : (heldBy != null ? heldBy.customerId : (pick(keys(services.accounts.customers)) ?? \"\")) }}",
+            "reservedBy": "{{ reservation == null ? null : first(filter(owners, contains(it.accountIds, reservation.accountId))) }}",
+            "customerId": "{{ trim(str(values.customerId)) != \"\" ? values.customerId : (reservedBy != null ? reservedBy.customerId : (pick(keys(services.accounts.customers)) ?? \"\")) }}",
             "accounts": "{{ services.accounts.customers[customerId].accounts ?? [] }}",
-            "accountId": "{{ trim(str(values.accountId)) != \"\" ? values.accountId : (hold != null && heldBy != null ? hold.accountId : (first(filter(accounts, it.status == \"ACTIVE\")).accountId ?? \"\")) }}",
-            "released": "{{ hold == null ? values.amount : amount(min(cents(values.amount), cents(hold.remaining))) }}"
+            "accountId": "{{ trim(str(values.accountId)) != \"\" ? values.accountId : (reservation != null && reservedBy != null ? reservation.accountId : (first(filter(accounts, it.status == \"ACTIVE\")).accountId ?? \"\")) }}",
+            "released": "{{ reservation == null ? values.amount : amount(min(cents(values.amount), cents(reservation.remaining))) }}"
           },
           "$in": {
             "customerId": "{{ customerId }}",
@@ -2225,7 +2225,7 @@
             }
           ],
           "default": "DEPOSIT",
-          "hint": "a deposit announces money in; a release announces a reservation given back — and a release is only true of an account Reservations is actually holding money on, so it picks one of those and takes the customer from it. Reservation something first: with no ACTIVE hold anywhere there is nothing to give back, and the app retries the message five times before dead-lettering it",
+          "hint": "a deposit announces money in; a release announces a reservation given back — and a release is only true of an account Reservations is actually holding money on, so it picks one of those and takes the customer from it. Freeze something first: with no ACTIVE hold anywhere there is nothing to give back, and the app retries the message five times before dead-lettering it",
           "width": "",
           "showWhen": null
         },
@@ -2235,7 +2235,7 @@
           "type": "text",
           "options": [],
           "default": "500.00",
-          "hint": "announced, not credited: a channel cannot move Stock's balance, so put the money there first — PUT /__admin/state/balances/accounts/{accountId} with the whole record, {\"balance\",\"held\",\"currency\"}, because it replaces rather than patches and a balance sent alone zeroes the reservations already on it. A release is capped at what the chosen hold has left",
+          "hint": "announced, not credited: a channel cannot move Stock's balance, so put the money there first — PUT /__admin/state/stock/accounts/{accountId} with the whole record, {\"balance\",\"held\",\"currency\"}, because it replaces rather than patches and a balance sent alone zeroes the reservations already on it. A release is capped at what the chosen hold has left",
           "width": "md",
           "showWhen": null
         },
@@ -2335,7 +2335,7 @@
             "name": "file",
             "filename": "{{ \"notice-\" + values.orderReference + \".pdf\" }}",
             "contentType": "application/pdf",
-            "value": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n6 0 obj\n<< /Length 479 >>\nstream\nBT\n1 0 0 1 56 786 Tm\n/F2 15 Tf\n18 TL\n(DELIVERY NOTE) Tj\nT*\n/F1 10 Tf\n14 TL\nT*\n(Issued by) Tj\n150 0 Td\n(the dispatch register) Tj\n-150 0 Td\nT*\n(Channel) Tj\n150 0 Td\n(scanned intake) Tj\n-150 0 Td\nT*\nT*\n(SUBJECT, CONSIGNEE AND CLAIM) Tj\nT*\n(The extracted fields for this document travel beside it,) Tj\nT*\n(in the JSON the same delivery carries. This page is the) Tj\nT*\n(scan an agent opens next to them.) Tj\nT*\nT*\n(Preset) Tj\n150 0 Td\n(MyService) Tj\n-150 0 Td\nT*\nET\nendstream\nendobj\nxref\n0 7\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000251 00000 n \n0000000348 00000 n \n0000000450 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n980\n%%EOF\n"
+            "value": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n6 0 obj\n<< /Length 457 >>\nstream\nBT\n1 0 0 1 56 786 Tm\n/F2 15 Tf\n18 TL\n(DELIVERY NOTE) Tj\nT*\n/F1 10 Tf\n14 TL\nT*\n(Issued by) Tj\n150 0 Td\n(the dispatch desk) Tj\n-150 0 Td\nT*\n(Channel) Tj\n150 0 Td\n(scanned intake) Tj\n-150 0 Td\nT*\nT*\n(BUYER, CONSIGNEE AND ORDER) Tj\nT*\n(The extracted fields for this document travel beside it,) Tj\nT*\n(in the JSON the same delivery carries. This page is the) Tj\nT*\n(scan an agent opens next to them.) Tj\nT*\nT*\n(Preset) Tj\n150 0 Td\n(MyService) Tj\n-150 0 Td\nT*\nET\nendstream\nendobj\nxref\n0 7\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000251 00000 n \n0000000348 00000 n \n0000000450 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n957\n%%EOF\n"
           }
         ]
       },
@@ -2363,8 +2363,8 @@
               "label": "restricted"
             },
             {
-              "value": "discontinued",
-              "label": "discontinued"
+              "value": "inactive",
+              "label": "inactive"
             },
             {
               "value": "no-match",
@@ -2503,8 +2503,8 @@
               "label": "restricted"
             },
             {
-              "value": "discontinued",
-              "label": "discontinued"
+              "value": "inactive",
+              "label": "inactive"
             },
             {
               "value": "no-match",
@@ -2574,7 +2574,7 @@
     {
       "key": "reorder-level",
       "name": "Reorder level",
-      "sub": "REST · France's unreserved floor",
+      "sub": "REST · the level a depot reorders at",
       "enabled": true,
       "kind": "http",
       "adhoc": false,
@@ -2585,7 +2585,7 @@
       },
       "request": {
         "method": "POST",
-        "url": "{{ core.baseUrl }}/api/admin/reservations/reorder-levels",
+        "url": "{{ core.baseUrl }}/api/admin/stock/reorder-levels",
         "contentType": "application/json",
         "headers": {},
         "body": {

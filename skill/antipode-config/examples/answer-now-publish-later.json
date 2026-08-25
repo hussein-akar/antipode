@@ -1,6 +1,6 @@
 {
-  "key": "fees",
-  "name": "Fees",
+  "key": "surcharges",
+  "name": "Surcharges",
   "sub": "fees → AMQP",
   "enabled": true,
   "behavior": null,
@@ -9,14 +9,14 @@
     "y": 390
   },
   "seed": {
-    "notificationQueue": "myservice.fees.fees.notifications",
-    "fees": {}
+    "notificationQueue": "myservice.surcharges.notifications",
+    "surcharges": {}
   },
   "collections": [
     {
-      "key": "fees",
+      "key": "surcharges",
       "label": "Fees",
-      "at": "fees",
+      "at": "surcharges",
       "shape": "map",
       "id": "reference",
       "newId": null,
@@ -36,12 +36,12 @@
       "id": "3f73c55d5d",
       "enabled": true,
       "method": "POST",
-      "path": "/api/fees",
-      "match": "^/api/fees$",
+      "path": "/api/surcharges",
+      "match": "^/api/surcharges$",
       "params": [],
-      "sample": "/api/fees",
-      "display": "/api/fees",
-      "caller": "fees · SurchargeClient",
+      "sample": "/api/surcharges",
+      "display": "/api/surcharges",
+      "caller": "billing · SurchargeClient",
       "note": "202 now, CHARGED later over RabbitMQ — the answer is not in the response",
       "latencyMs": 0,
       "idempotency": null,
@@ -60,14 +60,14 @@
         {
           "name": "already queued — not charging twice",
           "when": [
-            "has(state.fees, body.reference)"
+            "has(state.surcharges, body.reference)"
           ],
           "respond": {
             "status": 202,
             "mutate": [
               {
                 "op": "increment",
-                "target": "state.fees[body.reference].attempts",
+                "target": "state.surcharges[body.reference].attempts",
                 "value": 1
               }
             ]
@@ -82,7 +82,7 @@
         "mutate": [
           {
             "op": "set",
-            "target": "state.fees[body.reference]",
+            "target": "state.surcharges[body.reference]",
             "value": {
               "reference": "{{ body.reference }}",
               "customerId": "{{ body.customerId ?? null }}",
@@ -98,8 +98,8 @@
           {
             "op": "merge",
             "afterMs": 10000,
-            "target": "state.fees[body.reference]",
-            "when": "state.fees[body.reference].status == \"REQUESTED\"",
+            "target": "state.surcharges[body.reference]",
+            "when": "state.surcharges[body.reference].status == \"REQUESTED\"",
             "value": {
               "status": "CHARGED",
               "feesReference": "{{ feesReference }}",
@@ -112,18 +112,18 @@
             "transport": "rabbit",
             "target": "{{ state.notificationQueue }}",
             "afterMs": 10000,
-            "when": "state.fees[body.reference].status == \"CHARGED\"",
+            "when": "state.surcharges[body.reference].status == \"CHARGED\"",
             "payload": {
               "type": "SURCHARGE_FEE",
               "event": "CHARGED",
               "reference": "{{ body.reference }}",
-              "feesReference": "{{ state.fees[body.reference].feesReference }}"
+              "feesReference": "{{ state.surcharges[body.reference].feesReference }}"
             }
           }
         ]
       },
       "index": 0,
-      "service": "fees"
+      "service": "surcharges"
     }
   ]
 }

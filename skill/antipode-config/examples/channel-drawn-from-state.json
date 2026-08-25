@@ -27,8 +27,8 @@
         "headers": {},
         "body": {
           "$let": {
-            "releasable": "{{ values.type == \"HOLD_RELEASED\" ? filter(services.holds.holds, it.status == \"ACTIVE\" && cents(it.remaining) > 0) : [] }}",
-            "hold": "{{ len(releasable) == 0 ? null : releasable[i % len(releasable)] }}",
+            "releasable": "{{ values.type == \"RESERVATION_RELEASED\" ? filter(services.reservations.reservations, it.status == \"ACTIVE\" && cents(it.remaining) > 0) : [] }}",
+            "reservation": "{{ len(releasable) == 0 ? null : releasable[i % len(releasable)] }}",
             "owners": {
               "$map": "{{ entries(services.accounts.customers) }}",
               "$as": "row",
@@ -37,11 +37,11 @@
                 "accountIds": "{{ pluck(row.value.accounts, \"accountId\") }}"
               }
             },
-            "heldBy": "{{ hold == null ? null : first(filter(owners, contains(it.accountIds, hold.accountId))) }}",
-            "customerId": "{{ trim(str(values.customerId)) != \"\" ? values.customerId : (heldBy != null ? heldBy.customerId : (pick(keys(services.accounts.customers)) ?? \"\")) }}",
+            "reservedBy": "{{ reservation == null ? null : first(filter(owners, contains(it.accountIds, reservation.accountId))) }}",
+            "customerId": "{{ trim(str(values.customerId)) != \"\" ? values.customerId : (reservedBy != null ? reservedBy.customerId : (pick(keys(services.accounts.customers)) ?? \"\")) }}",
             "accounts": "{{ services.accounts.customers[customerId].accounts ?? [] }}",
-            "accountId": "{{ trim(str(values.accountId)) != \"\" ? values.accountId : (hold != null && heldBy != null ? hold.accountId : (first(filter(accounts, it.status == \"ACTIVE\")).accountId ?? \"\")) }}",
-            "released": "{{ hold == null ? values.amount : amount(min(cents(values.amount), cents(hold.remaining))) }}"
+            "accountId": "{{ trim(str(values.accountId)) != \"\" ? values.accountId : (reservation != null && reservedBy != null ? reservation.accountId : (first(filter(accounts, it.status == \"ACTIVE\")).accountId ?? \"\")) }}",
+            "released": "{{ reservation == null ? values.amount : amount(min(cents(values.amount), cents(reservation.remaining))) }}"
           },
           "$in": {
             "customerId": "{{ customerId }}",
@@ -57,7 +57,7 @@
       },
       "destination": {
         "transport": "kafka",
-        "target": "myservice.holds.account-operations",
+        "target": "myservice.reservations.movements",
         "key": "{{ values.accountId }}"
       },
       "fields": [
@@ -71,12 +71,12 @@
               "label": "DEPOSIT"
             },
             {
-              "value": "HOLD_RELEASED",
-              "label": "HOLD_RELEASED"
+              "value": "RESERVATION_RELEASED",
+              "label": "RESERVATION_RELEASED"
             }
           ],
           "default": "DEPOSIT",
-          "hint": "a deposit announces money in; a release announces a hold given back — and a release is only true of an account Holds is actually holding money on, so it picks one of those and takes the customer from it. Freeze something first: with no ACTIVE hold anywhere there is nothing to give back, and the app retries the message five times before dead-lettering it",
+          "hint": "a deposit announces money in; a release announces a reservation given back — and a release is only true of an account Reservations is actually holding money on, so it picks one of those and takes the customer from it. Freeze something first: with no ACTIVE hold anywhere there is nothing to give back, and the app retries the message five times before dead-lettering it",
           "width": "",
           "showWhen": null
         },
@@ -86,7 +86,7 @@
           "type": "text",
           "options": [],
           "default": "500.00",
-          "hint": "announced, not credited: a channel cannot move Balances's balance, so put the money there first — PUT /__admin/state/balances/accounts/{accountId} with the whole record, {\"balance\",\"held\",\"currency\"}, because it replaces rather than patches and a balance sent alone zeroes the holds already on it. A release is capped at what the chosen hold has left",
+          "hint": "announced, not credited: a channel cannot move Stock's balance, so put the money there first — PUT /__admin/state/stock/accounts/{accountId} with the whole record, {\"balance\",\"held\",\"currency\"}, because it replaces rather than patches and a balance sent alone zeroes the reservations already on it. A release is capped at what the chosen hold has left",
           "width": "md",
           "showWhen": null
         },
@@ -106,7 +106,7 @@
           "type": "text",
           "options": [],
           "default": "",
-          "hint": "blank picks a customer Accounts has already provisioned accounts for — nobody until the app has asked about somebody, so send a claim first. For a release, blank instead picks whoever owns the account being released",
+          "hint": "blank picks a customer Accounts has already provisioned accounts for — nobody until the app has asked about somebody, so send a order first. For a release, blank instead picks whoever owns the account being released",
           "width": "lg",
           "showWhen": null
         },
@@ -126,7 +126,7 @@
           "type": "text",
           "options": [],
           "default": "",
-          "hint": "ISO-8601 instant, default now — the hold's maturity anchors on it",
+          "hint": "ISO-8601 instant, default now — the reservation's maturity anchors on it",
           "width": "md",
           "showWhen": null,
           "advanced": true

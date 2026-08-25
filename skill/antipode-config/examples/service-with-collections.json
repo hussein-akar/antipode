@@ -9,7 +9,7 @@
     "y": 30
   },
   "seed": {
-    "comment": "A cast of twelve, six per market, seeded so a demo has somebody to match on the first document it sends. `profile` is what each person is here to reach and is what the intake channels draw on: two clean, a namesake pair sharing a last name and date of birth (MULTIPLE_MATCHES), one carrying an RESTRICTED_FLAG in Labels and one carrying INACTIVE. The ids are fixed, so one pasted into a curl is still there after a reset. Add your own with the form on this collection.",
+    "comment": "A cast of twelve, six per market, seeded so a demo has somebody to match on the first document it sends. `profile` is what each person is here to reach and is what the intake channels draw on: two clean, a duplicate pair sharing a last name and date of birth (MULTIPLE_MATCHES), one carrying an HAZMAT_FLAG in Labels and one carrying DISCONTINUED. The ids are fixed, so one pasted into a curl is still there after a reset. Add your own with the form on this collection.",
     "neverMatchLastNames": [
       "Nomatch"
     ],
@@ -42,7 +42,7 @@
         "city": "Koeln",
         "zipCode": "50667",
         "legalEntity": "GERMANY",
-        "profile": "namesake"
+        "profile": "duplicate"
       },
       {
         "customerId": "1ae27a70-9dc3-47f8-b7c3-9fc1149fc843",
@@ -52,7 +52,7 @@
         "city": "Koeln",
         "zipCode": "50667",
         "legalEntity": "GERMANY",
-        "profile": "namesake"
+        "profile": "duplicate"
       },
       {
         "customerId": "2fe26603-bc83-48f7-946f-1a172f67a078",
@@ -62,7 +62,7 @@
         "city": "Muenchen",
         "zipCode": "80331",
         "legalEntity": "GERMANY",
-        "profile": "aml-flagged"
+        "profile": "restricted"
       },
       {
         "customerId": "a8909024-0339-4eb5-8b1d-e2c48d07db56",
@@ -72,7 +72,7 @@
         "city": "Leipzig",
         "zipCode": "04109",
         "legalEntity": "GERMANY",
-        "profile": "deceased"
+        "profile": "discontinued"
       },
       {
         "customerId": "8e1d5170-7cd5-4fd6-8c2e-be732b898aae",
@@ -102,7 +102,7 @@
         "city": "Bordeaux",
         "zipCode": "33000",
         "legalEntity": "FRANCE",
-        "profile": "namesake"
+        "profile": "duplicate"
       },
       {
         "customerId": "dab2151a-9840-4e0e-8b7b-075184bbf544",
@@ -112,7 +112,7 @@
         "city": "Bordeaux",
         "zipCode": "33000",
         "legalEntity": "FRANCE",
-        "profile": "namesake"
+        "profile": "duplicate"
       },
       {
         "customerId": "4ff7630a-4ee4-4bbe-923c-c60f5eca843e",
@@ -122,7 +122,7 @@
         "city": "Lille",
         "zipCode": "59000",
         "legalEntity": "FRANCE",
-        "profile": "aml-flagged"
+        "profile": "restricted"
       },
       {
         "customerId": "3ecdeb9f-7280-4eb6-b535-aa71772130ae",
@@ -132,7 +132,7 @@
         "city": "Strasbourg",
         "zipCode": "67000",
         "legalEntity": "FRANCE",
-        "profile": "deceased"
+        "profile": "discontinued"
       }
     ]
   },
@@ -241,20 +241,20 @@
               "label": "clean"
             },
             {
-              "value": "namesake",
-              "label": "namesake"
+              "value": "duplicate",
+              "label": "duplicate"
             },
             {
-              "value": "aml-flagged",
-              "label": "aml-flagged"
+              "value": "restricted",
+              "label": "restricted"
             },
             {
-              "value": "deceased",
-              "label": "deceased"
+              "value": "discontinued",
+              "label": "discontinued"
             }
           ],
           "default": "clean",
-          "hint": "which branch this person is here to reach — the intake channels draw a subject by it",
+          "hint": "which branch this person is here to reach — the intake channels draw a buyer by it",
           "width": "md",
           "showWhen": null
         }
@@ -298,7 +298,7 @@
       "sample": "/api/customers/search",
       "display": "/api/customers/search",
       "caller": "intake · CustomerDirectoryClient",
-      "note": "read · the name on the claim, answered as one customer, none, or several",
+      "note": "read · the name on the order, answered as one customer, none, or several",
       "latencyMs": 0,
       "idempotency": null,
       "rules": [

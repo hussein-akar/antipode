@@ -133,8 +133,8 @@ curl -X PUT   localhost:8090/__admin/config -d '{"core":{"name":"My service"}}' 
 
 `starter` is the one to read first, because it is small enough to hold in your head. `reference` is
 the one to read when you want to know where the ceiling is: six systems whose state really moves, an
-available balance summed across two of them, a hold refused against it in a sentence, a fee that
-answers `202` now and publishes `CHARGED` later, and nine channels over REST, Kafka and AMQP —
+available stock level summed across two of them, a reservation refused against it in a sentence, a
+surcharge that answers `202` now and publishes `BILLED` later, and nine channels over REST, Kafka and AMQP —
 including an agent upload that presigns, PUTs a scan to object storage and registers the key it was
 handed. There is no JavaScript behind any of it.
 

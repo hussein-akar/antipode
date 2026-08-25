@@ -1,7 +1,7 @@
 {
-  "key": "holds",
-  "name": "Holds",
-  "sub": "holds · releases",
+  "key": "reservations",
+  "name": "Reservations",
+  "sub": "reservations · releases",
   "enabled": true,
   "behavior": null,
   "layout": {
@@ -10,16 +10,16 @@
   },
   "seed": {
     "rejectWhenInsufficientFunds": true,
-    "holds": {},
-    "holdsByIdempotencyKey": {}
+    "reservations": {},
+    "reservationsByIdempotencyKey": {}
   },
   "collections": [
     {
-      "key": "holds",
-      "label": "Holds",
-      "at": "holds",
+      "key": "reservations",
+      "label": "Reservations",
+      "at": "reservations",
       "shape": "map",
-      "id": "holdReference",
+      "id": "reservationReference",
       "newId": null,
       "value": null,
       "columns": [
@@ -38,17 +38,17 @@
       "id": "4c856196b2",
       "enabled": true,
       "method": "POST",
-      "path": "/api/holds",
-      "match": "^/api/holds$",
+      "path": "/api/reservations",
+      "match": "^/api/reservations$",
       "params": [],
-      "sample": "/api/holds",
-      "display": "/api/holds",
-      "caller": "hold · ReservationClient",
-      "note": "write · the staged attempt’s key (a tracked decision0); 422 means it would not fit",
+      "sample": "/api/reservations",
+      "display": "/api/reservations",
+      "caller": "reserve · ReservationClient",
+      "note": "write · the staged attempt’s key; 422 means it would not fit",
       "latencyMs": 0,
       "idempotency": {
         "header": "Idempotency-Key",
-        "store": "holdsByIdempotencyKey",
+        "store": "reservationsByIdempotencyKey",
         "replayStatus": 200,
         "countAttempts": true
       },
@@ -68,39 +68,39 @@
           "name": "insufficient funds",
           "when": [
             "state.rejectWhenInsufficientFunds",
-            "cents(body.amount ?? 0) > max(0, cents(services.balances.accounts[body.accountId].balance ?? services.balances.defaultBalance) - cents(services.balances.accounts[body.accountId].held ?? 0))"
+            "cents(body.amount ?? 0) > max(0, cents(services.stock.accounts[body.accountId].balance ?? services.stock.defaultBalance) - cents(services.stock.accounts[body.accountId].held ?? 0))"
           ],
           "respond": {
             "status": 422,
             "contentType": "text/plain",
-            "body": "Insufficient funds on account {{ body.accountId }}: requested {{ amount(cents(body.amount ?? 0)) }} {{ body.currency ?? \"EUR\" }}, available {{ amount(max(0, cents(services.balances.accounts[body.accountId].balance ?? services.balances.defaultBalance) - cents(services.balances.accounts[body.accountId].held ?? 0))) }} {{ body.currency ?? \"EUR\" }}"
+            "body": "Insufficient funds on account {{ body.accountId }}: requested {{ amount(cents(body.amount ?? 0)) }} {{ body.currency ?? \"EUR\" }}, available {{ amount(max(0, cents(services.stock.accounts[body.accountId].balance ?? services.stock.defaultBalance) - cents(services.stock.accounts[body.accountId].held ?? 0))) }} {{ body.currency ?? \"EUR\" }}"
           }
         }
       ],
       "respond": {
         "status": 200,
         "let": {
-          "holdReference": "{{ ref(\"HOLD\") }}"
+          "reservationReference": "{{ ref(\"RESERVATION\") }}"
         },
         "mutate": [
           {
             "op": "set",
-            "target": "services.balances.accounts[body.accountId]",
-            "when": "!has(services.balances.accounts, body.accountId) && services.balances.provisionUnknownAccounts",
+            "target": "services.stock.accounts[body.accountId]",
+            "when": "!has(services.stock.accounts, body.accountId) && services.stock.provisionUnknownAccounts",
             "value": {
-              "balance": "{{ services.balances.defaultBalance }}",
-              "held": "0.00",
-              "currency": "{{ services.balances.currency }}"
+              "balance": "{{ services.stock.defaultBalance }}",
+              "reserved": "0.00",
+              "currency": "{{ services.stock.currency }}"
             }
           },
           {
             "op": "decimalAdd",
-            "target": "services.balances.accounts[body.accountId].held",
+            "target": "services.stock.accounts[body.accountId].held",
             "value": "{{ amount(cents(body.amount ?? 0)) }}"
           },
           {
             "op": "set",
-            "target": "state.holds[holdReference]",
+            "target": "state.reservations[reservationReference]",
             "value": {
               "accountId": "{{ body.accountId }}",
               "amount": "{{ amount(cents(body.amount ?? 0)) }}",
@@ -114,24 +114,24 @@
           }
         ],
         "body": {
-          "holdReference": "{{ holdReference }}"
+          "reservationReference": "{{ reservationReference }}"
         }
       },
       "index": 0,
-      "service": "holds"
+      "service": "reservations"
     },
     {
       "id": "20b85a1606",
       "enabled": true,
       "method": "POST",
-      "path": "/api/holds/{holdReference}/release",
-      "match": "^/api/holds/([^/]+)/release$",
+      "path": "/api/reservations/{reservationReference}/release",
+      "match": "^/api/reservations/([^/]+)/release$",
       "params": [
-        "holdReference"
+        "reservationReference"
       ],
-      "sample": "/api/holds/holdreference/release",
-      "display": "/api/holds/{holdReference}/release",
-      "caller": "hold · ReservationClient",
+      "sample": "/api/reservations/holdreference/release",
+      "display": "/api/reservations/{reservationReference}/release",
+      "caller": "reserve · ReservationClient",
       "note": "write · a fresh key per call, and deliberately not deduplicated",
       "latencyMs": 0,
       "idempotency": null,
@@ -139,45 +139,45 @@
         {
           "name": "unknown hold",
           "when": [
-            "!has(state.holds, params.holdReference)"
+            "!has(state.reservations, params.reservationReference)"
           ],
           "respond": {
             "status": 404,
             "contentType": "text/plain",
-            "body": "Unknown hold {{ params.holdReference }}"
+            "body": "Unknown hold {{ params.reservationReference }}"
           }
         }
       ],
       "respond": {
         "status": 204,
         "let": {
-          "releasing": "{{ amount(min(cents(exists(body.amount) ? body.amount : state.holds[params.holdReference].remaining), cents(state.holds[params.holdReference].remaining))) }}"
+          "releasing": "{{ amount(min(cents(exists(body.amount) ? body.amount : state.reservations[params.reservationReference].remaining), cents(state.reservations[params.reservationReference].remaining))) }}"
         },
         "mutate": [
           {
             "op": "decimalSubtract",
-            "target": "services.balances.accounts[state.holds[params.holdReference].accountId].held",
+            "target": "services.stock.accounts[state.reservations[params.reservationReference].accountId].held",
             "value": "{{ releasing }}"
           },
           {
             "op": "set",
-            "target": "state.holds[params.holdReference].status",
-            "value": "{{ cents(state.holds[params.holdReference].remaining) - cents(releasing) == 0 ? \"RELEASED\" : \"PARTIALLY_RELEASED\" }}"
+            "target": "state.reservations[params.reservationReference].status",
+            "value": "{{ cents(state.reservations[params.reservationReference].remaining) - cents(releasing) == 0 ? \"RELEASED\" : \"PARTIALLY_RELEASED\" }}"
           },
           {
             "op": "decimalSubtract",
-            "target": "state.holds[params.holdReference].remaining",
+            "target": "state.reservations[params.reservationReference].remaining",
             "value": "{{ releasing }}"
           },
           {
             "op": "set",
-            "target": "state.holds[params.holdReference].releasedAt",
+            "target": "state.reservations[params.reservationReference].releasedAt",
             "value": "{{ now() }}"
           }
         ]
       },
       "index": 1,
-      "service": "holds"
+      "service": "reservations"
     }
   ]
 }
