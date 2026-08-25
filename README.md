@@ -1,6 +1,6 @@
 # Antipode
 
-![Antipode — Gain Architectural Control](assets/antipode.jpeg)
+![Antipode — Gain Architectural Control](https://raw.githubusercontent.com/hussein-akar/antipode/main/assets/antipode.jpeg)
 
 **Gain Architectural Control.** The world your service thinks is real.
 
@@ -68,9 +68,56 @@ No install step and no dependencies — Node 18+ and the source:
 node server.mjs                  # or: ANTIPODE_PORT=8091 node server.mjs
 ```
 
-`docker compose up` does the same on **http://localhost:8090** (the `antipode` service). Then open
-<http://localhost:8090/> for **the console**, and <http://localhost:8090/__admin/designer> to change
-what it is playing.
+Or the image, which is the same server with the source already in it:
+
+```bash
+docker run -p 8090:8090 -v "$PWD/antipode:/app/config" husseinakar/antipode
+```
+
+Then open <http://localhost:8090/> for **the console**, and
+<http://localhost:8090/__admin/designer> to change what it is playing.
+
+Three directories are yours and none of them are baked in: `/app/config` is the world (mount it and
+your config is a file in your repository, versioned with the service it stands in for),
+`/app/data` is the live state sown from its seeds, and `/app/behaviors` is where a behaviour pack is
+mounted. With nothing mounted it writes all three inside the container and boots to an empty map,
+which is a fine way to look around and a poor way to keep anything.
+
+It runs as uid 1000. On Linux a bind mount keeps the host's ownership, so a `config/` the designer
+has to save into must be writable by that uid — or run the container as yourself with
+`--user "$(id -u):$(id -g)"`.
+
+### Alongside your service
+
+**There is no `compose.yaml` in this repository**, on purpose. A `kafka` or `amqp` transport names
+the broker the *service under test* already runs — its compose starts it, its topics are declared
+against it, its consumers are bound to it — and a second Kafka started next to it would be an empty
+one competing for the same port. So Antipode is a service in **your** compose project, not a project
+of its own:
+
+```yaml
+  antipode:
+    image: 'husseinakar/antipode:latest'
+    ports: ['8090:8090']
+    volumes:
+      - './antipode:/app/config'                  # your world, versioned with the service
+      # - './antipode-pack:/app/behaviors/mine'   # a behaviour pack, if this repository ships one
+    extra_hosts: ['host.docker.internal:host-gateway']
+```
+
+That is the whole integration. On your network `kafka:9092` and `http://rabbitmq:15672` resolve to
+the brokers you already have, which is exactly what the defaults in `lib/` assume, so a config naming
+a transport needs telling nothing. `extra_hosts` because `core.baseUrl` defaults to
+`http://host.docker.internal:8080` — the app, on the host — and Linux needs telling.
+
+A **behaviour pack** belongs in your repository too, beside the service it stands in for, and mounts
+at `/app/behaviors/<key>` — the commented line above. It imports the server's own toolkit from inside
+the image, so there is no second checkout to arrange; see
+[behaviour packs](#behaviour-packs-where-the-config-stops).
+
+To run a *checkout* beside your service instead — while you are working on Antipode itself — swap the
+image for `image: 'node:22-alpine'` with `working_dir: /app`, `command: ['node', 'server.mjs']` and
+`- '${ANTIPODE_PATH:-../antipode}:/app'`. Nothing else changes.
 
 **The first thing to do is decide what world you want.** A fresh checkout has none: there is no
 `config/antipode.json` until the first boot writes an empty one, so the map opens with your service
@@ -801,15 +848,20 @@ changing the contract can change both in one commit:
 
 ```yaml
 antipode:
+  image: 'husseinakar/antipode:latest'
   volumes:
-    - '../antipode:/app'
     - './antipode-pack:/app/behaviors/mine'
 ```
 
-Mounted rather than pointed at, because a pack imports this server's own toolkit — `../../lib/store.mjs`,
-`../../lib/http.mjs`, `../../lib/money.mjs` — and a path that only resolves when two checkouts happen
-to sit beside each other is not a seam, it is a coincidence. (`ANTIPODE_BEHAVIOR_DIR` moves the whole
-directory elsewhere; the same reasoning applies to wherever you point it.)
+Mounted rather than pointed at, because a pack imports this server's own toolkit —
+`../../lib/store.mjs`, `../../lib/http.mjs`, `../../lib/money.mjs` — which is inside the image, one
+directory up from where the pack lands. A path that resolved only when two checkouts happened to sit
+beside each other would not be a seam, it would be a coincidence; against the image there is nothing
+to arrange. (`ANTIPODE_BEHAVIOR_DIR` moves the whole directory elsewhere; the same reasoning applies
+to wherever you point it.)
+
+That is your compose file, not this one — the same block as
+[alongside your service](#alongside-your-service), with the pack line uncommented.
 
 ### The transports, in full
 
@@ -879,6 +931,7 @@ keeps the topology it already had.
 ## Layout
 
 ```
+Dockerfile            the image: this source on a stock Node, with config/, data/ and behaviors/ left empty
 config/antipode.json  the world: the core, the systems, their endpoints and seeds, the channels
 config/history/       the last twenty documents, gitignored
 presets/              worlds you can load whole

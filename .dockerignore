@@ -1,0 +1,25 @@
+# The image carries the server; a team's own world is mounted into it at run time. Everything below
+# either belongs to whoever ran the build or belongs to somebody else entirely, and baking any of it
+# in would ship one person's checkout as everybody's default.
+
+# Somebody's live world and the twenty documents it replaced. `COPY` would otherwise pick up a local
+# `config/antipode.json` and hand every user of the image that person's six systems.
+config/
+data/
+
+# Behaviour packs belong to the products that own them and are mounted in. A pack in a local
+# checkout is somebody else's code, reviewed in somebody else's repository.
+behaviors/
+
+# Not read at run time: both pages inline their own icons, and the README's picture is GitHub's.
+assets/
+README.md
+Dockerfile
+.dockerignore
+
+.git/
+.github/
+.gitignore
+.idea/
+.DS_Store
+node_modules/
