@@ -176,7 +176,8 @@
   header .menu { position: relative; display: flex; }
   header .menu i { font-style: normal; font-size: 9px; opacity: .7; margin-left: 1px; }
   header .menu > button[aria-expanded="true"] { background: var(--sunk); border-color: color-mix(in srgb, var(--ink) 15%, var(--line)); color: var(--ink); }
-  header .sheet {
+  /* Shared with the field combos below, which drop the same sheet under an input. */
+  .sheet {
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
@@ -190,8 +191,8 @@
     animation: drop .13s ease;
   }
   @keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
-  header .sheet[hidden] { display: none; }
-  header .sheet button {
+  .sheet[hidden] { display: none; }
+  .sheet button {
     display: block;
     width: 100%;
     text-align: left;
@@ -202,9 +203,9 @@
     padding: 8px 10px;
     border-radius: var(--r-sm);
   }
-  header .sheet button:hover { background: var(--sunk); color: var(--ink); }
-  header .sheet button small { display: block; color: var(--muted); font-weight: 400; font-size: 11.5px; margin-top: 1px; }
-  header .sheet hr { border: 0; border-top: 1px solid var(--line-soft); margin: 6px 4px; }
+  .sheet button:hover { background: var(--sunk); color: var(--ink); }
+  .sheet button small { display: block; color: var(--muted); font-weight: 400; font-size: 11.5px; margin-top: 1px; }
+  .sheet hr { border: 0; border-top: 1px solid var(--line-soft); margin: 6px 4px; }
 
   /* This one leaves the page, so it is not a button and does not sit flush against the edge. */
   header .leave {
@@ -242,7 +243,7 @@
      `[hidden] { display: none }` loses to any author rule that sets `display`, whatever the
      specificity. Every chip that asked to be hidden was drawn anyway — an empty 24x8 pill in the
      drawer's head, which is what a collection (whose route moved into the body) and an endpoint
-     with no behaviour both leave behind. `.scrim`, `.drawer`, `.toast` and the header's sheet each
+     with no behaviour both leave behind. `.scrim`, `.drawer`, `.toast` and the menu sheet each
      hit this and each patched their own; this is the chips'. */
   .chip[hidden] { display: none; }
   /* A state chip says one word and a colour. The dot is what carries the colour at a glance, so the
@@ -554,8 +555,29 @@
     background-repeat: no-repeat;
     background-position: right 9px center;
   }
+  /* A text box that offers the usual answers without refusing an unusual one.
+     `<input list>` was the obvious build and the wrong one: Chrome draws its arrow only while the
+     pointer is over the field, in its own black triangle, on top of the text — and the pseudo-element
+     that would restyle it no longer exists. So the chevron is ours, it is always there, it matches
+     the pickers beside it, and what it drops is the sheet the header menu already uses. */
+  .combo { position: relative; display: flex; }
+  .combo > input { padding-right: 28px; }
+  .combo > button.arrow {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    bottom: 1px;
+    width: 25px;
+    padding: 0;
+    border: 0;
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1.5 5 5.5 9 1.5' fill='none' stroke='%23646e7c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat center;
+  }
+  .combo > button.arrow:hover { background-color: var(--sunk); }
+  .combo > .sheet { top: calc(100% + 5px); left: 0; right: 0; width: auto; }
+  .combo > .sheet button { font: 12px var(--mono); font-weight: 400; padding: 6px 8px; }
   @media (prefers-color-scheme: dark) {
-    select {
+    select, .combo > button.arrow {
       background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1.5 5 5.5 9 1.5' fill='none' stroke='%23939ead' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
     }
   }
@@ -1993,15 +2015,92 @@
   // Form pieces
   // ---------------------------------------------------------------------------------------------
 
+  /**
+   * The content types worth one click, per place the form asks for one.
+   *
+   * Not served from the schema the way the methods and the mutation verbs are: those are the
+   * server's vocabulary, and a second copy of them in here goes stale. A content type is not a
+   * vocabulary at all — the server asks only whether it says `json` or starts with `multipart/`,
+   * and puts whatever else it says on the wire verbatim. So this is a list of the ones people type,
+   * not a list of the ones that work, which is exactly why it drops down beside a text box instead
+   * of replacing it: `application/vnd.acme.order+json` has to stay typeable.
+   */
+  const CONTENT_TYPES = {
+    send: ['application/json', 'application/x-www-form-urlencoded', 'multipart/form-data', 'text/xml', 'text/plain'],
+    part: ['application/json', 'application/pdf', 'image/png', 'image/jpeg', 'text/csv', 'text/plain', 'application/octet-stream'],
+    reply: ['application/json', 'text/plain', 'text/html', 'text/xml', 'text/csv'],
+  };
+
+  /** The open sheet, if one is open: a second click anywhere, or Escape, is what closes it. */
+  let openSheet = null;
+  const closeSheet = () => {
+    if (openSheet) openSheet.hidden = true;
+    openSheet = null;
+  };
+
   function field(label, value, onChange, options = {}) {
     const input = h('input', {
       value: value ?? '',
       type: options.type ?? 'text',
       placeholder: options.placeholder ?? '',
       class: options.mono ? 'mono' : '',
+      // The suggestions live inside the `<label>`, so without this the field is announced as its
+      // name followed by every value it offers.
+      'aria-label': options.suggest ? String(label) : null,
       oninput: (event) => onChange(options.type === 'number' ? Number(event.target.value) : event.target.value),
     });
-    return h('label', { class: 'field' }, label, input, options.hint ? h('span', { class: 'hint' }, options.hint) : null);
+    return h(
+      'label',
+      { class: 'field' },
+      label,
+      options.suggest ? combo(input, options.suggest, onChange) : input,
+      options.hint ? h('span', { class: 'hint' }, options.hint) : null,
+    );
+  }
+
+  /**
+   * `options.suggest`: the usual answers, one click away, in a field that still takes any of them.
+   *
+   * A `picker` would be the smaller control and the wrong one wherever the set is open — a content
+   * type, where `application/vnd.acme.order+json` has to stay typeable. What this adds to a text box
+   * is only the shortcut, so nothing about the field changes: it is the same input, reporting the
+   * same way, whether the value was typed or picked.
+   */
+  function combo(input, choices, onChange) {
+    const sheet = h(
+      'div',
+      { class: 'sheet', hidden: true },
+      ...choices.map((choice) =>
+        h('button', {
+          type: 'button',
+          onclick: () => {
+            closeSheet();
+            input.value = choice;
+            onChange(choice);
+          },
+        }, choice),
+      ),
+    );
+    const arrow = h('button', {
+      class: 'arrow',
+      type: 'button',
+      tabindex: '-1',
+      'aria-label': 'suggestions',
+      onclick: (event) => {
+        event.stopPropagation();
+        const opening = sheet.hidden;
+        closeSheet();
+        // The caret belongs in the field either way: the arrow is a shortcut into it, not a control
+        // of its own, and a focus ring around a 25px box in the corner of an input says otherwise.
+        input.focus();
+        if (!opening) return;
+        sheet.hidden = false;
+        openSheet = sheet;
+        // The panel it drops into scrolls, so a sheet on the last field opens below the fold.
+        sheet.scrollIntoView({ block: 'nearest' });
+      },
+    });
+    return h('div', { class: 'combo' }, input, arrow, sheet);
   }
 
   function picker(label, value, choices, onChange, options = {}) {
@@ -3100,7 +3199,10 @@
           'div',
           { class: 'grid2' },
           picker('Method', channel.request.method, state.schema.methods, (value) => { channel.request.method = value; commit(false); }),
-          field('Content type', channel.request.contentType, (value) => { channel.request.contentType = value; commit(true); }, { mono: true }),
+          field('Content type', channel.request.contentType, (value) => { channel.request.contentType = value; commit(true); }, {
+            mono: true,
+            suggest: CONTENT_TYPES.send,
+          }),
         ),
         field('URL', channel.request.url, (value) => { channel.request.url = value; commit(false); }, {
           mono: true,
@@ -3208,7 +3310,10 @@
                 'div',
                 { class: 'grid2' },
                 field('Name', part.name, (value) => { part.name = value; commit(false); }, { mono: true }),
-                field('Content type', part.contentType ?? 'application/json', (value) => { part.contentType = value; commit(false); }, { mono: true }),
+                field('Content type', part.contentType ?? 'application/json', (value) => { part.contentType = value; commit(false); }, {
+                  mono: true,
+                  suggest: CONTENT_TYPES.part,
+                }),
               ),
               field('Filename', part.filename ?? '', (value) => { part.filename = value || null; commit(false); }, { mono: true, hint: 'set this and the part is sent as a file' }),
               field('Value', typeof part.value === 'string' ? part.value : JSON.stringify(part.value ?? ''), (value) => { part.value = value; commit(false); }, {
@@ -4865,7 +4970,10 @@
           'div',
           { class: 'grid2' },
           field('Status', respond.status, (value) => { respond.status = value; commit(false); }, { type: 'number' }),
-          field('Content type', respond.contentType, (value) => { respond.contentType = value; commit(false); }, { mono: true }),
+          field('Content type', respond.contentType, (value) => { respond.contentType = value; commit(false); }, {
+            mono: true,
+            suggest: CONTENT_TYPES.reply,
+          }),
         ),
         ...bodyWithSearches(service, endpoint, respond, 12),
         jsonArea('Extra headers', respond.headers, (value) => { respond.headers = value ?? {}; commit(false); }, { rows: 2, emptyAs: {} }),
@@ -5283,7 +5391,10 @@
             'div',
             { class: 'grid2' },
             field('Status', rule.respond.status, (value) => { rule.respond.status = value; commit(false); }, { type: 'number' }),
-            field('Content type', rule.respond.contentType, (value) => { rule.respond.contentType = value; commit(true); }, { mono: true }),
+            field('Content type', rule.respond.contentType, (value) => { rule.respond.contentType = value; commit(true); }, {
+              mono: true,
+              suggest: CONTENT_TYPES.reply,
+            }),
           ),
           ...bodyWithSearches(service, endpoint, rule.respond, 5),
           bindingList(service, endpoint, rule.respond, 'This rule names'),
@@ -5912,7 +6023,7 @@
     event.stopPropagation();
     setMenu(templateMenu.hidden);
   });
-  document.addEventListener('click', () => setMenu(false));
+  document.addEventListener('click', () => { setMenu(false); closeSheet(); });
   /** Each item opens a dialog, so the menu that opened it gets out of the way first. */
   const item = (id, action) => $(id).addEventListener('click', () => { setMenu(false); action(); });
 
@@ -5991,7 +6102,8 @@
       return;
     }
     if (event.key !== 'Escape') return;
-    if (!templateMenu.hidden) setMenu(false);
+    if (openSheet) closeSheet();
+    else if (!templateMenu.hidden) setMenu(false);
     else if (!$('drawer').hidden) closeDrawer();
     else if (dialog.open) closeDialog();
     else if (state.selection) { state.selection = null; renderAll(true); }
