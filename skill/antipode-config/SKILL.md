@@ -118,7 +118,8 @@ Four things in there are load-bearing and easy to get wrong:
 - **A `collection` needs `fields`**, or the console has no form to add a record with and validation
   warns. `readOnly: true` is the alternative when a collection is only ever looked at. Its `columns`
   are which of those fields the console shows as table columns, in order — a display choice, not a
-  schema; leaving it out shows them all.
+  schema; leaving it out shows the first five, so a collection with more than five fields has to name
+  the rest here to see them.
 - **A channel's prep calls are `request.steps`**, beside `body` inside `request` — not on the channel.
   A delivery carrying something the service minted needs them; most channels have none. Phase 2.3 has
   the shape.

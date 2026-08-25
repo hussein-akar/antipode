@@ -71,8 +71,9 @@ What to take from it:
 - **`collections` are the console's view of a service's state** — a table, and a form to add a row.
   `at` is the path into the state, `shape` is `map` or `list`, `id` names the identifying field.
 - **`columns` is a display choice**, a subset of `fields` in the order you want them; omitting it
-  shows them all. `fields` is what the add-form asks for, and a collection without them has no form
-  and earns a validation warning.
+  shows the first five, which is why this one names all six it wants — `fields` has seven. `fields`
+  is what the add-form asks for, and a collection without them has no form and earns a validation
+  warning.
 - **`readOnly: true`** is the honest alternative when a collection is only ever looked at.
 - Seed records are hand-written literals on purpose. Fixed ids survive `POST /__admin/reset`, so an id
   pasted into a curl still resolves after the world is reset — which is worth more than ids that look
