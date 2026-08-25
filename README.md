@@ -156,7 +156,7 @@ directory, or a `CLAUDE.md` that names one:
 | | |
 |---|---|
 | mount it at `config/antipode.json` | the server reads it on boot and on every change to its mtime |
-| `presets/{name}.json` in this checkout | then `POST /__admin/config/presets/{name}/apply` loads it by name; `?merge=true` adds it beside what is there |
+| `presets/{name}.json` in this checkout | then `POST /__admin/config/presets/{name}/apply` loads it by name; `?merge=true` adds it beside what is there, and applying **re-sows every service's seed** unless you pass `?seed=false` |
 | `PUT /__admin/config` | replace the running world now — the immediate one, and the one to be careful with |
 
 A behaviour pack's `preset.json` reaches the same shelf, but only if the directory also holds an
@@ -318,6 +318,12 @@ next to it, so `vim` and save is a working edit loop.
   `respond` is what happens when none of them do. This is where the interesting branches live — not
   found, would not fit, already exists.
 - **`latencyMs`** on the endpoint, or `delayMs` on one answer, makes it slow without a fault rule.
+- **`enabled: false`** unmounts something without deleting it, and every level takes it: a whole
+  service, one endpoint, one rule, or a channel. The card stays on the map reading `off`, an
+  unmounted route 404s like a path nobody configured, a skipped rule leaves the next one to
+  answer, and a switched-off channel refuses its own send with a 409. That is the difference
+  between it and a [fault](#fault-injection): a fault is a system behaving badly, this is a
+  system that is not there.
 
 ### The records inside a service
 
@@ -860,7 +866,8 @@ The designer is a front end for these; they are also the scripting interface.
 | `POST|PUT|DELETE /__admin/config/services/{key}/endpoints[/{id}]` | one call on it |
 | `POST /__admin/config/services/{key}/endpoints/{id}/try` | run it against a made-up request — no socket, no fault rules, no rows in the log |
 | `POST|PUT|DELETE /__admin/config/channels[/{key}]` · `/transports[/{key}]` | the other two lanes |
-| `GET /__admin/config/presets` · `POST /__admin/config/presets/{key}/apply` | the shipped worlds; `?merge=true` adds rather than replaces |
+| `GET /__admin/config/presets` · `GET /__admin/config/presets/{key}` | the shipped worlds, and one of them read without loading it |
+| `POST /__admin/config/presets/{key}/apply` | load one; `?merge=true` adds beside what is there rather than replacing, `?seed=false` keeps the state files you already have |
 | `GET /__admin/config/history` · `POST /__admin/config/history/{file}/restore` | the last twenty documents |
 | `POST /__admin/config/expression` | evaluate one expression against the live world |
 | `POST /__admin/restart` | rebind, for the one change that cannot be applied in place |
@@ -885,6 +892,7 @@ lib/engine.mjs        what answers a configured endpoint: rules, templates, muta
 lib/expr.mjs          the expression language
 lib/functions.mjs     what an expression can call
 lib/fake.mjs          invented people, places and bank details, seeded or not
+lib/invent.mjs        the inventors a field names, and the seed that makes them repeat
 lib/channels.mjs      deliveries *into* the core, and the raw call
 lib/collections.mjs   the records inside a service's state, and the routes over them
 lib/transports.mjs    one way to send down a configured Kafka, AMQP or HTTP transport
