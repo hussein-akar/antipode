@@ -237,8 +237,9 @@ It is `console.html`, served from disk on each request, so editing it needs no r
 
 ## The environment
 
-Everything in the table below is also a field in the config, and the config is the better place for
-it — these stay because a container is sometimes the only thing you can reach.
+Where a config field says the same thing, the config is the better place for it — the port, the
+brokers, the credentials. These stay because a container is sometimes the only thing you can reach,
+and because the paths below name where the document itself lives, which the document cannot.
 
 | Variable | Default | |
 |---|---|---|
@@ -247,11 +248,15 @@ it — these stay because a container is sometimes the only thing you can reach.
 | `ANTIPODE_CONFIG_DIR` | `./config` | where `history/` is kept |
 | `ANTIPODE_DATA_DIR` | `./data` | where live state is written |
 | `ANTIPODE_BEHAVIOR_DIR` | `./behaviors` | the packs to load |
+| `ANTIPODE_REQUEST_LOG_LIMIT` | the config's `server.requestLogLimit` | wins over it, the way the port does |
 | `ANTIPODE_RABBIT_URL` | `http://rabbitmq:15672` | the fallback for an `amqp` transport that names none |
-| `ANTIPODE_RABBIT_USER` / `ANTIPODE_RABBIT_PASS` | `myuser` / `secret` | matches `compose.yaml` |
+| `ANTIPODE_RABBIT_USER` / `ANTIPODE_RABBIT_PASS` / `ANTIPODE_RABBIT_VHOST` | `myuser` / `secret` / `/` | the same, for the credentials |
 | `ANTIPODE_KAFKA_BROKER` | `kafka:9092` | the fallback for a `kafka` transport that names none |
-| `ANTIPODE_APP_URL` | `http://host.docker.internal:8080` | the fallback for `core.baseUrl` |
-| `ANTIPODE_S3_CONNECT` | `host.docker.internal:9000` in compose | where to reach the object storage the app's presigned URLs name; unset, the URL's own host |
+
+**Two things that look like they belong here and do not.** `core.baseUrl` defaults to
+`http://host.docker.internal:8080` and an `s3` transport's `connect` defaults to the signed URL's own
+host — both are config fields with no environment override, so a container that has to reach the app
+or an object store somewhere else says so in the document.
 
 ## Configuring a world
 
@@ -904,11 +909,12 @@ and the console hides the cards that post to them. See the pack's own README for
 
 | | |
 |---|---|
+| `GET /__admin/health` | what it is playing right now: the core's name, every service and channel key, and the packs this config uses. Its `port` is the **configured** one, so a container started with `ANTIPODE_PORT` is answering somewhere this field does not say |
 | `GET /__admin/state` · `GET|PUT /__admin/state/{system}` | read / replace state |
 | `GET|POST /__admin/state/{system}/{collection}` | [the records in one part of it](#the-records-inside-a-service), and adding one |
 | `PUT|DELETE /__admin/state/{system}/{collection}/{id}` | one record |
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to the seed that service carries in the config |
-| `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, last 1000 by default — `server.requestLogLimit`). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery goes in, not when it comes back, so what the app does answering it can never be logged first; until it answers the row reads `"status": null`, which is a delivery still inside the app |
+| `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, the last 1000 — `server.requestLogLimit`, which takes effect on save and trims the log to it there and then; both shipped presets ask for 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery goes in, not when it comes back, so what the app does answering it can never be logged first; until it answers the row reads `"status": null`, which is a delivery still inside the app |
 | `GET /__admin/stats` | the numbers alone: `in`, `out`, and both per system, from counters the log's window cannot roll past |
 | `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind the console's `Reset counts` |
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |

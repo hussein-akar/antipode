@@ -42,7 +42,7 @@ import { collectionRoutes, sow } from './lib/collections.mjs';
 import { config, configFile, onChange } from './lib/config.mjs';
 import { armPending, buildBehaviorAdmin, buildServices, forgetPending } from './lib/engine.mjs';
 import { empty, html, json, readBody, text, writeResult } from './lib/http.mjs';
-import { clear, entries, push, stats } from './lib/log.mjs';
+import { clear, entries, push, setWindow, stats } from './lib/log.mjs';
 import { dataDir, forgetStore, knownStores, setSeedProvider, storeFor } from './lib/store.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -73,6 +73,9 @@ let adminRoutes = [];
 
 function rebuild(live = config()) {
   services = buildServices(live);
+  // How far back the request log can see is derived from the config like everything else here, so a
+  // document that asks for a bigger window gets one without a restart.
+  setWindow(live.server.requestLogLimit);
   adminRoutes = [...coreAdmin, ...channelRoutes(config), ...collectionRoutes(config), ...configRoutes, ...buildBehaviorAdmin(live)];
   // A service that has left the config keeps its file but loses its cached state object, so a later
   // service reusing the key does not inherit a world it never asked for.
