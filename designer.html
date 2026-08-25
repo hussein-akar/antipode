@@ -5089,6 +5089,23 @@
       },
     }, '+ Field');
 
+  /**
+   * The counterpart to `+ All fields`, and to a `+ Search` that no longer fills either table for you.
+   *
+   * Emptied rather than torn out: both of these tables mean something with no rows in them — a search
+   * with no fields is every record in the collection, an answer with no fields is `{}` — and both say
+   * so in the line that replaces the rows. Removing them one `×` at a time said the same thing six
+   * clicks slower.
+   */
+  const dropAllButton = (rows, push, title) =>
+    h('button', {
+      class: 'quiet tiny',
+      type: 'button',
+      disabled: !rows.length,
+      title,
+      onclick: () => { rows.length = 0; push(true); },
+    }, 'Remove all');
+
   const collectionChoices = (service) => service.collections.map((entry) => ({ value: entry.at, label: entry.label || entry.key }));
 
   /**
@@ -5233,7 +5250,7 @@
           ? 'declare a collection on the service first \u2014 the tables are built out of its fields'
           : !object
             ? 'the body is not an object, so there is no key to put a list under'
-            : 'a list from one of this service\u2019s collections, with the tables to shape it',
+            : 'a list from one of this service\u2019s collections, with the table to narrow it',
         onclick: () => {
           // The predicate this endpoint already says, where it says one. A search endpoint writes the
           // same condition twice — once in a rule's `when`, once in the list its body walks — and
@@ -5245,17 +5262,17 @@
             .find((match) => match && service.collections.some((entry) => entry.at === match.at));
           const match = said ?? blankMatch(service.collections[0]);
           const collection = service.collections.find((entry) => entry.at === match.at);
-          // No `$as`: `it` is what the renderer binds without one, and the alternative is guessing a
-          // singular off a collection key — a name this drawer deliberately does not let you rename.
-          const node = { $map: writeListSource({ at: match.at, rows: match.rows }) };
-          // Every field the collection declares rather than none, for the reason `blankMatch` seeds
-          // rows rather than starting empty: a `$do` of `{}` is an endpoint that answers a list of
-          // empty objects, and the author came here for the records.
-          writeProjection(node, matchFields(collection).map((name) => ({ name, from: name, empty: 'null' })));
           // Under a key that is free, so a body with something in it already keeps it.
           let key = collection.key;
           for (let n = 2; key in respond.body; n += 1) key = collection.key + n;
-          respond.body[key] = node;
+          // The plain form — the records as they are stored — and not a `$map` with every declared
+          // field already projected under it. Reshaping on the way out is a decision, and this button
+          // was making it for you: seven rows of `"lastName": "{{ it.lastName }}"` that rename
+          // nothing, on an answer nobody had looked at yet. `mapsIn` reads this shape too, so the
+          // rows are drawn either way; what it does not give you is the projection table, and an
+          // answer that really must come back under other names is a `$map` written in the box below.
+          // That is the trade — the commoner shape for free, the rarer one by hand.
+          respond.body[key] = writeListSource({ at: match.at, rows: match.rows });
           renderDrawer(service, endpoint);
           commit(false);
         },
@@ -5327,7 +5344,12 @@
       h('div', { class: 'matchcap' }, 'which records'),
       matchTable(collection, entry.list.rows, push),
       entry.list.rows.length ? null : h('div', { class: 'empty' }, 'No fields, so every record in the collection comes back.'),
-      h('div', { class: 'inline' }, addMatchField(collection, entry.list.rows, push)),
+      h(
+        'div',
+        { class: 'inline' },
+        addMatchField(collection, entry.list.rows, push),
+        dropAllButton(entry.list.rows, push, 'drop every field from the search, so every record in the collection comes back'),
+      ),
       said,
       // Absent when `$do` holds something this reader cannot account for, which leaves that half to
       // the text area while the half above stays a table.
@@ -5366,6 +5388,7 @@
                   project(true);
                 },
               }, '+ All fields'),
+              dropAllButton(projection, project, 'drop every field from the answer, so each record comes back as {}'),
             ),
           )
         : null,
