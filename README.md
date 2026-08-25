@@ -505,7 +505,7 @@ the wrong depth for the thing it exists for, since an override of `{"customer":{
 means *that one name*, not a customer with only a last name. A part that is not an object is skipped,
 so an unanswered `overrides` field does not erase the document it was going to amend.
 
-…and a key ending in `?` is **dropped** when its value renders empty, which is how an optional field
+…and a key ending in `?` is **dropped** when its value renders `null`, which is how an optional field
 stays absent rather than becoming an explicit `null` the app then has to read.
 
 ### Naming something once
