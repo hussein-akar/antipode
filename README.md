@@ -1,6 +1,6 @@
 # Antipode
 
-![Antipode — Gain Architectural Control](https://raw.githubusercontent.com/hussein-akar/antipode/main/assets/antipode.jpeg)
+![Antipode — Gain Architectural Control](assets/antipode.jpeg)
 
 **Gain Architectural Control.** The world your service thinks is real.
 
