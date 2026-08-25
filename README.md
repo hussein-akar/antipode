@@ -932,6 +932,7 @@ keeps the topology it already had.
 
 ```
 Dockerfile            the image: this source on a stock Node, with config/, data/ and behaviors/ left empty
+README.docker.md      the image's page on Docker Hub — this file is 25,000 bytes too long for it
 config/antipode.json  the world: the core, the systems, their endpoints and seeds, the channels
 config/history/       the last twenty documents, gitignored
 presets/              worlds you can load whole
