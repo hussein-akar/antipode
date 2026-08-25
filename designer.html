@@ -5197,7 +5197,72 @@
       rows,
       hint: 'a template: {{ expressions }} anywhere, {"$if":...} and {"$map":...} for branches and lists, a key ending in ? dropped when it renders empty',
     });
-    return [...bodySearches(service, endpoint, respond, body.querySelector('textarea')), body];
+    return [searchRow(service, endpoint, respond), ...bodySearches(service, endpoint, respond, body.querySelector('textarea')), body];
+  }
+
+  /**
+   * The one thing the tables cannot do: exist.
+   *
+   * `bodySearches` is a reader — it draws whatever list the body already holds — and a body holding
+   * none draws nothing, which is every endpoint from the moment it is added. Without a way to write
+   * the first one, the tables are reachable only by an author who can already hand-write the `$map`
+   * they exist to save writing. `+ Match` on the Rules tab is this button for the `when` half of the
+   * same predicate; this is the half that was missing.
+   *
+   * It heads the block rather than trailing it, for the reason the seeds put `Form` / `JSON` /
+   * `Preview` above the records they switch rather than under them: the control that makes a thing
+   * belongs at the top of the thing. Under the text area it was separated from the tables it writes
+   * by however many rows of JSON the answer happened to run to — and on a long body, off the bottom
+   * of the panel altogether, which is the last place an author who has never seen one of these
+   * tables would look for the button that draws the first. The chip on the right says what the rows
+   * under it are a view of, the way `state.customers` does over a seed.
+   */
+  function searchRow(service, endpoint, respond) {
+    // A key has to go somewhere, so a body that is a string or a list has nowhere to put one. That
+    // is a real body — a bare `"{{ filter(…) }}"` answering with the records themselves — and not a
+    // state to break the author out of here.
+    const object = !!respond.body && typeof respond.body === 'object' && !Array.isArray(respond.body);
+    return h(
+      'div',
+      { class: 'modes' },
+      h('button', {
+        class: 'quiet tiny',
+        type: 'button',
+        disabled: !service.collections.length || !object,
+        title: !service.collections.length
+          ? 'declare a collection on the service first \u2014 the tables are built out of its fields'
+          : !object
+            ? 'the body is not an object, so there is no key to put a list under'
+            : 'a list from one of this service\u2019s collections, with the tables to shape it',
+        onclick: () => {
+          // The predicate this endpoint already says, where it says one. A search endpoint writes the
+          // same condition twice — once in a rule's `when`, once in the list its body walks — and
+          // seeding the second from the first is the drift this whole feature exists to stop. Failing
+          // that, the rows `+ Match` starts from, which is the same search with nothing filled in.
+          const said = endpoint.rules
+            .flatMap((rule) => rule.when)
+            .map(readMatch)
+            .find((match) => match && service.collections.some((entry) => entry.at === match.at));
+          const match = said ?? blankMatch(service.collections[0]);
+          const collection = service.collections.find((entry) => entry.at === match.at);
+          // No `$as`: `it` is what the renderer binds without one, and the alternative is guessing a
+          // singular off a collection key — a name this drawer deliberately does not let you rename.
+          const node = { $map: writeListSource({ at: match.at, rows: match.rows }) };
+          // Every field the collection declares rather than none, for the reason `blankMatch` seeds
+          // rows rather than starting empty: a `$do` of `{}` is an endpoint that answers a list of
+          // empty objects, and the author came here for the records.
+          writeProjection(node, matchFields(collection).map((name) => ({ name, from: name, empty: 'null' })));
+          // Under a key that is free, so a body with something in it already keeps it.
+          let key = collection.key;
+          for (let n = 2; key in respond.body; n += 1) key = collection.key + n;
+          respond.body[key] = node;
+          renderDrawer(service, endpoint);
+          commit(false);
+        },
+      }, '+ Search'),
+      h('span', { style: { flex: 1 } }),
+      keyChip('respond.body', 'the tables under this row and the box under them are one body'),
+    );
   }
 
   /**
