@@ -3053,7 +3053,7 @@
         service.endpoints.length,
       ),
 
-      restOfStateBox(service),
+      seedStateBox(service),
 
       // Not a `codeBox`: the other two describe something the server acts on, and this one cannot.
       // `service.behavior` is normalised (lib/config.mjs) and counted when deciding which packs to
@@ -3421,49 +3421,62 @@
   }
 
   /**
-   * Which top-level keys of the seed a collection has already spoken for.
+   * Which collection, if any, is the whole of what a top-level key of the seed holds.
    *
-   * Only an unnested path counts. `customers` is the whole of what that collection holds, so the
-   * seeds tab on it is the whole story and the key has no business being listed here as well.
-   * `regions.de.customers` is not: `regions` holds that collection *and* whatever else is under it,
-   * and a key that is partly somebody's is still partly yours.
+   * Only an unnested path counts. `customers` is a collection and nothing else, so the row for it
+   * can say how many records it starts with and send a click to the tab that edits them.
+   * `regions.de.customers` cannot: `regions` holds that collection *and* whatever else is under it,
+   * so it stays an ordinary key, counted and edited as the JSON it is.
    */
-  const claimedByCollections = (service) =>
-    new Set(service.collections.map((collection) => String(collection.at ?? '')).filter((at) => at && !at.includes('.')));
+  const collectionsByKey = (service) =>
+    new Map(service.collections.filter((collection) => collection.at && !String(collection.at).includes('.')).map((collection) => [String(collection.at), collection]));
 
   /**
-   * In the rail: the parts of the starting world that are not records.
+   * In the rail: the world this service starts in, one line per key.
    *
-   * This was `Seed state`, and it held the whole of `data/<service>.json` as one JSON blob — every
-   * collection's records among them. Two things were wrong with that and they were the same thing
-   * twice. It was the tallest box in a 400px column, so the endpoints (which is what anybody opens
-   * a service to look at) began below the fold of a textarea. And it was the *only* way to put a
-   * customer in the starting world: an object hand-written into an array inside a blob, with the
+   * This box used to hold the whole of `data/<service>.json` as one JSON blob, and that was wrong
+   * twice over. It was the tallest thing in a 400px column, so the endpoints (which is what anybody
+   * opens a service to look at) began below the fold of a textarea. And it was the *only* way to put
+   * a customer in the starting world: an object hand-written into an array inside a blob, with the
    * fields that describe exactly that object declared a few hundred pixels above it and helping not
-   * at all. Records now start where they are declared — the collection's own `Seed` tab, built out
-   * of its own fields.
+   * at all. Records are now edited where they are declared — the collection's own `Seeds` tab, built
+   * out of its own fields — and a click on a collection's key here goes straight there.
    *
-   * What is left is what a seed holds besides records: `nextRef`, a currency, a rate table, the
-   * `comment` at the top explaining the world to the next person. Small, and genuinely no collection's
-   * business, so it keeps a box — a short one.
+   * They are still *listed* here, which is the correction to the fix. Hiding the keys a collection
+   * had spoken for left a service shipping twelve customers showing a box of one `comment`, under a
+   * heading that said `The rest of the state` and above a drawer that opened the file entire,
+   * customers and all. The records were where they belonged and the state looked like it had lost
+   * them. A seed has one shape; this is it, whoever edits each part.
    */
-  function restOfStateBox(service) {
-    const claimed = claimedByCollections(service);
-    const keys = Object.keys(service.seed ?? {}).filter((key) => !claimed.has(key));
+  function seedStateBox(service) {
+    const owner = collectionsByKey(service);
+    const keys = Object.keys(service.seed ?? {});
     const open = () => openSeed(service);
     const shown = keys.slice(0, 6);
     return listBox(
-      'The rest of the state',
+      'Seed state',
       keys.length
         ? [
             h(
               'div',
               { class: 'fieldsum' },
               ...shown.map((key) => {
-                const written = describeSeed(service.seed[key]);
+                const collection = owner.get(key);
+                // A collection's own count, rather than `describeSeed`'s: it is the number the
+                // collection row above already shows, and it is right for a map as well as a list,
+                // where the JSON answer would have been `12 keys`.
+                const started = collection ? seedRecords(service, collection).length : 0;
+                const written = collection ? (started ? started + ' seeded' : 'empty') : describeSeed(service.seed[key]);
+                const go = collection ? () => openCollection(service, collection, 'seed') : open;
                 return h(
                   'div',
-                  { class: 'item', onclick: open, title: 'edit the seed' },
+                  {
+                    class: 'item',
+                    onclick: go,
+                    title: collection
+                      ? 'the ' + (collection.label || collection.key) + ' collection starts with these \u2014 edit them on its Seeds tab'
+                      : 'edit the seed',
+                  },
                   h('b', {}, key),
                   // A `comment` key holding a paragraph is an ordinary thing for a seed to have, and
                   // a summary that takes five lines to give one is not a summary. The row clips it
@@ -3482,8 +3495,8 @@
               'div',
               { class: 'empty' },
               service.collections.length
-                ? 'Nothing but the records. Each collection starts its own on its Seeds tab \u2014 this is for the rest of a world: a running counter, a rate table, a note to the next person.'
-                : 'Nothing yet. Declare a collection above and its starting records go on its own Seeds tab; this box is for the parts of a world that are not records.',
+                ? 'An empty world. Each collection starts its records on its own Seeds tab and they are counted here; the rest goes in with + Key \u2014 a running counter, a rate table, a note to the next person.'
+                : 'An empty world. Declare a collection above and the records it starts with are counted here, alongside the parts that are not records: a running counter, a rate table, a note to the next person.',
             ),
           ],
       open,
@@ -3564,11 +3577,11 @@
    */
   let collectionTarget = null;
 
-  function openCollection(service, collection) {
+  function openCollection(service, collection, tab = 'record') {
     fieldsTarget = null;
     seedTarget = null;
     collectionTarget = { service, collection };
-    collectionTab = 'record';
+    collectionTab = tab;
     // Both back to where they started, because this is a *different* collection. Sticky within one
     // is right — you switched to JSON because JSON is what you are doing — and sticky across them is
     // how somebody who used the raw view once meets `{}` on the next collection they open instead of
