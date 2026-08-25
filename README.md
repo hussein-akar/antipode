@@ -1022,3 +1022,8 @@ curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
 
 The app times out at 5s and retries under the same key; the mock is still holding exactly one
 payment. Check with `GET /__admin/state/ledger` — `attempts` counts the resends.
+
+## Licence
+
+[Apache License 2.0](LICENSE). Permissive, with an explicit patent grant — use it, change it, ship it
+inside whatever you like, keeping the notice.

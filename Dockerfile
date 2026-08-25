@@ -12,14 +12,15 @@ FROM node:22-alpine
 LABEL org.opencontainers.image.title="Antipode" \
       org.opencontainers.image.description="A stateful stand-in for every external system your service calls, and for the channels that call it." \
       org.opencontainers.image.source="https://github.com/hussein-akar/antipode" \
-      org.opencontainers.image.documentation="https://github.com/hussein-akar/antipode#readme"
+      org.opencontainers.image.documentation="https://github.com/hussein-akar/antipode#readme" \
+      org.opencontainers.image.licenses="Apache-2.0"
 
 WORKDIR /app
 
 # Only what the server reads at run time. `assets/` is the README's — both pages inline their own
 # icons, so nothing serves it. `skill/` is here because `GET /__admin/skill` hands it to a service's
 # repository, and `presets/` because the shelf is half of what a fresh instance is for.
-COPY package.json server.mjs configure.mjs console.html designer.html ./
+COPY package.json LICENSE server.mjs configure.mjs console.html designer.html ./
 COPY lib/ ./lib/
 COPY presets/ ./presets/
 COPY skill/ ./skill/

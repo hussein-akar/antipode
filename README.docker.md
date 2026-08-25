@@ -78,3 +78,7 @@ fault injection, the admin API, and the Claude Code skill that writes a config b
 service's source — is in the repository:
 
 **<https://github.com/hussein-akar/antipode>**
+
+## Licence
+
+[Apache License 2.0](https://github.com/hussein-akar/antipode/blob/main/LICENSE).
