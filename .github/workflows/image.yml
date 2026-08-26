@@ -62,8 +62,35 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    # The last step writes a tag back. Nothing else here needs more than the default read.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
+        # Whole history, for the tags: the step at the bottom decides what to do by asking whether
+        # this version has been cut already, and a shallow clone knows about none of them.
+        with:
+          fetch-depth: 0
+
+      # The one number a human chose. It is read by nothing at runtime — `private: true`, never
+      # published to npm — so its only job is to say which version this commit is, and everything
+      # below follows from it rather than being kept in step with it by hand.
+      #
+      # `fresh` is the whole decision, made once here and obeyed twice below: is this a version that
+      # has not been released yet? Both the `:1.2.0` image tag and the `v1.2.0` git tag are the
+      # answer to that one question, so they cannot disagree — and a version tag stays put once
+      # published instead of following `main` the way `:latest` does.
+      - id: pkg
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git rev-parse "v$v" >/dev/null 2>&1; then
+            echo "v$v is already released; this push publishes :latest and nothing else"
+            echo "fresh=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v$v is new; this push releases it"
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+          fi
 
       # arm64 as well as amd64: half the people running this are doing it on a laptop, and an
       # emulated Node is slow enough to be noticed on every request.
@@ -89,6 +116,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=${{ steps.pkg.outputs.version }},enable=${{ github.ref == 'refs/heads/main' && steps.pkg.outputs.fresh == 'true' }}
 
       - uses: docker/build-push-action@v7
         with:
@@ -99,6 +127,28 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # A release is a version bumped in package.json, and this is what makes that so: the number
+      # that just went out as an image tag becomes the git tag on the commit that declared it. It
+      # runs after the push on purpose — a tag is a claim that this version was published, and a
+      # failed build should not leave one behind.
+      #
+      # A version nobody touched is not `fresh`, so this is skipped — which is almost every push.
+      # Annotated, because v1.0.0 and v1.1.0 are, which is the only reason an identity is set here.
+      #
+      # It does not re-trigger this workflow — a tag pushed with GITHUB_TOKEN deliberately starts no
+      # new run — and does not need to: the image for this commit went out in the step above. That is
+      # also why this lives here rather than in a workflow of its own, where the `v*` trigger above
+      # would never fire.
+      - name: The version in the document becomes the tag
+        if: github.ref == 'refs/heads/main' && steps.pkg.outputs.fresh == 'true'
+        env:
+          VERSION: ${{ steps.pkg.outputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "v$VERSION" -m "v$VERSION"
+          git push origin "v$VERSION"
 
       # A page written for this surface rather than README.md, which does not fit: Docker Hub caps
       # the overview at 25,000 bytes and the full README is more than twice that, so syncing it
