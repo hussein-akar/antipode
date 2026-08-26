@@ -3486,9 +3486,21 @@
     owner.asset === undefined || owner.asset === null ? 'template' : String(owner.asset).includes('{{') ? 'chosen' : 'file';
   const ASKED_BY = /^\{\{\s*values\.([A-Za-z0-9_$]+)\s*\}\}$/;
 
-  /** What a part held before a file took the box over. Parked off the config the way a switched-off
-   *  `showWhen` is: attaching a file and changing your mind should not eat the template you wrote. */
+  /** What a part held before a file took the box over — its value *and* the content type, since
+   *  attaching a file rewrites both. Parked off the config the way a switched-off `showWhen` is:
+   *  attaching a file and changing your mind should not eat the template you wrote. */
   const parkedValues = new WeakMap();
+
+  /**
+   * What a part goes back to being when the file leaves it and this page has nothing parked.
+   *
+   * A page reloaded since the file was attached has forgotten, and what came back then was an empty
+   * box on the very part that had been carrying the document — a multipart channel rendering a
+   * payload no part carries, which is the one thing that shape cannot be. `$body` is offered only
+   * when no *other* part carries it, because two parts claiming the document is a different bug.
+   */
+  const unparked = (channel, part) =>
+    channel.request.parts.some((entry) => entry !== part && entry.value === '$body') ? '' : '$body';
 
   /**
    * Point a part or a step at a file, and take the one thing that follows from it.
@@ -3677,10 +3689,22 @@
               }),
               picker('Carries', carriedBy(part), CARRIES, (value) => {
                 if (value === 'template') {
+                  // Read before `carry` takes the name away: the type it set when the file was
+                  // attached is the one worth undoing, and a type somebody typed themselves is not.
+                  const wasCarrying = assetNamed(part.asset);
+                  const parked = parkedValues.get(part);
                   carry(part, channel, 'template');
-                  if (part.value === undefined || part.value === null) part.value = parkedValues.get(part) ?? '';
+                  if (part.value === undefined || part.value === null || part.value === '') {
+                    part.value = parked?.value ?? unparked(channel, part);
+                  }
+                  if (parked) part.contentType = parked.contentType;
+                  else if (part.value === '$body' && wasCarrying && part.contentType === wasCarrying.contentType) {
+                    part.contentType = 'application/json';
+                  }
                 } else {
-                  if (part.value !== undefined && part.value !== null && part.value !== '') parkedValues.set(part, part.value);
+                  if (part.value !== undefined && part.value !== null && part.value !== '') {
+                    parkedValues.set(part, { value: part.value, contentType: part.contentType });
+                  }
                   delete part.value;
                   carry(part, channel, value);
                 }
