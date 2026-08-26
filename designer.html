@@ -708,6 +708,22 @@
   /* Raised inside the rule's sunken box: the table is a thing you edit, not another layer of frame. */
   .matchwrap { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 9px 10px 4px; margin-bottom: 9px; background: var(--card); }
   .matchwrap > .lbl { font-size: 11px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 7px; }
+  /* The key a list answers under, edited where it is named rather than hunted down in the body text.
+     Sized to its own value so it reads as the label it replaces and not as a field that wandered in,
+     and bordered only under the pointer, because a box drawn around a name says it is missing. */
+  .matchwrap > .lbl > .keyname {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink);
+    background: transparent;
+    border-color: transparent;
+    border-radius: var(--r-xs);
+    padding: 1px 5px;
+    margin-left: -5px;
+    width: auto;
+  }
+  .matchwrap > .lbl > .keyname:hover { border-color: var(--line); }
+  .matchwrap > .lbl > .keyname:focus { border-color: var(--accent); background: var(--field); }
   /* What the table writes, kept in front of whoever is filling it in — the fastest way to learn the
      expression language is to watch one being written for you. */
   .matchwrap > .said { display: block; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--faint); word-break: break-word; padding-bottom: 6px; }
@@ -5552,6 +5568,58 @@
   }
 
   /**
+   * The key this search answers under, edited where it is named.
+   *
+   * `+ Search` writes under the collection's own key, and under `customers2` when `customers` is
+   * already taken — a name that says nothing except that something else got there first. The label
+   * was a `<span>`, so the only way to give it a better one was to find it in the body text and
+   * retype it there, which is the edit this whole panel exists to save.
+   *
+   * Only where the search sits under a name: a key of an object, not an element of a list and not
+   * the whole body. `entry.path` is mutated rather than rebuilt because every table in this box
+   * resolves through it on each write — a rename that left the path behind would leave them writing
+   * into a key nothing reads.
+   */
+  function searchKey(respond, entry, textarea) {
+    const at = entry.path.slice(0, -1);
+    const held = nodeAt(respond.body, at);
+    const named = entry.path.length
+      && typeof entry.path[entry.path.length - 1] === 'string'
+      && held && typeof held === 'object' && !Array.isArray(held);
+    if (!named) return h('span', { class: 'lbl' }, pathText(entry.path));
+
+    let from = entry.path[entry.path.length - 1];
+    const input = h('input', {
+      class: 'keyname',
+      value: from,
+      size: Math.max(8, from.length),
+      title: 'what this list is called in the answer',
+      'aria-label': 'the key this list answers under',
+      oninput: (event) => {
+        event.target.size = Math.max(8, event.target.value.length);
+        const next = event.target.value.trim();
+        const parent = nodeAt(respond.body, at);
+        // A sibling of the same name is the one rename that cannot happen: the two keys would become
+        // one and the other search would be gone with nothing said. Refused per keystroke rather than
+        // reverted, so typing *through* a taken name on the way to a free one still arrives.
+        if (!next || next === from || !parent || typeof parent !== 'object' || next in parent) return;
+        // Rebuilt in order rather than deleted and re-added: a body is an answer, and the order its
+        // keys are written in is the order they come back in.
+        respond.body = setAt(respond.body, at, Object.fromEntries(
+          Object.entries(parent).map(([key, value]) => [key === from ? next : key, value]),
+        ));
+        entry.path[entry.path.length - 1] = next;
+        from = next;
+        // Corrected in place for the reason `push` does it: redrawing on every keystroke would take
+        // the caret out of the box being typed in.
+        if (textarea) textarea.value = JSON.stringify(respond.body, null, 2);
+        commit(false);
+      },
+    });
+    return h('span', { class: 'lbl' }, at.length ? pathText(at) + '.' : null, input);
+  }
+
+  /**
    * The list a `$map` walks, as the same table.
    *
    * A search endpoint says its predicate twice — once in the rule that decides *whether* there was a
@@ -5600,7 +5668,7 @@
     return h(
       'div',
       { class: 'matchwrap' },
-      h('span', { class: 'lbl' }, pathText(entry.path)),
+      searchKey(respond, entry, textarea),
       h(
         'div',
         { class: 'inline' },
