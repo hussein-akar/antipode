@@ -136,6 +136,13 @@
   details.more > .row { margin-top: 8px; }
   /* A field the channel decides for you, rather than one you left alone. */
   select:disabled { color: var(--muted); background: var(--bg); opacity: 1; cursor: not-allowed; }
+  /* Stated rather than left to the UA, so that a select showing `~ random` and a box showing
+     `~ email` are the same grey by construction and not by coincidence. The option list itself
+     stays in the ink it was: the grey is the closed box saying nobody has answered, not a verdict
+     on the choices behind it. */
+  ::placeholder { color: var(--muted); opacity: 1; }
+  select.auto { color: var(--muted); }
+  select.auto > option { color: var(--ink); }
   input[type="checkbox"] { width: auto; justify-self: start; height: 30px; }
   .w-uuid { width: 300px; }
   .w-sm { width: 96px; }
@@ -317,7 +324,13 @@
     width: 560px;
     max-width: calc(100% - 20px);
     max-height: calc(100% - 20px);
-    overflow: auto;
+    /* A column, and the body is the only part of it that scrolls. The whole panel used to, which
+       was fine while it stayed where it was put — but the title bar is the handle you drag it by
+       and the corner is the handle you size it by, and a scroll that carries either of them out of
+       the panel takes the handle with it. */
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     padding: 11px 13px 13px;
     border: 1px solid rgba(126, 166, 204, 0.38);
     border-radius: 10px;
@@ -326,7 +339,12 @@
     color: var(--ink);
   }
   section.topo .pop[hidden] { display: none; }
-  section.topo .pop-top { display: flex; align-items: baseline; gap: 9px; margin-bottom: 10px; }
+  section.topo .pop-top, section.topo .pop-foot { flex: none; }
+  section.topo #pop-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+  /* The bar you move it by. A drag anywhere else would be a drag that started on something to read,
+     type into or press — so the handle is the one strip of the panel that is none of those. */
+  section.topo .pop-top { display: flex; align-items: baseline; gap: 9px; margin-bottom: 10px; cursor: grab; user-select: none; touch-action: none; }
+  section.topo .pop.held .pop-top { cursor: grabbing; }
   section.topo .pop-top b { font-size: 13px; color: var(--tink); }
   section.topo .pop-top .sub { font-size: 11.5px; color: var(--tmuted); }
   /* Closing is furniture, so it sits in the corner every window's close sits in and is drawn like
@@ -342,9 +360,25 @@
     background: transparent;
     border: 0;
     padding: 2px 3px;
+    /* Its own, because the bar it sits in is a handle and hands the whole strip a grab cursor. */
+    cursor: pointer;
   }
   section.topo .pop-top .x:hover { color: var(--tink); filter: none; }
   section.topo .pop-foot { display: flex; justify-content: flex-end; margin-top: 11px; }
+  /* The corner you size it by, drawn where every window draws it. Out of the flow, so it sits on
+     the panel's own corner rather than after the foot — which half the panels hide. */
+  section.topo .pop .grip {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    touch-action: none;
+    opacity: 0.5;
+    background: linear-gradient(135deg, transparent 0 12px, var(--tmuted) 12px 13px, transparent 13px 16px, var(--tmuted) 16px 17px, transparent 17px);
+  }
+  section.topo .pop .grip:hover, section.topo .pop.held .grip { opacity: 1; }
   /* A channel's form has no send button of its own up here: the triangle on the card is what sends,
      and `save` is what keeps. The state and fault panels are the other way round — nothing either
      holds is a draft waiting to be kept, every button in them has already written to the server, so
@@ -637,6 +671,7 @@
       <div class="pop-foot">
         <button class="tbtn" type="button" id="pop-save" title="keep these and close — the run button on the card is what sends">Save</button>
       </div>
+      <i class="grip" aria-hidden="true" title="drag to resize"></i>
     </div>
   </div>
 </section>
@@ -2472,6 +2507,16 @@
       // put there, and still shows nothing when its author put nothing.
       const unset = field.default === '' || field.default === null || field.default === undefined;
       input.value = auto !== null && unset ? auto : field.default ?? field.options[0]?.value ?? '';
+      // And in the grey a placeholder is written in, because that is what it is. `~ random` on a
+      // select is the same statement `~ email` makes in a text box — not an answer, the absence of
+      // one — and it was the only one of the two saying it in the colour of an answer.
+      //
+      // Only the synthesised one. A config that offers `random` itself is offering a value it chose
+      // the wording of, sitting in a list beside the others; greying that would be this file having
+      // an opinion about somebody else's option.
+      const paintAuto = () => input.classList.toggle('auto', !own && input.value === INVENT);
+      input.addEventListener('change', paintAuto);
+      paintAuto();
     } else if (field.type === 'checkbox') {
       input = el('input');
       input.type = 'checkbox';
@@ -2707,6 +2752,7 @@
     channelNode(popKey)?.classList.remove('open');
     popMode = null;
     popKey = null;
+    releasePop();
     pop.hidden = true;
     paintCustom();
   }
@@ -2734,29 +2780,73 @@
     flashChannel(key);
   }
 
-  /** Beside the card it belongs to, and inside the frame — which moves, because opening a system
-   *  widens it. Cheap enough to redo on every frame of that.
+  /** The air the panel keeps between itself and the frame's edges, and the smallest anybody may
+   *  drag it down to — a panel two fields wide is a panel with its fields missing. */
+  const POP_EDGE = 10;
+  const POP_MIN_W = 260;
+  const POP_MIN_H = 120;
+
+  const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
+
+  /** Whether a hand has moved the panel, and whether a hand has sized it. Until then it belongs to
+   *  the card it was opened from and is re-hung beside it every time the map moves; after, it stays
+   *  where it was put. Both are forgotten on close, so the next card opened gets its own panel back
+   *  rather than the one before it, left where the one before it was dropped. */
+  let popPlaced = false;
+  let popSized = false;
+
+  /** How tall it would be with no cap on it: what is showing, plus whatever the body is scrolling
+   *  past. Read rather than measured by lifting the cap, so a pan that repositions it every frame
+   *  stays one read. */
+  const popWants = () => pop.offsetHeight - popBody.clientHeight + popBody.scrollHeight;
+
+  /**
+   * Put the panel somewhere, and make that somewhere legal: inside the frame, and no taller than
+   * the room left below wherever it lands.
    *
-   *  How tall it may be is part of where it is, not a constant. `max-height` in the stylesheet is
-   *  measured from the top of the frame, so a panel pinned to a card halfway down it was allowed a
-   *  whole frame's worth of height starting from halfway — and a long form (thirty fields with the
-   *  disclosure open) ran out through the bottom edge, where the section's crop took the rest of it,
-   *  save button included, with no scroll that could reach what was past the edge. So the height it
-   *  wants decides where it starts, and where it starts decides the height it gets. */
+   * How tall it may be is part of where it is, not a constant. `max-height` in the stylesheet is
+   * measured from the top of the frame, so a panel pinned to a card halfway down it was allowed a
+   * whole frame's worth of height starting from halfway — and a long form (thirty fields with the
+   * disclosure open) ran out through the bottom edge, where the section's crop took the rest of it,
+   * save button included, with no scroll that could reach what was past the edge. So the height it
+   * wants decides where it starts, and where it starts decides the height it gets — which is also
+   * what stops a drag from posting it out through the floor: a panel that would fill the frame has
+   * nowhere below the top to go, and a short one can be put anywhere down to it.
+   */
+  function placePop(left, top) {
+    const stage = pop.parentElement.getBoundingClientRect();
+    // A panel somebody has dragged the corner of was given its height on purpose, so that is the
+    // height that has to fit. One still sized by its contents is asking for what they need.
+    const height = Math.min(popSized ? pop.offsetHeight : popWants(), stage.height - POP_EDGE * 2);
+    const y = clamp(top, POP_EDGE, Math.max(POP_EDGE, stage.height - height - POP_EDGE));
+    pop.style.left = clamp(left, POP_EDGE, Math.max(POP_EDGE, stage.width - pop.offsetWidth - POP_EDGE)) + 'px';
+    pop.style.top = y + 'px';
+    pop.style.maxHeight = stage.height - y - POP_EDGE + 'px';
+  }
+
+  /** Beside the card it belongs to, and inside the frame — which moves, because opening a system
+   *  widens it. Cheap enough to redo on every frame of that. A panel that has been picked up is the
+   *  exception: it keeps the corner it was left in, and this only holds that corner in the frame. */
   function positionPop() {
     if (!popMode) return;
+    if (popPlaced) return placePop(parseFloat(pop.style.left) || POP_EDGE, parseFloat(pop.style.top) || POP_EDGE);
     const node = popNode();
     if (!node) return;
     const stage = pop.parentElement.getBoundingClientRect();
     const card = node.getBoundingClientRect();
-    // What it would be with no cap at all: its own content plus its borders. Read rather than
-    // measured by lifting the cap, so a pan that repositions it every frame stays one read.
-    const wanted = pop.scrollHeight + (pop.offsetHeight - pop.clientHeight);
-    const left = Math.min(card.right - stage.left + 16, stage.width - pop.offsetWidth - 10);
-    const top = Math.max(10, Math.min(card.top - stage.top - 6, stage.height - wanted - 10));
-    pop.style.left = Math.max(10, left) + 'px';
-    pop.style.top = top + 'px';
-    pop.style.maxHeight = stage.height - top - 10 + 'px';
+    return placePop(card.right - stage.left + 16, card.top - stage.top - 6);
+  }
+
+  /** Everything a hand did to the panel, undone: the size it was given, and the two flags that made
+   *  the size and the corner stick. Every close runs it, because the panel is one element playing
+   *  four parts — a form dropped bottom-left and sized for a table is not the shape the next card's
+   *  loop panel would have opened in. */
+  function releasePop() {
+    popPlaced = false;
+    popSized = false;
+    pop.style.width = '';
+    pop.style.height = '';
+    pop.classList.remove('held');
   }
 
   // ---- how many times ---------------------------------------------------------------------------
@@ -2921,6 +3011,7 @@
     popBody.replaceChildren();
     popMode = null;
     popKey = null;
+    releasePop();
     pop.hidden = true;
   }
 
@@ -3144,6 +3235,7 @@
     popMode = null;
     popKey = null;
     popFault = null;
+    releasePop();
     pop.hidden = true;
   }
 
@@ -3183,6 +3275,7 @@
     popBody.replaceChildren();
     popMode = null;
     popKey = null;
+    releasePop();
     pop.hidden = true;
   }
 
@@ -3401,6 +3494,77 @@
   }
   saveButton.addEventListener('click', closePop);
   document.getElementById('pop-close').addEventListener('click', closePop);
+
+  // ---- moving it, and sizing it ------------------------------------------------------------------
+  //
+  // Beside the card that opened it is the right place for the panel right up until it is over the
+  // one thing you opened it to look at — the card's own numbers, the wire into it, the system
+  // behind. And a table of twelve records is a thing you want more of than 560px. So the title bar
+  // moves it and the corner sizes it, and either gesture takes it off the card's hook: the map may
+  // pan under it afterwards and it stays where it was put. Closing puts it back on the hook.
+
+  /** A pointer held to the thing it went down on until it is let go, and the panel marked while it
+   *  is: capture is what keeps the gesture alive over the map, and the mark is what keeps the
+   *  cursor the gesture's own wherever it wanders. `start` says what one move does, or nothing if
+   *  this press was not for moving anything. */
+  function grab(node, start) {
+    node.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || event.target.closest('button')) return;
+      const step = start(event);
+      if (!step) return;
+      event.preventDefault();
+      node.setPointerCapture(event.pointerId);
+      pop.classList.add('held');
+      const stop = () => {
+        node.removeEventListener('pointermove', step);
+        node.removeEventListener('pointerup', stop);
+        node.removeEventListener('pointercancel', stop);
+        pop.classList.remove('held');
+      };
+      node.addEventListener('pointermove', step);
+      node.addEventListener('pointerup', stop);
+      node.addEventListener('pointercancel', stop);
+    });
+  }
+
+  const popTop = pop.querySelector('.pop-top');
+
+  // Where the pointer took hold of it, kept, so the panel travels with the pointer instead of
+  // jumping its own top-left corner under it.
+  grab(popTop, (event) => {
+    const box = pop.getBoundingClientRect();
+    const grabX = event.clientX - box.left;
+    const grabY = event.clientY - box.top;
+    popPlaced = true;
+    return (move) => {
+      const stage = pop.parentElement.getBoundingClientRect();
+      placePop(move.clientX - stage.left - grabX, move.clientY - stage.top - grabY);
+    };
+  });
+
+  // From the corner, so the two edges the corner does not touch stay exactly where they are. The
+  // cap is the same one `placePop` writes, so the panel stops growing at the frame rather than
+  // growing past it and being clipped back on the next pan.
+  grab(pop.querySelector('.grip'), (event) => {
+    const box = pop.getBoundingClientRect();
+    const stage = pop.parentElement.getBoundingClientRect();
+    const grabX = box.right - event.clientX;
+    const grabY = box.bottom - event.clientY;
+    popPlaced = true;
+    popSized = true;
+    return (move) => {
+      pop.style.width = clamp(move.clientX + grabX - box.left, POP_MIN_W, stage.right - POP_EDGE - box.left) + 'px';
+      pop.style.height = clamp(move.clientY + grabY - box.top, POP_MIN_H, stage.bottom - POP_EDGE - box.top) + 'px';
+    };
+  });
+
+  // The way back to the hook, for a panel dropped somewhere it turned out not to want to be.
+  popTop.addEventListener('dblclick', (event) => {
+    if (event.target.closest('button')) return;
+    releasePop();
+    positionPop();
+  });
+
   window.addEventListener('resize', positionPop);
   // Unfolding the invented fields makes the form taller after it has been placed, and a panel placed
   // for a short form keeps a short form's room. `toggle` does not bubble, so it is caught going down.
