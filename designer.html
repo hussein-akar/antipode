@@ -4920,7 +4920,14 @@
                     h('input', { type: 'checkbox', checked: entry.default === true, onchange: (event) => { entry.default = event.target.checked; commit(false); } }),
                     h('span', {}, 'on'),
                   )
-                : bareInput(entry.default ?? '', (value) => { entry.default = entry.type === 'number' ? Number(value) : value; commit(false); }, { type: entry.type === 'number' ? 'number' : 'text' }),
+                // Blank here is only blank until the line below fills it. A field that invents has no
+                // default *because* it invents, and a cell that says nothing about that is the cell
+                // this table reads as "nobody got round to it" — the same placeholder the console
+                // writes in the box itself, said where the decision is made.
+                : bareInput(entry.default ?? '', (value) => { entry.default = entry.type === 'number' ? Number(value) : value; commit(false); }, {
+                    type: entry.type === 'number' ? 'number' : 'text',
+                    placeholder: entry.invent ? '~ ' + entry.invent.as : '',
+                  }),
               /**
                * Which of these a record cannot be missing.
                *
@@ -4932,9 +4939,14 @@
                */
               (() => {
                 const said = (on) =>
-                  on
-                    ? 'required \u2014 an add with this blank is refused, and a seed record missing it is a warning'
-                    : 'optional \u2014 a record may leave this out entirely';
+                  !on
+                    ? 'optional \u2014 a record may leave this out entirely'
+                    : entry.invent
+                      // Invention runs first and the required check reads what it left — see
+                      // lib/channels.mjs. Saying "refused" of a field that fills itself would be the
+                      // tooltip describing a refusal that cannot happen.
+                      ? 'required \u2014 and it invents, so a blank fills itself here rather than being refused'
+                      : 'required \u2014 an add with this blank is refused, and a seed record missing it is a warning';
                 // `commit` rather than `redraw`: rebuilding the table would take the focus off the
                 // box that was just ticked, and nothing else on this row depends on the answer. The
                 // tooltip is the one thing that does, so it is written where it stands.

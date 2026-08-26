@@ -440,6 +440,9 @@
      is a fact about the field and not a complaint about what is currently in it. */
   label > span.lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   label span.req { color: var(--bad); margin-left: 2px; }
+  /* The same fact without the alarm. A required field that invents itself is one the send is never
+     refused for — marking it in the colour of a refusal asks for work that is already done. */
+  label span.req.auto { color: var(--muted); }
 
   /* The graph itself. Geometry is computed in the script; everything that is a *state* is here. */
   .topo .node { cursor: pointer; }
@@ -2310,6 +2313,34 @@
   }
 
   /**
+   * The answer that means "you choose" — `INVENT` in lib/invent.mjs, spelled again here.
+   *
+   * A text field says what a blank will become in its placeholder. A select has no blank to write in:
+   * it is a list of the answers there are, and "none of these, invent one" is not one of them until
+   * something puts it there. The wire form is the literal string, which the server reads as an
+   * unanswered field however many times the box has been touched since.
+   */
+  const INVENT = 'random';
+
+  /**
+   * What leaving this field alone does, as a sentence — the title on the label, where `~ oneOf` and a
+   * grey asterisk have room to say what they mean.
+   *
+   * Both marks on a field are shorthand for a rule the server holds, and neither is legible on its
+   * own: an asterisk says the send is refused and a tilde says it is not, and a field carrying both
+   * is the one worth spelling out. The order is lib/channels.mjs': invention runs first and the
+   * required check reads what it left, so `required` and `invent` together is not a contradiction,
+   * it is "the document needs one and nobody has to type it".
+   */
+  function explains(field) {
+    if (field.invent) {
+      return (field.required ? 'required, and invented if you leave it blank' : 'invented if you leave it blank') + ': ' + field.invent.as;
+    }
+    if (field.required) return 'required — nothing is sent while it is blank';
+    return '';
+  }
+
+  /**
    * A field only some of the form's other answers make sense with.
    *
    * `showWhen` is an expression over those answers — `values.documentType == "ORDER"` — and the
@@ -2401,20 +2432,46 @@
     const caption = el('span', 'lbl', field.label || field.name);
     // Marked, not enforced: the browser is not what has opinions about a payload here, and a form
     // that refuses to submit teaches you less than a server that says which field and why. What the
-    // asterisk buys is knowing *before* you press the button.
-    if (field.required) caption.append(el('span', 'req', '*'));
+    // asterisk buys is knowing *before* you press the button — which is exactly what it stops buying
+    // on a field that invents, where the send it stands in front of is one that will not be refused.
+    // Still marked there, because the document is still not a document without it, and no longer in
+    // red, because red is the colour of the refusal that cannot happen. The label's title is where
+    // the two halves are said in words.
+    if (field.required) caption.append(el('span', field.invent ? 'req auto' : 'req', '*'));
     wrap.append(caption);
-    if (field.hint) wrap.title = field.hint;
+    const title = [field.hint, explains(field)].filter(Boolean).join(' — ');
+    if (title) wrap.title = title;
 
     let input;
     if (field.type === 'select') {
       input = el('select');
+      // A select that invents needs somewhere to *show* that it does. Everything else on this form
+      // writes it in the placeholder of an empty box, which is the one thing a select has not got:
+      // it was showing a blank line, which on a field marked required reads as a question nobody has
+      // answered yet rather than one answered per delivery.
+      //
+      // So the invented answer becomes an option of its own, carrying the literal the server reads
+      // as "not answered". That it is an option and not a placeholder is the point — picking
+      // GERMANY and changing your mind is a thing you can do, where a blank first line is a state
+      // the box can only leave. A config that already offers `random` itself — the convention this
+      // one came from — keeps its own wording and simply gets selected.
+      const own = field.options.find((option) => String(option.value).trim().toLowerCase() === INVENT);
+      const auto = field.invent ? (own ? String(own.value) : INVENT) : null;
+      if (auto !== null && !own) {
+        const node = el('option', null, '~ ' + INVENT);
+        node.value = INVENT;
+        input.append(node);
+      }
       for (const option of field.options) {
         const node = el('option', null, option.label ?? option.value);
         node.value = option.value;
         input.append(node);
       }
-      input.value = field.default ?? field.options[0]?.value ?? '';
+      // A blank default is what a field that invents itself has instead of one. Everything else is
+      // left exactly as it was: a select nobody taught to fill itself in still shows what its author
+      // put there, and still shows nothing when its author put nothing.
+      const unset = field.default === '' || field.default === null || field.default === undefined;
+      input.value = auto !== null && unset ? auto : field.default ?? field.options[0]?.value ?? '';
     } else if (field.type === 'checkbox') {
       input = el('input');
       input.type = 'checkbox';
