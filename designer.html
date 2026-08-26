@@ -6511,7 +6511,9 @@
     await load('reloaded from the server');
   });
   $('btn-add-transport').addEventListener('click', () => {
-    const key = freeKey(state.config.transports, 'kafka');
+    // `kafka` is the kind it starts as, not what it is called: a key named after the kind reads as
+    // a name already chosen, and the second one you add is then `kafka-2` for no reason.
+    const key = freeKey(state.config.transports, 'transport');
     state.config.transports.push({ key, kind: 'kafka', brokers: 'kafka:9092' });
     select('transport', key);
   });
