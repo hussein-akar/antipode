@@ -130,6 +130,19 @@
     min-width: 0;
   }
   textarea { font-family: var(--mono); font-size: 12px; width: 100%; }
+  /* The files a delivery carries. A box rather than a loose row of file inputs, because what is
+     worth saying is not "pick a file" but *which slot in the document* this stands in for — the
+     body, `part 'file'`, `step 'upload'` — and that a file put here is gone the moment the page is.
+     The store is the other door, one button away. See `resolverFor` in lib/assets.mjs. */
+  .files { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .files > .cap { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }
+  .files .slot { display: grid; grid-template-columns: 152px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+  .files .slot + .slot { margin-top: 8px; }
+  .files .slot > .name { font-family: var(--mono); font-size: 11.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .files input[type="file"] { font-size: 11.5px; padding: 4px 6px; }
+  .files input.name { font-family: var(--mono); font-size: 11.5px; padding: 4px 6px; }
+  .files .held { grid-column: 2; font-size: 11.5px; color: var(--muted); }
+  .files button.keep { padding: 4px 9px; font-size: 11.5px; }
   details.more { margin-top: 10px; }
   details.more > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); user-select: none; }
   details.more > summary:hover { color: var(--ink); }
@@ -383,9 +396,14 @@
      and `save` is what keeps. The state and fault panels are the other way round — nothing either
      holds is a draft waiting to be kept, every button in them has already written to the server, so
      they have no foot; and there is no card button that means "add this record", so the state
-     panel's own forms keep theirs. */
+     panel's own forms keep theirs.
+
+     `.keep` is exempt for that second reason exactly: it is not a draft button waiting on Save, it
+     is a `POST /__admin/assets` that has already happened by the time the panel closes. Hiding it
+     here would leave the one control that makes a carried file reproducible reachable only from a
+     form nobody sees. */
   section.topo .pop.state .pop-foot, section.topo .pop.fault .pop-foot { display: none; }
-  section.topo .pop:not(.state) form button { display: none; }
+  section.topo .pop:not(.state) form button:not(.keep) { display: none; }
 
   /* How many go, and how a break answers. Neither is thirty fields, so neither is given the form
      panel's width — a 560px column holding one number reads as a form with its fields missing. */
@@ -763,6 +781,21 @@
    */
   const CONFIG = await fetch('/__admin/config').then((response) => response.json());
   const HEALTH = await fetch('/__admin/health').then((response) => response.json()).catch(() => ({ packs: [] }));
+
+  /**
+   * Which files each channel's document names — the slots this page offers a file for.
+   *
+   * Read off `/__admin/channels` rather than worked out here from `CONFIG`, which holds everything
+   * needed to work it out. `assetsOf` in lib/channels.mjs is the answer: it walks the body, the
+   * parts, the steps and the `assetBase64('…')` inside a template, and the same walk is what
+   * `validate()` warns from. A second copy of it in the browser would drift, and the shape it would
+   * drift into is a box offering a slot for a file no delivery asks for — or, worse, a channel that
+   * carries a document and shows nowhere to put one.
+   */
+  const CARRIES = await fetch('/__admin/channels')
+    .then((response) => response.json())
+    .then((body) => Object.fromEntries(body.channels.map((channel) => [channel.key, channel.carries ?? []])))
+    .catch(() => ({}));
 
   /** Where a human reads the core's answers from: inside Docker it is a different host, and a link to
    *  `host.docker.internal` is one the reader's own browser cannot follow. */
@@ -1175,6 +1208,7 @@
       // The ceiling on one press of the triangle. The server clamps to it either way; the console
       // holds it so the loop panel can refuse to offer a number the server would quietly cut down.
       maxCount: Number(channel.maxCount) || 5000,
+      carries: CARRIES[channel.key] ?? [],
     }));
 
   const SERVICES = CONFIG.services
@@ -2700,6 +2734,152 @@
     return body;
   }
 
+  /**
+   * A file's bytes as base64, the way a browser can actually produce them.
+   *
+   * A data URL rather than `arrayBuffer()`, because the obvious next line after an ArrayBuffer is
+   * `btoa(String.fromCharCode(...new Uint8Array(buf)))` and that is an argument list a megabyte
+   * long — every engine throws on it, at a size a scan reaches immediately. `readAsDataURL` does the
+   * encoding itself and the prefix comes off with a split.
+   */
+  const base64Of = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read ' + file.name));
+      reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+      reader.readAsDataURL(file);
+    });
+
+  const inKb = (bytes) => (bytes < 1024 ? bytes + ' B' : bytes < 1048576 ? (bytes / 1024).toFixed(0) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB');
+
+  /**
+   * The files this send carries — attached to the request, and written down nowhere.
+   *
+   * A channel that names a file used to have exactly one way to get one: upload it to the store,
+   * which is a decision — the file lands in `config/assets/`, beside the config, in somebody's
+   * repository. That is the right home for a document the world is *made of* and much too much
+   * ceremony for finding out whether the intake endpoint takes a PDF at all. So a delivery may carry
+   * its own bytes, and this is the box that attaches them: they go in the request, the server holds
+   * them for the length of one run, and nothing touches the disk.
+   *
+   * One slot per name the document uses, because that is what a file here *is* — a stand-in for
+   * `order.pdf` on this delivery, whatever the file is called on the disk it came off. A slot whose
+   * name is a template (`{{ values.scan }}`) is the one case this page cannot label, since which
+   * file it wants is an answer the form gives per delivery; there the name is typed.
+   *
+   * **Keep** is the other half. A run carrying its own files reports that it did and says the seed
+   * will not replay them — so the button that makes it reproducible is the one right next to the
+   * thing that isn't, and it is the plain `POST /__admin/assets` that was always there.
+   */
+  function filesBox(channel) {
+    const box = el('div', 'files');
+    box.append(el('span', 'cap', 'Files — carried by this send, and not kept'));
+    const slots = [];
+
+    /**
+     * One name and the file standing in for it.
+     *
+     * A literal name is a fact about the document and is shown as one. A template is a question the
+     * form answers per delivery, so the only honest control is a box to type the name in — and one
+     * box is not enough: `oneOf` over three options picks a different one on every delivery, so a
+     * run of two hundred wants all three attached or it fails on the first name nobody brought.
+     * A template row therefore grows another the moment it is filled, and the empty one at the
+     * bottom is the offer to add the next.
+     */
+    function addSlot(carry, after) {
+      const slot = el('div', 'slot');
+      const where = carry.embedded ? 'read by ' + carry.where : 'on ' + carry.where;
+
+      let name;
+      if (carry.template) {
+        name = el('input');
+        name.type = 'text';
+        name.className = 'name';
+        name.placeholder = 'order.pdf';
+        name.title = carry.asset + ' ' + where + ' — which file that is, is an answer the form gives, so name each one you are attaching.';
+      } else {
+        name = el('span', 'name', carry.asset);
+        name.title = where + '. A file chosen here is sent as ' + carry.asset + ', whatever it is called on disk.';
+      }
+
+      const pick = el('input');
+      pick.type = 'file';
+      const held = el('span', 'held');
+      held.hidden = true;
+      const keep = el('button', 'ghost keep', 'Keep');
+      keep.type = 'button';
+      keep.hidden = true;
+      keep.title = 'Put this file in the store, so the config sends it on its own next time';
+
+      const named = () => (carry.template ? name.value.trim() : carry.asset);
+      const entry = { carry, pick, named };
+
+      let grew = false;
+      const filled = () => {
+        const file = pick.files?.[0];
+        held.hidden = !file;
+        keep.hidden = !file;
+        held.textContent = file ? file.name + ' · ' + inKb(file.size) + ' · this delivery only' : '';
+        // Once, and only for a row that has both halves: a template row growing a sibling per
+        // keystroke would be a column of empty boxes by the time the name was typed.
+        if (carry.template && file && named() && !grew) {
+          grew = true;
+          addSlot(carry, slot);
+        }
+      };
+      pick.addEventListener('change', filled);
+      name.addEventListener('input', filled);
+
+      keep.addEventListener('click', async () => {
+        const file = pick.files?.[0];
+        const as = named();
+        if (!file) return;
+        if (!as) {
+          held.hidden = false;
+          held.textContent = 'Name the file first — the store keeps it under the name the document asks for';
+          return;
+        }
+        keep.disabled = true;
+        try {
+          await send('POST', '/__admin/assets', { name: as, base64: await base64Of(file) });
+          // Cleared rather than left sitting there: the file is in the store now, so the next send
+          // finds it without carrying it, and a chip still reading "this delivery only" would be a
+          // lie about the send that follows.
+          pick.value = '';
+          held.textContent = as + ' is in the store — this channel sends it on its own now';
+          keep.hidden = true;
+        } finally {
+          keep.disabled = false;
+        }
+      });
+
+      slot.append(name, pick, keep, held);
+      if (after) after.after(slot);
+      else box.append(slot);
+      slots.push(entry);
+      return slot;
+    }
+
+    for (const carry of channel.carries) addSlot(carry, null);
+
+    /** What goes in the request, read at the moment Send is pressed rather than held from the pick:
+     *  a megabyte of base64 kept in a closure for every open form is a page that gets heavier the
+     *  longer it is left open, for files most of which are never sent. */
+    const read = async () => {
+      const files = {};
+      for (const slot of slots) {
+        const file = slot.pick.files?.[0];
+        if (!file) continue;
+        const as = slot.named();
+        if (!as) throw new Error('A file is attached for ' + slot.carry.asset + ' with no name — type the name the document asks for.');
+        files[as] = await base64Of(file);
+      }
+      return Object.keys(files).length ? files : undefined;
+    };
+
+    return { box, read };
+  }
+
   function buildChannelForm(channel) {
     const form = el('form');
     form.id = 'f-channel-' + channel.key;
@@ -2736,6 +2916,11 @@
       if (moreWide.childElementCount) box.append(moreWide);
       form.append(box);
     }
+    // After everything the document is made of and before the button, for the reason the overrides
+    // box is above it too: a file attached here is one of the things this press sends.
+    const files = channel.carries.length ? filesBox(channel) : null;
+    if (files) form.append(files.box);
+
     // Last, always. It used to sit at the end of the first row, which put "Send" above the overrides
     // box on any channel that had one — a button before the last thing it sends.
     const go = el('div', 'row');
@@ -2747,11 +2932,16 @@
     form.addEventListener('input', () => applyShowWhen(channel.fields, form));
     applyShowWhen(channel.fields, form);
 
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
       let body;
       try {
         body = channelBody(channel, Object.fromEntries(new FormData(form)), form);
+        // Read at the press and inside the same try as the answers: a file that will not read is the
+        // same kind of mistake as a field that is not JSON, and belongs in the same sentence in the
+        // same place. `files` is a run option rather than an answer — see RESERVED in lib/channels.mjs.
+        const carried = files ? await files.read() : undefined;
+        if (carried) body.files = carried;
       } catch (e) {
         statusEl.textContent = 'not sent';
         statusEl.className = 'bad';

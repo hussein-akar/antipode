@@ -698,7 +698,8 @@ control somebody can use without reading the config. `POST /__admin/channels/{ke
 `{"count": 200}` sends two hundred, and the template is rendered **per delivery** with `i` in scope,
 so that is two hundred different messages rather than one message sent two hundred times, which no
 idempotency guard would accept and no listener would show you anything interesting about.
-`{"dryRun": true}` renders them and sends nothing.
+`{"dryRun": true}` renders them and sends nothing, and `{"files": {…}}` hands the run a document to
+carry without keeping it — see [the files a delivery carries](#the-files-a-delivery-carries).
 
 A channel's expressions also see `services` — every service's state, read-only — so a delivery can
 name somebody who genuinely exists rather than dead-ending on the first lookup the app makes.
@@ -863,6 +864,39 @@ Files are written the moment they arrive rather than on save, because they are n
 document — the config would otherwise carry megabytes of base64 into every archive under
 `config/history/`. They are gitignored for the same reason `config/antipode.json` is, and a preset
 cannot carry one, being a single JSON file.
+
+**Or send one without keeping it.** Everything above is about a file the world is *made of*, and it
+is a lot of ceremony for finding out whether the intake endpoint takes a PDF at all. So a delivery
+may carry its own bytes instead — `files` beside the answers, a name to base64:
+
+```bash
+curl -X POST localhost:8090/__admin/channels/scan-upload \
+  -H 'Content-Type: application/json' \
+  -d '{ "values": { "reference": "PO-2214" }, "files": { "order.pdf": "JVBERi0xLjQK…" } }'
+```
+
+Every place a name works, this works: a part, a step, the request itself, and `assetBase64('…')`
+inside a payload. It is an overlay for the length of one run — consulted before the store, never
+written to it, and a file of that name already in `config/assets/` is left exactly as it was.
+
+In the console, a channel that names a file grows a **Files** box on its form: one slot per name the
+document uses, and a file picked for `order.pdf` is sent as `order.pdf` whatever it is called on your
+disk. A slot whose name is a template is the one this cannot label — which file it wants is an answer
+the form gives — so the name is typed there, and the row grows another for the next one.
+
+The run reports it, and this is the part that matters:
+
+```json
+"ephemeral": {
+  "files": ["order.pdf"],
+  "note": "Carried with this request rather than out of config/assets/ — seed 'zrrwxo8h' replays the answers, not the files."
+}
+```
+
+The seed is a promise that a run comes back identically, and files handed to one request are the one
+thing it does not cover. So the result says so, the log row says so, and **Keep** beside the file in
+the console is the `POST /__admin/assets` that makes it stop being true. Ephemeral is the try; the
+store is what a colleague gets when they clone the repository.
 
 **The name is a template**, which is what makes a run of two hundred worth sending. Put the choice in
 the form and let it invent:

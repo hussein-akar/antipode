@@ -368,7 +368,8 @@ it did not ask. Operators only, no functions.
   `value` here anyway. A config you generate is read on a machine whose `config/assets/` you have
   never seen, and a part naming a file that is not there fails that delivery; the inline PDF above
   works everywhere and whoever wants a real scan attaches one in the designer, which rewrites this
-  part for them. The same key exists on a step, for the upload half of a presigned flow, and on
+  part for them — or picks one in the console's **Files** box, which carries it for that send only
+  and leaves the config alone. Neither is yours to arrange: write `value`. The same key exists on a step, for the upload half of a presigned flow, and on
   `request` itself — an operation whose whole body is a document, `POST /api/scans` as
   `application/pdf` with no JSON around it, is a channel with `"asset"` beside its `contentType` and
   no `parts` at all.
