@@ -1,4 +1,4 @@
-# Five configs that already work
+# Six configs that already work
 
 Every file here is lifted verbatim out of a world that runs — the `reference` preset — rather than
 written to illustrate a point. That matters more than it sounds: config that has never been loaded
@@ -23,6 +23,7 @@ curl -X POST localhost:8090/__admin/config/presets/reference/apply   # and then 
 | `service-with-collections.json` | somebody needs to see and edit a system's world in the console |
 | `channel-presigned-upload.json` | a delivery carries something the service itself minted |
 | `channel-drawn-from-state.json` | a delivery has to name somebody who genuinely exists |
+| `channel-carries-a-file.json` | a delivery has to carry an actual file, not a description of one |
 
 ---
 
@@ -119,3 +120,34 @@ What to take from it:
 - **`i` is in scope per delivery.** Walking a list by `i % len(list)` gives a run of five deliveries
   five *different* records; `pick()` gives five draws, which collide about as often as you would
   expect and produce duplicates the service is right to refuse.
+
+---
+
+## `channel-carries-a-file.json` — a delivery that carries a document
+
+Everything else here sends JSON. This one sends a multipart request whose second part *is* a PDF,
+taken out of the asset store by name.
+
+It is the one example with a prerequisite, and that is the first thing to take from it:
+
+- **`asset` names a file; it does not contain one.** The bytes live in `config/assets/`, and a preset
+  is a single JSON document that cannot carry them — which is why this channel ships pointing at an
+  `order.pdf` that is not there yet. Add one under that name (drop it on the console's **Files** box,
+  or `curl -T order.pdf localhost:8090/__admin/assets/order.pdf`) and it sends. Leave it and the
+  delivery **fails naming the file it wanted**, rather than sending a part containing `null` — which
+  is the behaviour you want the first time a template gets a filename wrong.
+- **Or hand the bytes to one run and keep nothing:** `files` beside the answers, a name to base64.
+  It is an overlay for the length of that request — consulted before the store, never written to it —
+  and the result says so, because the seed that replays a run's answers does not cover its files.
+- **`asset` and `filename` are different questions.** `asset` is which bytes leave the store;
+  `filename` is what the receiving app is told the document is called. Here they happen to be the
+  same answer, and a channel that renames a scan on the way out is why they are two keys.
+- **The name is a template**, which is what makes `count=200` worth sending: `invent: oneOf` over the
+  field's own options draws a different document per delivery, reproducibly from the run's seed. Two
+  hundred deliveries of one empty PDF exercise nothing the first one did not.
+- **No `transports[]` entry.** Unlike `channel-presigned-upload.json`, this one sends over plain HTTP
+  and connects to nothing, so it is a `channels[]` entry on its own.
+
+For a file that has to travel *inside* a JSON payload rather than beside it as a part —
+`{ "filename": …, "contentBase64": … }` on a Kafka record, say — the part is no use and
+`{{ assetBase64('order.pdf') }}` is the way in. Same store, same failure when it is missing.

@@ -2584,6 +2584,93 @@
       "maxCount": 5000
     },
     {
+      "key": "scan-upload",
+      "name": "Scan upload",
+      "sub": "REST multipart · a file out of the store",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 594
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{ core.baseUrl }}/api/intake/scan/upload",
+        "contentType": "multipart/form-data",
+        "headers": {},
+        "body": {
+          "externalReference": "{{ values.externalReference }}",
+          "filename": "{{ values.scan }}"
+        },
+        "parts": [
+          {
+            "name": "data",
+            "contentType": "application/json",
+            "value": "$body"
+          },
+          {
+            "name": "file",
+            "filename": "{{ values.scan }}",
+            "contentType": "application/pdf",
+            "asset": "{{ values.scan }}"
+          }
+        ]
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "scan",
+          "label": "scan",
+          "type": "select",
+          "options": [
+            {
+              "value": "order.pdf",
+              "label": "order.pdf"
+            },
+            {
+              "value": "invoice.pdf",
+              "label": "invoice.pdf"
+            },
+            {
+              "value": "delivery-note.pdf",
+              "label": "delivery-note.pdf"
+            }
+          ],
+          "default": "",
+          "hint": "blank draws one per delivery, which is what makes a run of two hundred worth sending. The bytes are not in this preset — a config cannot carry them — so add one under this name (drop it on the Files box, or curl -T order.pdf localhost:8090/__admin/assets/order.pdf) or hand it to the run. Nothing there yet is a delivery that fails and names the file it wanted.",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "externalReference",
+          "label": "file number",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one; the scan is named after it, and pinning it is how you send the same document twice",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "PO"
+            }
+          }
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
       "key": "custom",
       "name": "Custom call",
       "sub": "any method · any path",
@@ -2593,7 +2680,7 @@
       "generator": null,
       "layout": {
         "x": 24,
-        "y": 594
+        "y": 661
       },
       "request": {
         "method": "POST",

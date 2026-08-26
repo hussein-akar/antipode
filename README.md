@@ -872,7 +872,7 @@ may carry its own bytes instead — `files` beside the answers, a name to base64
 ```bash
 curl -X POST localhost:8090/__admin/channels/scan-upload \
   -H 'Content-Type: application/json' \
-  -d '{ "values": { "reference": "PO-2214" }, "files": { "order.pdf": "JVBERi0xLjQK…" } }'
+  -d '{ "values": { "externalReference": "PO-2214" }, "files": { "order.pdf": "JVBERi0xLjQK…" } }'
 ```
 
 Every place a name works, this works: a part, a step, the request itself, and `assetBase64('…')`
