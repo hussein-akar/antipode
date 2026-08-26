@@ -1113,12 +1113,24 @@
 
   /* ---- a form's fields, one row each ---------------------------------------------------------
      The column headings are stated once at the top instead of four labels per field, which is what
-     turned eight fields into a page of scrolling in a 400px rail. */
-  .fieldrows { display: grid; gap: 7px; }
-  .fieldrows > .head,
-  .fieldrows > .row {
+     turned eight fields into a page of scrolling in a 400px rail.
+
+     One template, measured once. The head and the rows each used to lay out their own copy of it,
+     and a copy is not the same width twice: the head's last cell is empty where a row's holds
+     Up/Down/Remove, so the head had that much slack to hand back to its `fr` columns and every
+     heading sat right of the cell it names — far enough by the end of the row that `req`, three
+     characters over a checkbox, stood above `hint`. The rows are subgrids of the one template, so
+     a column is measured from every cell in it, heading included. */
+  .fieldrows {
     display: grid;
     grid-template-columns: 1.05fr 0.8fr 1.05fr 0.95fr auto 1.35fr auto;
+    gap: 7px 8px;
+  }
+  .fieldrows > .head,
+  .fieldrows > .row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
     gap: 8px;
     align-items: center;
   }
