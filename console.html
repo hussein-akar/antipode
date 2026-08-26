@@ -1219,7 +1219,7 @@
   }
 
   const CH = { x: 24, w: 214, h: 52, top: 58, gap: 15, adhoc: 16 };
-  const SV = { x: 766, w: 280, h: 64, top: 30, gap: 16 };
+  const SV = { x: 766, w: 280, h: 64, top: 30, gap: 16, pad: 31 };
 
   /**
    * The controls on the right of a card, and where they leave off.
@@ -1247,6 +1247,10 @@
 
   /** Where a call card's two top lines have to stop: its buttons sit at the same height as them. */
   const KID_WIDTH = textRight(KID.w, 2) - KID.pad;
+  /** The same for a system's card: its name and whatever its second line is saying both run from
+   *  the lamp to the three buttons. The count shares the first line and takes its own share out
+   *  again — see `paintTelemetry`. */
+  const SV_WIDTH = textRight(SV.w, 3) - SV.pad;
   /**
    * The camera. Opening a system *widens* the frame to make room for its calls rather than panning
    * across to them: panning pushed the channels off the left edge, and the channels are the buttons
@@ -1419,9 +1423,9 @@
       '<g class="node svc" data-svc="' + s.key + '" transform="translate(' + svX(i) + ',' + svY(i) + ')">' +
       '<rect class="card" width="' + SV.w + '" height="' + SV.h + '" rx="12"/>' +
       '<circle class="led" cx="17" cy="' + SV.h / 2 + '" r="4.5"/>' +
-      '<text class="nm" x="31" y="27">' + s.name + '</text>' +
+      '<text class="nm" x="' + SV.pad + '" y="27">' + s.name + '</text>' +
       '<text class="tel" x="' + textRight(SV.w, 3) + '" y="27" text-anchor="end" id="count-' + s.key + '"></text>' +
-      '<text class="tel" x="31" y="45" id="tel-' + s.key + '">' + s.sub + '</text>' +
+      '<text class="tel" x="' + SV.pad + '" y="45" id="tel-' + s.key + '">' + s.sub + '</text>' +
       '<title>' + s.key + ' — ' + ENDPOINTS[s.key].length + ' endpoint' + (ENDPOINTS[s.key].length === 1 ? '' : 's') +
       '. Click to see them; the first button opens what it holds, the power button breaks the whole ' +
       'system, the clock makes it slow.</title>' +
@@ -1446,6 +1450,15 @@
     fitText(card.querySelector('.nm'), channel.name, chText(channel), clipEnd);
     fitText(card.querySelector('.sb'), channel.sub, chText(channel), clipEnd);
   }
+  // And a system's, which has the same two lines and had neither trim. It is described by whoever
+  // wrote the config too, and these descriptions are the longest strings on the map: a system
+  // pointing at three config keys ran its second line clean off its own card, across the gap and
+  // under the calls of whichever system was open.
+  for (const service of SERVICES) {
+    const card = svg.querySelector('[data-svc="' + service.key + '"]');
+    fitText(card.querySelector('.nm'), service.name, SV_WIDTH, clipEnd);
+    fitText(document.getElementById('tel-' + service.key), service.sub, SV_WIDTH, clipEnd);
+  }
 
   const pulseLayer = document.getElementById('topo-pulses');
   const kidLayer = document.getElementById('topo-kids');
@@ -1456,19 +1469,35 @@
   const sparkBars = [...document.getElementById('topo-spark').children];
   const nodeFor = (key) => svg.querySelector('[data-svc="' + key + '"]');
   const edgeFor = (key) => document.getElementById('edge-out-' + key);
-  const kidFor = (index) => kidLayer.querySelector('[data-ep="' + index + '"]');
+  const kidFor = (endpoint) =>
+    kidLayer.querySelector('[data-of="' + endpoint.service + '"][data-ep="' + endpoint.index + '"]');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---- opening a system ----------------------------------------------------------------------
 
-  let openKey = null;
+  /**
+   * Which systems have their calls out. A set rather than a key, because the question the map is
+   * usually being asked is a comparison — *which of these two did the app talk to, and in what
+   * order* — and a second card that closed the first answered it one half at a time, from memory.
+   * Every open system keeps its own fan; they share the one column and are stacked to fit.
+   */
+  const openKeys = new Set();
+
+  /** The wire one call hangs on, named for where the call lives rather than for the call itself:
+   *  an endpoint's own id carries its regex, and a regex is not a fragment reference an `<mpath>`
+   *  can follow. Named rather than numbered so it survives a restack: a wire keeps a queue of dots
+   *  still to leave, and a number handed to a different call mid-flight would send them there. */
+  const kidWire = (endpoint) => 'kid-wire-' + endpoint.service + '-' + endpoint.index;
+
+  /** The air between one system's stack of calls and the next one's, in the shared column. */
+  const STACK_GAP = 26;
 
   /** The path as the card says it: the app's own prefix is on every one of them and says nothing. */
   const kidPath = (endpoint) => endpoint.path.replace(/^\/api/, '');
 
   /** One call: what it is, who makes it, and how it has gone so far. */
   const kidMarkup = (endpoint, y) =>
-    '<g class="kid" data-ep="' + endpoint.index + '" transform="translate(' + KID.x + ',' + round(y) + ')">' +
+    '<g class="kid" data-of="' + endpoint.service + '" data-ep="' + endpoint.index + '" transform="translate(' + KID.x + ',' + round(y) + ')">' +
     '<rect class="card" width="' + KID.w + '" height="' + KID.h + '" rx="11"/>' +
     '<circle class="led" cx="16" cy="29" r="4.5"/>' +
     '<text class="ep-call" x="' + KID.pad + '" y="22">' + endpoint.method + ' ' + kidPath(endpoint) + '</text>' +
@@ -1493,46 +1522,121 @@
   }
 
   /**
-   * Open one system's calls, or close the one that is open.
+   * Where every open system's calls sit, all of them in the one column.
+   *
+   * A system's calls want to be centred on the card they came from — that is what makes the wire
+   * read as a fan rather than as a list that happens to be near it. Two systems opened at once
+   * want overlapping room, so the stacks are placed where they would like to be, pushed down off
+   * each other, and pulled back up as a block if the bottom one has left the frame. They are
+   * handled in the order their cards sit in the lane and never swap: a stack that jumped its
+   * neighbour would send its wire across the other's to get there.
+   */
+  function stacks() {
+    const open = SERVICES
+      .map((service, index) => ({ key: service.key, index, endpoints: ENDPOINTS[service.key] ?? [] }))
+      .filter((group) => openKeys.has(group.key) && group.endpoints.length)
+      .sort((a, b) => svY(a.index) - svY(b.index));
+    for (const group of open) {
+      group.span = group.endpoints.length * KID.h + (group.endpoints.length - 1) * KID.gap;
+      group.top = svY(group.index) + SV.h / 2 - group.span / 2;
+    }
+    // Down off each other from the top edge, then up off the bottom edge, then down off the top
+    // once more — the last pass only matters when the open systems hold more calls between them
+    // than the frame is tall, and then it is the frame that gives way rather than the column.
+    const settle = (from) => {
+      let floor = from;
+      for (const group of open) {
+        group.top = Math.max(group.top, floor);
+        floor = group.top + group.span + STACK_GAP;
+      }
+    };
+    settle(10);
+    let ceiling = FRAME.h - 10;
+    for (const group of [...open].reverse()) {
+      group.top = Math.min(group.top, ceiling - group.span);
+      ceiling = group.top - STACK_GAP;
+    }
+    settle(10);
+    return open;
+  }
+
+  /**
+   * Draw the calls of every open system, and take the camera wherever they need it.
    *
    * They fan out from the card they belong to, each on its own wire, so a call is a place on the
    * map rather than a line of text — and the beam that reaches the system carries on into whichever
-   * one it was for.
+   * one it was for. `entering` is the system that has just been opened, which is the only one that
+   * draws itself in: the ones already out are being redrawn because the column was restacked
+   * around the newcomer, and a fan that replayed its own arrival every time a neighbour opened
+   * would say a call had just appeared when nothing about it had changed.
    */
-  function openSystem(key) {
-    // A panel pinned to an endpoint is pinned to a card that is about to be redrawn or thrown away.
-    if (popMode === 'fault' && popFault?.endpoint) closePop();
-    openKey = key;
-    topoSection.classList.toggle('wide', Boolean(key));
-    for (const service of SERVICES) nodeFor(service.key).classList.toggle('open', service.key === key);
-    kidsLane.setAttribute('opacity', key ? 1 : 0);
-    if (!key) {
+  function paintKids(entering) {
+    // Off the stacks rather than off the set: a system with nothing to fan out is a system with
+    // nothing to show, and it used to widen the frame onto an empty column and light its own card
+    // to say so.
+    const groups = stacks();
+    const open = new Set(groups.map((group) => group.key));
+    topoSection.classList.toggle('wide', open.size > 0);
+    for (const service of SERVICES) nodeFor(service.key).classList.toggle('open', open.has(service.key));
+    kidsLane.setAttribute('opacity', open.size ? 1 : 0);
+    // Two of them and the lane is no longer about one system, which is the whole of what changed.
+    kidsLane.textContent = 'the calls we make on ' + (open.size > 1 ? 'them' : 'it');
+    if (!open.size) {
       kidLayer.innerHTML = '';
       moveCamera(VIEW.closed);
       return;
     }
-    const endpoints = ENDPOINTS[key];
-    const index = SERVICES.findIndex((service) => service.key === key);
-    const span = endpoints.length * KID.h + (endpoints.length - 1) * KID.gap;
-    // Centred on the card they came from, then kept inside the frame for the top and bottom two.
-    const top = Math.min(Math.max(10, svY(index) + SV.h / 2 - span / 2), VIEW.closed[3] - 10 - span);
-    const y = (i) => top + i * (KID.h + KID.gap);
-    kidLayer.innerHTML =
-      endpoints.map((endpoint, i) =>
-        '<path class="edge kid-wire" id="kid-wire-' + i + '" d="' +
-        curve(svX(index) + SV.w, svY(index) + SV.h / 2, KID.x, y(i) + KID.h / 2) + '"/>').join('') +
-      endpoints.map((endpoint, i) => kidMarkup(endpoint, y(i))).join('');
-    for (const endpoint of endpoints) fitKid(kidFor(endpoint.index), endpoint);
-    drawIn();
+    const wires = [];
+    const cards = [];
+    for (const group of groups) {
+      group.endpoints.forEach((endpoint, i) => {
+        const y = group.top + i * (KID.h + KID.gap);
+        wires.push('<path class="edge kid-wire" id="' + kidWire(endpoint) + '" data-of="' + group.key + '" d="' +
+          curve(svX(group.index) + SV.w, svY(group.index) + SV.h / 2, KID.x, y + KID.h / 2) + '"/>');
+        cards.push(kidMarkup(endpoint, y));
+      });
+    }
+    // The wires first, so every card sits on top of the ones passing behind it.
+    kidLayer.innerHTML = wires.join('') + cards.join('');
+    for (const group of groups) for (const endpoint of group.endpoints) fitKid(kidFor(endpoint), endpoint);
+    drawIn(entering);
     paintTelemetry();
     paintEndpoints();
-    moveCamera(VIEW.open);
+    // The column is as tall as what is in it. Where the frame already had the room this changes
+    // nothing; where it did not, the map shrinks to make it rather than drawing calls off the edge.
+    const bottom = Math.max(...groups.map((group) => group.top + group.span));
+    moveCamera([0, 0, VIEW.open[2], Math.max(FRAME.h, bottom + 10)]);
   }
 
-  /** The wires draw themselves out to the cards, one after another. */
-  function drawIn() {
-    if (reducedMotion) return;
-    kidLayer.querySelectorAll('.kid-wire').forEach((wire, i) => {
+  /**
+   * Open one system's calls, or fold them back in if they are already out.
+   *
+   * Opening a second system does not close the first. Both fans stay on the map, so the beams
+   * arriving down two different wires can be read against each other, which is the whole reason
+   * anybody opens two.
+   */
+  function toggleSystem(key) {
+    const entering = openKeys.has(key) ? null : key;
+    if (entering) openKeys.add(key);
+    else openKeys.delete(key);
+    // A panel pinned to a call whose system is folding away is pinned to a card about to be thrown
+    // out. The ones that stay are only being redrawn, and the panel re-hangs itself beside them.
+    if (popMode === 'fault' && popFault?.endpoint && !openKeys.has(popFault.endpoint.service)) closePop();
+    paintKids(entering);
+  }
+
+  /** Every system folded back in at once, which is the whole of what Escape means here. */
+  function closeSystems() {
+    if (popMode === 'fault' && popFault?.endpoint) closePop();
+    openKeys.clear();
+    paintKids(null);
+  }
+
+  /** The wires of the system just opened draw themselves out to its cards, one after another. */
+  function drawIn(key) {
+    if (reducedMotion || !key) return;
+    const mine = '[data-of="' + key + '"]';
+    kidLayer.querySelectorAll('.kid-wire' + mine).forEach((wire, i) => {
       const length = wire.getTotalLength();
       wire.style.strokeDasharray = length;
       wire.style.strokeDashoffset = length;
@@ -1540,7 +1644,7 @@
       wire.getBoundingClientRect(); // the reflow that makes the next line a transition, not a jump
       wire.style.strokeDashoffset = 0;
     });
-    kidLayer.querySelectorAll('.kid').forEach((kid, i) => {
+    kidLayer.querySelectorAll('.kid' + mine).forEach((kid, i) => {
       kid.style.opacity = 0;
       kid.style.transition = 'opacity .3s ease ' + (120 + i * 70) + 'ms';
       kid.getBoundingClientRect();
@@ -1614,7 +1718,7 @@
    * Trimmed from the *left*, because the tail is what distinguishes `/holds` from `/holds/…/release`.
    */
   function fitCall(element, entry) {
-    fitText(element, shortPath(entry.path), textRight(SV.w, 3) - 31, clipStart,
+    fitText(element, shortPath(entry.path), SV_WIDTH, clipStart,
       (path) => entry.method + ' ' + path + ' → ' + entry.status);
   }
 
@@ -1911,10 +2015,10 @@
           // Where the beam goes when a system is open: on down the wire of the call it was for. Not
           // for a 5xx — that dot bursts halfway, and a card lighting up behind it would say the call
           // arrived after the picture just said it never did.
-          if (openKey === group.service) {
+          if (openKeys.has(group.service)) {
             for (const kid of group.endpoints.values()) {
               setTimeout(() => {
-                spray('kid-wire-' + kid.endpoint.index, group.outcome, 120, kid.n);
+                spray(kidWire(kid.endpoint), group.outcome, 120, kid.n);
                 setTimeout(() => flashKid(kid.endpoint, group.outcome), flightMs(120) * 0.9);
               }, flight * 0.95);
             }
@@ -1936,9 +2040,14 @@
    *  Off the landed tally, not the counters — see `shown`. */
   const countOf = (key) => (shownCounts[key]?.in ?? 0) + (shownCounts[key]?.out ?? 0);
 
-  /** What each channel's count last read, so the name beside it is re-measured when the room it has
+  /** What each card's count last read, so the name beside it is re-measured when the room it has
    *  changes and not once a second for the rest of the session. */
   const drawnCounts = new Map();
+
+  /** Which systems' second line is currently their own description rather than their last call.
+   *  A description does not change, so it is measured when it goes up rather than on every tick it
+   *  survives — the same economy as `drawnCounts`, for the line underneath it. */
+  const drawnSubs = new Set();
 
   /** Dots land on their own timers and several can land in one frame — on one wire and on four. One
    *  repaint for the frame rather than one per arrival, since a number redrawn twice between two
@@ -1972,20 +2081,32 @@
     }
     for (const service of SERVICES) {
       const count = countOf(service.key);
-      document.getElementById('count-' + service.key).textContent = count ? '×' + count : '';
+      const text = count ? '×' + count : '';
+      const label = document.getElementById('count-' + service.key);
+      label.textContent = text;
+      // The name against whatever the count leaves it, for the reason written out above: this
+      // number grows all session, and the room beside it is not a width measured once.
+      if (drawnCounts.get(service.key) !== text) {
+        drawnCounts.set(service.key, text);
+        const taken = text ? label.getComputedTextLength() + 7 : 0;
+        fitText(nodeFor(service.key).querySelector('.nm'), service.name, SV_WIDTH - taken, clipEnd);
+      }
       const tel = document.getElementById('tel-' + service.key);
       const last = lastCall.get(service.key);
       if (last) {
         fitCall(tel, last);
         tel.style.fill = inkFor(outcomeOf(last));
-      } else {
-        tel.textContent = service.sub;
+        drawnSubs.delete(service.key);
+      } else if (!drawnSubs.has(service.key)) {
+        // Back to the description — the card has never been called, or the log it was counting was
+        // emptied out from under it.
+        fitText(tel, service.sub, SV_WIDTH, clipEnd);
         tel.style.fill = '';
+        drawnSubs.add(service.key);
       }
     }
-    if (!openKey) return;
-    for (const endpoint of ENDPOINTS[openKey]) {
-      const kid = kidFor(endpoint.index);
+    for (const key of openKeys) for (const endpoint of ENDPOINTS[key] ?? []) {
+      const kid = kidFor(endpoint);
       if (!kid) continue;
       const stat = endpointStats.get(endpoint.id);
       const line = kid.querySelector('.ep-stat');
@@ -2065,11 +2186,10 @@
   }
 
   function paintEndpoints() {
-    if (!openKey) return;
-    for (const endpoint of ENDPOINTS[openKey]) {
-      const kid = kidFor(endpoint.index);
-      const wire = document.getElementById('kid-wire-' + endpoint.index);
-      if (!kid) continue;
+    for (const key of openKeys) for (const endpoint of ENDPOINTS[key] ?? []) {
+      const kid = kidFor(endpoint);
+      const wire = document.getElementById(kidWire(endpoint));
+      if (!kid || !wire) continue;
       const state = endpointState(endpoint);
       for (const el of [kid, wire]) {
         el.classList.toggle('is-down', state === 'down');
@@ -2166,8 +2286,8 @@
   };
 
   function flashKid(endpoint, outcome) {
-    if (openKey !== endpoint.service || reducedMotion) return;
-    const kid = kidFor(endpoint.index);
+    if (!openKeys.has(endpoint.service) || reducedMotion) return;
+    const kid = kidFor(endpoint);
     if (!kid) return;
     kid.classList.add('hit', outcome);
     setTimeout(() => kid.classList.remove('hit', outcome), 460);
@@ -2683,7 +2803,7 @@
 
   /** Whichever card the panel is currently attached to. */
   const popNode = () => {
-    if (popMode === 'fault' && popFault?.endpoint) return kidFor(popFault.endpoint.index);
+    if (popMode === 'fault' && popFault?.endpoint) return kidFor(popFault.endpoint);
     if (popMode === 'fault' || popMode === 'state') return svg.querySelector('[data-svc="' + popKey + '"]');
     return channelNode(popKey);
   };
@@ -3593,11 +3713,12 @@
 
   svg.addEventListener('click', (event) => {
     const kid = event.target.closest('[data-ep]');
-    if (kid && openKey) {
-      const endpoint = ENDPOINTS[openKey][Number(kid.dataset.ep)];
+    if (kid) {
+      const endpoint = ENDPOINTS[kid.dataset.of]?.[Number(kid.dataset.ep)];
+      if (!endpoint) return undefined;
       const next = wants(event);
       if (!next) return showEndpoint(endpoint);
-      return openFault(openKey, endpoint, next);
+      return openFault(endpoint.service, endpoint, next);
     }
     const service = event.target.closest('[data-svc]');
     if (service) {
@@ -3606,7 +3727,7 @@
       // answered before the fault buttons get a look.
       if (event.target.closest('[data-act]')?.dataset.act === 'state') return openState(key);
       const next = wants(event);
-      if (!next) return openSystem(openKey === key ? null : key);
+      if (!next) return toggleSystem(key);
       return openFault(key, null, next);
     }
     const channel = event.target.closest('[data-ch]');
@@ -3628,7 +3749,7 @@
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (popMode) return closePop();
-    if (openKey) openSystem(null);
+    if (openKeys.size) closeSystems();
   });
 
   document.getElementById('topo-heal').addEventListener('click', async () => {

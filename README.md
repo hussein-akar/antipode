@@ -270,10 +270,12 @@ configured and never a second copy of it. Every call travels its wire as it happ
 actually took, in both directions.
 
 Clicking a system fans out the calls made on it — what it is, who in the app makes it, how many times
-and what the last one answered. The first button on its card opens what it *holds*: a table per
-declared collection with an `add` form, the raw state file, and `reset to seed` / `take as seed`. The
-power button breaks a call or the whole system, the clock makes it slow, and each asks *how* — the
-statuses in the two bands an app tells apart, or delays straddling its read timeout.
+and what the last one answered. A second system joins the first rather than replacing it, so two fans
+can be read against each other; clicking an open one folds it back in, and `Esc` folds them all in at
+once. The first button on its card opens what it *holds*: a table per declared collection with an
+`add` form, the raw state file, and `reset to seed` / `take as seed`. The power button breaks a call
+or the whole system, the clock makes it slow, and each asks *how* — the statuses in the two bands an
+app tells apart, or delays straddling its read timeout.
 
 A channel's sliders open **what it sends** and the triangle **sends it**, using the fields the config
 declares for it. The last card in that lane is `Custom call`: any method, any path on the core
