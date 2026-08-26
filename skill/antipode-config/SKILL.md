@@ -322,9 +322,12 @@ the spec.
 }
 ```
 
-Every key a field can carry is in that example: `name`, `label`, `type`, `width`, `invent`, inventor
-args, `options`, **`hint`** (grey text under the input) and **`advanced`** (folded away behind a
-disclosure, still pinnable).
+Every key a field can carry is in that example bar one: `name`, `label`, `type`, `width`, `invent`,
+inventor args, `options`, **`hint`** (grey text under the input) and **`advanced`** (folded away
+behind a disclosure, still pinnable). The one left out is **`showWhen`** — an expression over the
+form's other answers, `"showWhen": "values.status == \"CLOSED\""`, for a field the rest of the form
+sometimes makes nonsense of. The console does not ask it while that is false and does not send what
+it did not ask. Operators only, no functions.
 
 - The URL is always `{{ core.baseUrl }}` + the path, with `{param}` replaced by `{{ values.param }}`.
 - **An optional query parameter must be able to vanish**, or the service receives `status=`:

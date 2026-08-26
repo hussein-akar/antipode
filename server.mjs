@@ -41,7 +41,7 @@ import { channelRoutes } from './lib/channels.mjs';
 import { collectionRoutes, sow } from './lib/collections.mjs';
 import { config, configFile, onChange } from './lib/config.mjs';
 import { armPending, buildBehaviorAdmin, buildServices, forgetPending } from './lib/engine.mjs';
-import { empty, html, json, readBody, text, writeResult } from './lib/http.mjs';
+import { empty, html, json, passthrough, readBody, text, writeResult } from './lib/http.mjs';
 import { clear, entries, push, setWindow, stats } from './lib/log.mjs';
 import { dataDir, forgetStore, knownStores, setSeedProvider, storeFor } from './lib/store.mjs';
 
@@ -55,6 +55,17 @@ const pages = {
   // this container: `curl localhost:8090/__admin/skill -o .claude/skills/antipode-config/SKILL.md`.
   skill: join(here, 'skill', 'antipode-config', 'SKILL.md'),
 };
+
+/**
+ * The expression language, served to the console as a module.
+ *
+ * A field's `showWhen` is judged in the browser, because it is judged again on every keystroke and a
+ * round trip per character is a form that lags behind the person filling it in. The one thing worse
+ * than not judging it there would be judging it *differently* there — a second parser, written to
+ * look like this one, agreeing with it until the day it did not. lib/expr.mjs imports nothing, so
+ * there is no second parser: the console runs the same file this server answers requests with.
+ */
+const exprModule = join(here, 'lib', 'expr.mjs');
 
 const faults = () => storeFor('faults');
 /** An empty rule book. Faults are the one store that is not a service, so nothing in the config
@@ -97,6 +108,8 @@ const coreAdmin = [
   { method: 'GET', pattern: /^\/__admin\/console$/, handler: () => html(200, readFileSync(pages.console, 'utf8')) },
   // The topology with hands on it: drag the map, name the systems, write their endpoints.
   { method: 'GET', pattern: /^\/__admin\/designer$/, handler: () => html(200, readFileSync(pages.designer, 'utf8')) },
+  // Not a page either — the console imports this. See `exprModule`.
+  { method: 'GET', pattern: /^\/__admin\/expr\.mjs$/, handler: () => passthrough(200, readFileSync(exprModule, 'utf8'), 'application/javascript') },
   {
     method: 'GET',
     pattern: /^\/__admin\/skill$/,

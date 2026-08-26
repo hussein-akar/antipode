@@ -1136,6 +1136,7 @@
   .fieldrows .arg { display: flex; align-items: center; gap: 5px; }
   .fieldrows .arg > span { font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
   .fieldrows .arg > input { width: 88px; }
+  .fieldrows .arg > select { width: auto; }
   /* Fixed, so the arguments and the hint beside it keep their room. Left to grow, the picker takes
      the whole line and the thing it needs explaining sits off the edge of it. */
   .fieldrows .extra > select { flex: 0 0 168px; }
@@ -2000,7 +2001,7 @@
       adhoc: false,
       generator: null,
       layout: { x: at.x, y: at.y },
-      request: { method: 'POST', url: `${state.config.core.baseUrl}/api/`, contentType: 'application/json', headers: {}, body: {}, parts: [] },
+      request: { method: 'POST', url: `${state.config.core.baseUrl}/api/`, contentType: 'application/json', headers: {}, body: {}, parts: [], steps: [] },
       destination: { transport: null, target: '', key: null },
       fields: [],
       defaults: {},
@@ -3231,6 +3232,20 @@
      * more (see `select`), so the panel has to put it where the work is.
      */
     parts.push(fieldsBox(channel, undefined, undefined, channel.name));
+    parts.push(
+      fixedBox('Every send', [
+        field('At most, per press', channel.maxCount, (value) => { channel.maxCount = Number(value) || 5000; commit(false); }, {
+          type: 'number',
+          hint: 'the ceiling the console clamps its count to \u2014 a run asking for more sends this many',
+        }),
+        jsonArea('Answers nobody is asked for', channel.defaults, (value) => { channel.defaults = value ?? {}; commit(false); }, {
+          rows: 3,
+          emptyAs: {},
+          placeholder: '{\n  "channelName": "the one the form has no field for"\n}',
+          hint: 'in scope as values.\u2026 beside the answered ones. A field the sender answers wins over a name held here, and a name held here wins over that field\u2019s own default.',
+        }),
+      ]),
+    );
     parts.push(fixedBox('Where it sends', destination));
 
     if (channel.kind === 'http' && String(channel.request.contentType).startsWith('multipart/')) {
@@ -3252,6 +3267,7 @@
 
     if (!channel.generator) {
       parts.push(
+        stepsBox(channel),
         fixedBox('Payload', [
           h(
             'p',
@@ -3331,6 +3347,168 @@
       channel.request.parts.length,
     );
   }
+
+  /**
+   * The calls a channel makes *before* the delivery, whose answers the document is allowed to read.
+   *
+   * Most channels need none: a document is a template over answered fields and goes down one wire.
+   * The ones that need these are the ones where the app *mints* something first and the delivery has
+   * to carry it — an agent upload, where the storage key is the app's to choose, is the whole reason
+   * `request.steps` exists, and no template over the sender's answers can produce one.
+   *
+   * Ordered, and the order is the point: each answer joins the scope under its `as`, so the step
+   * below it and the payload itself say `{{ slot.body.uploadUrl }}` and mean it. That is also why
+   * the rows have Up and Down where a multipart part has neither — parts are a set, steps are a
+   * sequence, and a registration call made before the upload it registers is a different program.
+   *
+   * They *act*, which is the one thing to know before writing one: a dry run describes them and runs
+   * none of them, and a step that fails ends the delivery there rather than sending a document built
+   * on an answer that never came.
+   */
+  function stepsBox(channel) {
+    const steps = (channel.request.steps ??= []);
+    const move = (index, to) => { steps.splice(to, 0, steps.splice(index, 1)[0]); commit(true); };
+    // Every transport, not the sendable ones: `via` *dials* a transport rather than publishing down
+    // it, which is what earns an `s3` its keep here. See `sendVia` in lib/transports.mjs.
+    const dials = [
+      { value: null, label: 'the URL’s own host' },
+      ...state.config.transports.map((transport) => ({ value: transport.key, label: transport.key + ' — ' + transport.kind })),
+    ];
+
+    const lead = h(
+      'p',
+      { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 2px' } },
+      'Made in order before each delivery, and each answer is named: a step called ',
+      h('code', {}, 'slot'),
+      ' puts ',
+      h('code', {}, 'slot.body'),
+      ', ',
+      h('code', {}, 'slot.status'),
+      ' and ',
+      h('code', {}, 'slot.ok'),
+      ' in scope for every step under it and for the payload. A step that fails ends the delivery, and a dry run describes them without making any of them.',
+    );
+
+    return listBox(
+      'Steps before the delivery',
+      [
+        lead,
+        ...(steps.length
+          ? steps.map((step, index) => stepRow(steps, step, index, dials, move))
+          : [
+              h(
+                'div',
+                { class: 'empty' },
+                'No steps, which is the ordinary case — the payload below is built from the form’s answers and sent. Add one when the app has to mint something first and the document has to carry it: an upload slot, a session, a reference.',
+              ),
+            ]),
+      ],
+      () => {
+        steps.push({
+          as: 'step' + (steps.length + 1),
+          method: 'POST',
+          url: `${state.config.core.baseUrl}/api/`,
+          contentType: 'application/json',
+          headers: {},
+          body: null,
+          via: null,
+        });
+        commit(true);
+      },
+      '+ Step',
+      steps.length,
+    );
+  }
+
+  /**
+   * One step.
+   *
+   * `commit(false)` on the text boxes, `commit(true)` on the buttons: redrawing the panel under a
+   * caret would take the focus out of the box being typed in, and the only things on this row that
+   * another control depends on — the name in the header, the body's shape — are changed by a click.
+   */
+  function stepRow(steps, step, index, dials, move) {
+    const named = step.as || 'step' + (index + 1);
+    // Three ways a body is written down, because a step's body genuinely is one of three things: a
+    // JSON document, the bytes of a file or an XML envelope, or nothing at all. A single JSON box
+    // would show the PDF an upload step PUTs as one quoted line with `\n` in it, which is a thing
+    // you can round-trip but not a thing you can edit.
+    const shape = step.body === null || step.body === undefined ? 'none' : typeof step.body === 'string' ? 'text' : 'json';
+    const bodiless = ['GET', 'HEAD'].includes(step.method);
+
+    return h(
+      'div',
+      { class: 'box', style: { background: 'var(--bg)' } },
+      h(
+        'header',
+        {},
+        h('b', {}, index + 1 + '. ' + named, ' ', keyChip('{{ ' + named + '.body }}', 'what everything after this step reads its answer as')),
+        h('button', { class: 'quiet tiny', type: 'button', title: 'earlier', disabled: index === 0, onclick: () => move(index, index - 1) }, 'Up'),
+        h('button', { class: 'quiet tiny', type: 'button', title: 'later', disabled: index === steps.length - 1, onclick: () => move(index, index + 1) }, 'Down'),
+        h('button', { class: 'danger tiny', type: 'button', onclick: () => { steps.splice(index, 1); commit(true); } }, 'Remove'),
+      ),
+      h(
+        'div',
+        { class: 'grid2' },
+        field('Answer named', step.as, (value) => { step.as = value.replace(/[^\w]/g, ''); commit(false); }, {
+          mono: true,
+          hint: 'letters, digits and underscores — it is a name in a template',
+        }),
+        picker('Method', step.method, state.schema.methods, (value) => { step.method = value; commit(true); }),
+      ),
+      field('URL', step.url, (value) => { step.url = value; commit(false); }, {
+        mono: true,
+        hint: 'an expression, so {{ core.baseUrl }}/api/... follows the core service around and a later step can read an earlier one',
+      }),
+      picker('Dial', step.via ?? null, dials, (value) => { step.via = value; commit(false); }, {
+        mono: true,
+        hint: 'which host actually answers. The URL’s own, unless the app signed it for somewhere this process cannot resolve — a presigned PUT at the object store is the case this exists for.',
+      }),
+      h(
+        'div',
+        { class: 'grid2' },
+        field('Content type', step.contentType ?? 'application/json', (value) => { step.contentType = value; commit(false); }, {
+          mono: true,
+          suggest: CONTENT_TYPES.part,
+        }),
+        picker(
+          'Body',
+          bodiless ? 'none' : shape,
+          [
+            { value: 'none', label: 'none' },
+            { value: 'json', label: 'a JSON document' },
+            { value: 'text', label: 'text or bytes' },
+          ],
+          (value) => {
+            if (value === 'none') step.body = null;
+            else if (value === 'json') step.body = shape === 'text' ? tryJson(step.body) : (step.body ?? {});
+            else step.body = shape === 'json' ? JSON.stringify(step.body, null, 2) : String(step.body ?? '');
+            commit(true);
+          },
+          { hint: bodiless ? step.method + ' sends none whatever this says' : '' },
+        ),
+      ),
+      shape === 'json' && !bodiless
+        ? jsonArea('', step.body, (value) => { step.body = value; commit(false); }, { rows: 5 })
+        : null,
+      shape === 'text' && !bodiless
+        ? area('', step.body, (value) => { step.body = value; commit(false); }, {
+            rows: 5,
+            hint: 'sent as it stands, expressions rendered — the bytes of a file, an envelope, a line of CSV',
+          })
+        : null,
+      jsonArea('Headers', step.headers ?? {}, (value) => { step.headers = value ?? {}; commit(false); }, { rows: 2, emptyAs: {} }),
+    );
+  }
+
+  /** Text a JSON box is about to take over: the document it says, or the string it was. */
+  const tryJson = (text) => {
+    try {
+      return JSON.parse(String(text ?? ''));
+    } catch {
+      return text ?? {};
+    }
+  };
 
   /**
    * The form the console puts on this card.
@@ -4496,7 +4674,6 @@
    */
   function inventRow(entry, redraw, rowIndex) {
     const catalogue = state.schema.inventors ?? [];
-    if (!catalogue.length) return null;
     const chosen = catalogue.find((inventor) => inventor.name === entry.invent?.as) ?? null;
 
     // Numbers written as numbers: `min: 500` in the file rather than `min: "500"`. Every inventor
@@ -4511,21 +4688,44 @@
     return h(
       'div',
       { class: 'extra' },
-      h('span', {}, 'Invents'),
-      barePicker(
-        entry.invent?.as ?? '',
-        [{ value: '', label: 'nothing \u2014 sends the default as-is' }, ...catalogue.map((inventor) => inventor.name)],
-        (value) => {
-          entry.invent = value ? { as: value, args: entry.invent?.as === value ? entry.invent.args : {} } : null;
-          redrawKeepingFocus(redraw, false, rowIndex, 1);
-        },
-      ),
-      ...(chosen?.args ?? []).map((arg) =>
-        h(
-          'label',
-          { class: 'arg' },
-          h('span', {}, arg.name),
-          bareInput(entry.invent.args?.[arg.name] ?? '', (value) => put(arg.name, value), { mono: true, placeholder: arg.hint || '', title: arg.hint || '' }),
+      // The inventors are served, so a config whose server publishes none has nothing to pick from.
+      // The two flags after them are this file's own and belong on the row either way.
+      ...(catalogue.length
+        ? [
+            h('span', {}, 'Invents'),
+            barePicker(
+              entry.invent?.as ?? '',
+              [{ value: '', label: 'nothing \u2014 sends the default as-is' }, ...catalogue.map((inventor) => inventor.name)],
+              (value) => {
+                entry.invent = value ? { as: value, args: entry.invent?.as === value ? entry.invent.args : {} } : null;
+                redrawKeepingFocus(redraw, false, rowIndex, 1);
+              },
+            ),
+            ...(chosen?.args ?? []).map((arg) =>
+              h(
+                'label',
+                { class: 'arg' },
+                h('span', {}, arg.name),
+                bareInput(entry.invent.args?.[arg.name] ?? '', (value) => put(arg.name, value), { mono: true, placeholder: arg.hint || '', title: arg.hint || '' }),
+              ),
+            ),
+          ]
+        : []),
+      // How wide the console draws the input. Not decoration: a date and a claim amount beside a
+      // hundred-character override box is a form nobody can scan, and the answer is per field
+      // because only the field knows how long its answers are.
+      h(
+        'label',
+        { class: 'arg', title: 'how wide the console draws this input' },
+        h('span', {}, 'width'),
+        barePicker(
+          entry.width ?? '',
+          [
+            { value: '', label: 'full' },
+            { value: 'md', label: 'md' },
+            { value: 'sm', label: 'sm' },
+          ],
+          (value) => { entry.width = value; commit(false); },
         ),
       ),
       h(
@@ -4538,8 +4738,68 @@
         }),
         h('span', {}, 'Folded'),
       ),
+      // Not folded away — *not asked*, until the other answers call for it. The checkbox is the
+      // question ("is this one conditional?"); the condition itself needs a line of its own, which
+      // is what ticking this reveals.
+      h(
+        'label',
+        { class: 'flag', title: 'ask this one only when the form\u2019s other answers call for it' },
+        h('input', {
+          type: 'checkbox',
+          checked: entry.showWhen !== null && entry.showWhen !== undefined,
+          onchange: (event) => {
+            if (event.target.checked) entry.showWhen = parkedConditions.get(entry) ?? '';
+            else {
+              if (entry.showWhen) parkedConditions.set(entry, entry.showWhen);
+              entry.showWhen = null;
+            }
+            redraw(false);
+            // Where the caret wants to be: the box that just appeared, not the one that revealed it.
+            $('drawer-body').querySelectorAll('.fieldrows > .row')[rowIndex]?.querySelector('.extra.when input')?.focus({ preventScroll: true });
+          },
+        }),
+        h('span', {}, 'Sometimes'),
+      ),
       // Truncated to keep the row one line, so the whole sentence lives in the tooltip.
       chosen ? h('span', { class: 'why', title: chosen.hint }, chosen.hint) : null,
+    );
+  }
+
+  /**
+   * What a field's condition said before somebody unticked it.
+   *
+   * `showWhen` is one key holding two things — whether this field is conditional, and what the
+   * condition is — so turning it off has to clear it, and an unticked box would otherwise be a
+   * carefully written expression thrown away by one click. Parked off the config for as long as the
+   * page is open, and never written to disk: a rule that is off is a rule that is not there.
+   */
+  const parkedConditions = new WeakMap();
+
+  /**
+   * When this field is asked at all.
+   *
+   * An expression over the form's *other* answers, read as `values.…`, judged in the console on
+   * every keystroke and again when the send is built — a field nobody could see is a field nobody
+   * answered, and what it would have said is left out of the document rather than sent blank.
+   *
+   * Operators, not functions: `==`, `!=`, `&&`, `||`, `!`, `in`, `matches`, a ternary, and a bare
+   * `values.x` for "answered at all". The console imports the server's own parser (`/__admin/expr.mjs`)
+   * rather than carrying a second one, and the comparison is the same loose one the rest of a config
+   * gets — `== "germany"` matches `GERMANY`. What a rule that will not evaluate does is *show* the
+   * field and say so in the browser's console, because the other way round hides a question nobody
+   * can then answer.
+   */
+  function showWhenRow(entry, redraw) {
+    if (entry.showWhen === null || entry.showWhen === undefined) return null;
+    return h(
+      'div',
+      { class: 'extra when' },
+      h('span', {}, 'Shown when'),
+      bareInput(entry.showWhen, (value) => { entry.showWhen = value; commit(false); }, {
+        mono: true,
+        placeholder: 'values.documentType == "ORDER"',
+        title: 'an expression over the form\u2019s other answers \u2014 operators, not functions',
+      }),
     );
   }
 
@@ -4696,6 +4956,7 @@
                   )
                 : null,
               inventRow(entry, redraw, index),
+              showWhenRow(entry, redraw),
             ),
           ),
         );
@@ -4981,11 +5242,19 @@
       fixedBox('Response', [
         h(
           'div',
-          { class: 'grid2' },
+          { class: 'grid3' },
           field('Status', respond.status, (value) => { respond.status = value; commit(false); }, { type: 'number' }),
           field('Content type', respond.contentType, (value) => { respond.contentType = value; commit(false); }, {
             mono: true,
             suggest: CONTENT_TYPES.reply,
+          }),
+          // Added to the latency above rather than replacing it: the endpoint's is what every call
+          // here costs, this is what *this answer* costs on top. On the default response that is a
+          // fine distinction; on a rule it is the whole point — the branch that goes to a slow
+          // downstream is the one worth making slow.
+          field('Slower by', respond.delayMs, (value) => { respond.delayMs = Number(value) || 0; commit(false); }, {
+            type: 'number',
+            hint: 'ms on top of the latency, when this is the answer',
           }),
         ),
         ...bodyWithSearches(service, endpoint, respond, 12),
@@ -5458,6 +5727,10 @@
             {},
             h('b', {}, '#' + (index + 1)),
             h('input', { value: rule.name, style: { flex: 1 }, oninput: (event) => { rule.name = event.target.value; commit(false); } }),
+            // Off leaves the rule written down and takes it out of the order: the branch stops being
+            // checked, and the call falls through to the next one that holds. The way to park a
+            // branch you are not finished with without deleting the only copy of it.
+            miniToggle('on', rule.enabled !== false, (value) => { rule.enabled = value; renderDrawer(service, endpoint); commit(false); }, 'off leaves it here and stops it being checked'),
             h('button', { class: 'quiet tiny', type: 'button', disabled: index === 0, onclick: () => { endpoint.rules.splice(index - 1, 0, endpoint.rules.splice(index, 1)[0]); renderDrawer(service, endpoint); commit(false); } }, 'Up'),
             h('button', { class: 'danger tiny', type: 'button', onclick: () => { endpoint.rules.splice(index, 1); renderDrawer(service, endpoint); commit(false); } }, 'Remove'),
           ),
@@ -5490,16 +5763,22 @@
           ),
           h(
             'div',
-            { class: 'grid2' },
+            { class: 'grid3' },
             field('Status', rule.respond.status, (value) => { rule.respond.status = value; commit(false); }, { type: 'number' }),
             field('Content type', rule.respond.contentType, (value) => { rule.respond.contentType = value; commit(true); }, {
               mono: true,
               suggest: CONTENT_TYPES.reply,
             }),
+            field('Slower by', rule.respond.delayMs ?? 0, (value) => { rule.respond.delayMs = Number(value) || 0; commit(false); }, {
+              type: 'number',
+              hint: 'ms on top of the latency, only when this rule answers',
+            }),
           ),
           ...bodyWithSearches(service, endpoint, rule.respond, 5),
+          jsonArea('Extra headers', rule.respond.headers ?? {}, (value) => { rule.respond.headers = value ?? {}; commit(false); }, { rows: 2, emptyAs: {} }),
           bindingList(service, endpoint, rule.respond, 'This rule names'),
           mutationList(service, endpoint, rule.respond, 'What this rule changes'),
+          emitList(service, endpoint, rule.respond, 'What this rule sends elsewhere'),
         ),
       );
     });
@@ -5685,10 +5964,10 @@
     );
   }
 
-  function emitList(service, endpoint, respond) {
+  function emitList(service, endpoint, respond, title) {
     const transports = [{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
     return listBox(
-      'What it sends elsewhere',
+      title ?? 'What it sends elsewhere',
       respond.emit.length
         ? respond.emit.map((emit, index) =>
             h(

@@ -116,6 +116,10 @@
   /* `display: flex` above outranks the UA's [hidden] rule, so hiding a row needs saying here. */
   .row[hidden] { display: none; }
   label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+  /* And the same again, for the same reason: an author rule outranks the UA's `[hidden]` whatever
+     the specificity says, because origin is settled before specificity is looked at. This is what
+     takes a field the form is not asking off the panel — see `showWhen`. */
+  label[hidden], details[hidden] { display: none; }
   input, select, textarea {
     font: inherit;
     color: var(--ink);
@@ -701,6 +705,16 @@
 <datalist id="dl-accounts-all"></datalist>
 
 <script type="module">
+  /**
+   * The expression language, from the server that answers with it.
+   *
+   * One field on this page is judged by it — a `showWhen`, which decides whether a form asks a
+   * question at all — and judging it here rather than over the wire is not an optimisation: it is
+   * judged again on every keystroke. What matters is that it is the *same* parser. lib/expr.mjs
+   * imports nothing, so there is no browser copy to keep in step; see `/__admin/expr.mjs`.
+   */
+  import { run, truthy } from '/__admin/expr.mjs';
+
   /**
    * The world this console is a window on, read once at load.
    *
@@ -2295,6 +2309,90 @@
     return field.hint && field.hint.length < 24 ? field.hint : '';
   }
 
+  /**
+   * A field only some of the form's other answers make sense with.
+   *
+   * `showWhen` is an expression over those answers — `values.documentType == "ORDER"` — and the
+   * field is asked only while it holds. A form that asks for the agent's name whatever the document
+   * is, and then ignores it for three of the four, is a form teaching you something untrue about the
+   * thing it sends.
+   *
+   * What is in scope is `values`: every answer the panel is holding, whether or not the field asking
+   * it is showing. One pass, no order to reason about — three conditions that each uncover the next
+   * behave the way they read, and none of them can flicker against each other.
+   *
+   * There are no functions here, and that is the whole language rather than a subset of it: the
+   * operators are what a visibility rule is made of — `==`, `!=`, `&&`, `||`, `!`, `in`, `matches`,
+   * a ternary, and a bare `values.x` for "answered at all". Comparison is the server's own loose one,
+   * so `== "germany"` matches `GERMANY` the way it does everywhere else in a config.
+   */
+  const answersOf = (fields, form) => {
+    const values = {};
+    for (const field of fields) {
+      const input = form.elements[field.name];
+      if (!input) continue;
+      // Numbers as numbers, so `values.count > 9` is arithmetic rather than a comparison of two
+      // strings, where "10" comes before "9".
+      values[field.name] = field.type === 'checkbox'
+        ? input.checked === true
+        : field.type === 'number' && input.value !== '' ? Number(input.value) : input.value;
+    }
+    return values;
+  };
+
+  /** Said once per rule, not once per keystroke: a rule that will not evaluate is a bug in the
+   *  config, and the console it is reported in has to stay readable. */
+  const complained = new Set();
+
+  /**
+   * Whether this field is being asked, given the answers so far.
+   *
+   * A rule that throws shows the field. The other way round is the one failure this must not have:
+   * a field nobody can see is a field nobody can answer, and a typo in a condition would quietly
+   * make part of a form unfillable rather than saying so.
+   */
+  function asked(field, values) {
+    if (!field.showWhen) return true;
+    try {
+      return truthy(run(field.showWhen, { values }));
+    } catch (e) {
+      if (!complained.has(field.showWhen)) {
+        complained.add(field.showWhen);
+        console.warn('[showWhen] ' + field.name + ': ' + e.message + ' \u2014 the field is shown');
+      }
+      return true;
+    }
+  }
+
+  /** What the folded group calls itself. Written once because two places count it: the build, and
+   *  every answer after it that hides one of the fields inside. */
+  const moreSummary = (count) => count + ' more, invented unless you set them';
+
+  /**
+   * Show what the answers ask for and hide the rest.
+   *
+   * Run on build and on every keystroke after. Hiding is `hidden` on the label rather than a class,
+   * because what is hidden is then a fact the DOM already knows: `channelBody` and the add form both
+   * read it back rather than judging the rules a second time, which is how what is sent is guaranteed
+   * to be what was on screen.
+   */
+  function applyShowWhen(fields, form) {
+    if (!fields.some((field) => field.showWhen)) return;
+    const values = answersOf(fields, form);
+    for (const field of fields) {
+      if (!field.showWhen) continue;
+      const wrap = form.querySelector('[data-field="' + field.name + '"]');
+      if (wrap) wrap.hidden = !asked(field, values);
+    }
+    // A field that is not being asked is not one of the "6 more" either, and a group holding none of
+    // them is a fold with nothing behind it.
+    const box = form.querySelector('details.more');
+    if (!box) return;
+    const shown = [...box.querySelectorAll('[data-field]')].filter((wrap) => !wrap.hidden).length;
+    box.hidden = shown === 0;
+    box.querySelector('summary').textContent = moreSummary(shown);
+  }
+
   function control(field) {
     const wrap = el('label', field.width === 'sm' ? 'w-sm' : field.width === 'md' ? 'w-md' : '');
     // The caption is one element rather than a loose text node, because `label` is a *grid* and a
@@ -2340,6 +2438,9 @@
     }
     input.name = field.name;
     wrap.append(input);
+    // What `applyShowWhen` hides and what the submit handlers read back. A field name is already
+    // `[A-Za-z0-9_$]` by the time it reaches here (see normaliseField), so it needs no escaping.
+    wrap.dataset.field = field.name;
     return { wrap, wide: field.type === 'textarea' || field.type === 'json' };
   }
 
@@ -2355,6 +2456,10 @@
     const body = {};
     for (const field of channel.fields) {
       if (RUN_FIELDS.has(field.name)) continue; // the loop button's, not the message's
+      // A field the form is not asking is a field nobody answered. Read off the DOM rather than
+      // judged again here, so what is sent is exactly what was on screen — and dropped rather than
+      // sent blank, which leaves the server to fill it in the way it fills in any other blank.
+      if (form.querySelector('[data-field="' + field.name + '"]')?.hidden) continue;
       const raw = values[field.name];
       if (field.type === 'checkbox') {
         body[field.name] = form.elements[field.name]?.checked === true;
@@ -2403,7 +2508,7 @@
     if (wide.childElementCount) form.append(wide);
     if (more.childElementCount || moreWide.childElementCount) {
       const box = el('details', 'more');
-      const summary = el('summary', null, (more.childElementCount + moreWide.childElementCount) + ' more, invented unless you set them');
+      const summary = el('summary', null, moreSummary(more.childElementCount + moreWide.childElementCount));
       box.append(summary);
       if (more.childElementCount) box.append(more);
       if (moreWide.childElementCount) box.append(moreWide);
@@ -2415,6 +2520,10 @@
     go.style.marginTop = '10px';
     go.append(el('button', null, 'Send'));
     form.append(go);
+
+    // Judged now, and again on every answer: a field with a `showWhen` is asked only while it holds.
+    form.addEventListener('input', () => applyShowWhen(channel.fields, form));
+    applyShowWhen(channel.fields, form);
 
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -3140,6 +3249,9 @@
       const values = {};
       for (const element of form.elements) {
         if (!element.name) continue;
+        // The same rule the channel forms follow: a question the form did not ask is not an answer
+        // the record carries.
+        if (element.closest('[data-field]')?.hidden) continue;
         values[element.name] = element.type === 'checkbox' ? element.checked : element.value;
       }
       why.textContent = '';
@@ -3155,6 +3267,8 @@
       }
       paintState(service);
     });
+    form.addEventListener('input', () => applyShowWhen(collection.fields, form));
+    applyShowWhen(collection.fields, form);
     section.append(form);
     positionPop();
   }

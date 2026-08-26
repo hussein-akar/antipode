@@ -743,7 +743,9 @@ where the designer's picker comes from.
 
 A field marked `"advanced": true` is folded behind a disclosure in the console. That is what most
 invented fields are: a knob that exists so a value *can* be pinned, not one anybody sets on the way
-past — and a form of thirty controls buries the three that matter.
+past — and a form of thirty controls buries the three that matter. A field with a `showWhen` is not
+folded but *unasked* until the other answers call for it, and what it is not asked for it does not
+send — see [the fields a form can ask for](#the-fields-a-form-can-ask-for).
 
 A `kafka` or `amqp` channel names a **transport**, and so does an `emit`:
 
@@ -890,10 +892,28 @@ pointing a channel at one is the mistake `validate` catches.
 | `textarea` | several lines |
 | `json` | an object typed in, sent as an object |
 
-Every field also takes `label`, `hint`, `default`, `width`, `showWhen` (an expression over the form's
-own `values`, for a field only some answers make sense with) and `advanced: true`, which folds it
-behind a disclosure — which is what most invented fields want to be: a knob that exists so a value
-*can* be pinned, not one anybody sets on the way past.
+Every field also takes `label`, `hint`, `default`, `width`, `showWhen` (below) and `advanced: true`,
+which folds it behind a disclosure — which is what most invented fields want to be: a knob that
+exists so a value *can* be pinned, not one anybody sets on the way past.
+
+`showWhen` is for a field only some of the other answers make sense with:
+
+```json
+{ "name": "agent", "invent": "email", "showWhen": "values.documentType == \"ORDER\"" }
+```
+
+It is judged in the console as you answer, and a field it hides is a field nobody answered — the
+value is left out of the document or the record entirely, and the server fills it in the way it fills
+in any other blank. What it may say is *operators*: `==`, `!=`, `&&`, `||`, `!`, `in`, `matches`, a
+ternary, and a bare `values.x` for "answered at all", over `values` — every answer on the panel,
+whether or not the field asking it is showing. There are no functions, because the console imports
+this server's own parser (`/__admin/expr.mjs`) rather than carrying a second one that would agree
+with it until the day it did not; the comparison is the same loose one the rest of a config gets, so
+`== "germany"` matches `GERMANY`. A condition that will not evaluate **shows** the field and says why
+in the browser's console — a question nobody can see is one nobody can answer. A syntax error in one
+does not wait for that: `POST /__admin/config/validate` parses it with the rest of the document's
+expressions and names the field, which is the check the designer runs after every edit and counts in
+its top-bar chip.
 
 `required: true` is the field a record is not a record without. The console marks the input, an `add`
 that leaves it blank is refused by name, a channel that would deliver without it does not send, and a
@@ -988,6 +1008,7 @@ and the console hides the cards that post to them. See the pack's own README for
 | `POST /__admin/call` | any call at all, on the service under test, made from here because a browser cannot make it — its status and bytes come back as this call's |
 | `GET /__admin/call` | every path the app publishes, read live from its own `/v3/api-docs` |
 | `GET /` · `GET /__admin/console` | the console — every endpoint here as a form |
+| `GET /__admin/expr.mjs` | `lib/expr.mjs` itself, which the console imports to judge a field's `showWhen` in the browser rather than keeping a second parser there |
 
 **The request log runs both ways.** An entry carries `direction`: `"out"` is a call the service under
 test made to a configured system (with its `request`, `response` and `idempotencyKey`), `"in"` is
