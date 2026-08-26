@@ -22,6 +22,13 @@ data/
 config/antipode.json
 config/history/
 
+# The files those deliveries carry — a scan, a statement, a camera JPEG — uploaded in the designer
+# and named from a multipart part or an upload step. Somebody's documents, not this repository's:
+# they belong to the team whose world this config describes, the same as the config itself. A preset
+# cannot carry one either, being a single JSON file, which is why the shipped worlds hold their
+# example PDF inline as text.
+config/assets/
+
 # Behaviour packs belong to the products that own them and are mounted in here, so this repository is
 # their mount point and never their home — see README.md § Behaviour packs. A directory Docker created
 # to hang a bind mount on is not something to commit, nor is somebody's checkout of their own pack,

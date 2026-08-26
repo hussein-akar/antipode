@@ -36,12 +36,13 @@ import { fileURLToPath } from 'node:url';
 
 import { adminRoutes as configRoutes } from './configure.mjs';
 
+import { assetRoutes } from './lib/assets.mjs';
 import { bootPacks, loadPacks, packsUsedBy } from './lib/behaviors.mjs';
 import { channelRoutes } from './lib/channels.mjs';
 import { collectionRoutes, sow } from './lib/collections.mjs';
 import { config, configFile, onChange } from './lib/config.mjs';
 import { armPending, buildBehaviorAdmin, buildServices, forgetPending } from './lib/engine.mjs';
-import { empty, html, json, passthrough, readBody, text, writeResult } from './lib/http.mjs';
+import { empty, html, json, passthrough, readBody, readBytes, text, writeResult } from './lib/http.mjs';
 import { clear, entries, push, setWindow, stats } from './lib/log.mjs';
 import { dataDir, forgetStore, knownStores, setSeedProvider, storeFor } from './lib/store.mjs';
 
@@ -87,7 +88,7 @@ function rebuild(live = config()) {
   // How far back the request log can see is derived from the config like everything else here, so a
   // document that asks for a bigger window gets one without a restart.
   setWindow(live.server.requestLogLimit);
-  adminRoutes = [...coreAdmin, ...channelRoutes(config), ...collectionRoutes(config), ...configRoutes, ...buildBehaviorAdmin(live)];
+  adminRoutes = [...coreAdmin, ...assetRoutes, ...channelRoutes(config), ...collectionRoutes(config), ...configRoutes, ...buildBehaviorAdmin(live)];
   // A service that has left the config keeps its file but loses its cached state object, so a later
   // service reusing the key does not inherit a world it never asked for.
   const configured = new Set(live.services.map((service) => service.key));
@@ -340,7 +341,12 @@ async function handle(req, res) {
 
   if (method === 'OPTIONS') return writeResult(res, empty(204));
 
-  const body = await readBody(req);
+  // `PUT /__admin/assets/<name>` is the one request in this server whose body is not a document but
+  // a file: `curl -T order.pdf …`. Every other route wants UTF-8 and JSON, which is the one thing a
+  // PDF does not survive — so the exception is named here rather than guessed from a content type,
+  // which would put a second meaning on every body in the server to serve one route. See lib/assets.mjs.
+  const uploading = method === 'PUT' && pathname.startsWith('/__admin/assets/');
+  const body = uploading ? await readBytes(req) : await readBody(req);
   const idempotencyKey = req.headers['idempotency-key'] ?? null;
   const query = Object.fromEntries(url.searchParams);
   const ctx = { req, body, headers: req.headers, idempotencyKey, query, params: [] };

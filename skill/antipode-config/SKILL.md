@@ -355,12 +355,30 @@ it did not ask. Operators only, no functions.
   }
   ```
 
-  A part takes exactly `name`, `contentType`, `value` and — to send it as a file rather than a field —
-  `filename`. **`"value": "$body"` is a sentinel** meaning "the rendered `request.body` here", which is
-  how the JSON half of a scan-plus-metadata upload stays templated. Every other `value` is rendered as
-  a template. Do not infer part keys by writing one and seeing what survives normalisation: unlike the
-  rest of the document, `parts` is passed through untouched, so an invented key survives and is then
-  ignored by the sender.
+  A part takes exactly `name`, `contentType`, `value`, `filename` — set it and the part is sent as a
+  file rather than a field — and `asset`. **`"value": "$body"` is a sentinel** meaning "the rendered
+  `request.body` here", which is how the JSON half of a scan-plus-metadata upload stays templated.
+  Every other `value` is rendered as a template. Do not infer part keys by writing one and seeing what
+  survives normalisation: unlike the rest of the document, `parts` is passed through untouched, so an
+  invented key survives and is then ignored by the sender.
+
+  **`asset` is a real file rather than a template** — `{ "asset": "order.pdf" }` sends the bytes of
+  `config/assets/order.pdf`, which is the only way to carry a document that is not text: a `value` is
+  UTF-8 by the time it reaches the wire, so a compressed PDF or a JPEG cannot survive one. Write
+  `value` here anyway. A config you generate is read on a machine whose `config/assets/` you have
+  never seen, and a part naming a file that is not there fails that delivery; the inline PDF above
+  works everywhere and whoever wants a real scan attaches one in the designer, which rewrites this
+  part for them. The same key exists on a step, for the upload half of a presigned flow, and on
+  `request` itself — an operation whose whole body is a document, `POST /api/scans` as
+  `application/pdf` with no JSON around it, is a channel with `"asset"` beside its `contentType` and
+  no `parts` at all.
+
+- **A document carried *inside* a payload is a function, not a key.** The shape is a message holding
+  `{ "filename": …, "contentType": …, "contentBase64": … }`, which is common on a Kafka record and in
+  a REST body that takes its attachment inline. `asset` cannot express it — the file is a value in
+  the template — and `"{{ assetBase64('order.pdf') }}"` can. Same rule as above: write a plausible
+  base64 literal when you are generating a config from a spec, because the file it names has to exist
+  on the machine that runs it, and whoever wants a real one swaps it in the designer.
 
 - **An operation whose input the service mints is a channel with `steps`.** The tell in a spec is a
   request body carrying an id the caller cannot invent — a `storageKey`, an upload token, a session
@@ -380,7 +398,7 @@ it did not ask. Operators only, no functions.
   }
   ```
 
-  A step takes `as`, `method`, `url`, `contentType`, `headers`, `body` and `via`. They run in order
+  A step takes `as`, `method`, `url`, `contentType`, `headers`, `body`, `asset` and `via`. They run in order
   before the delivery, and each one's answer is in scope for everything after it as
   `{{ <as>.status }}`, `{{ <as>.ok }}` and `{{ <as>.body }}` — parsed when the answer is JSON, the raw
   text when it is not. A step that answers 4xx/5xx ends the delivery there and names itself in the

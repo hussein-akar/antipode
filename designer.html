@@ -1358,6 +1358,7 @@
       <button type="button" id="btn-import">Import<small>paste a config into this page</small></button>
       <button type="button" id="btn-export">Export<small>take this one out as JSON</small></button>
       <hr>
+      <button type="button" id="btn-files">Files<small>the documents your deliveries carry</small></button>
       <button type="button" id="btn-history">Version history<small>go back to an earlier save</small></button>
     </div>
   </span>
@@ -1466,6 +1467,12 @@
     config: null,
     saved: null,
     schema: null,
+    // The files a delivery can carry, which are *not* part of the document — see lib/assets.mjs.
+    // Held beside it because a part that names one is drawn as the file it names, and because a file
+    // added in one panel has to be in the next panel's picker without a reload.
+    assets: [],
+    assetsDir: 'config/assets/',
+    assetMax: 0,
     selection: null,
     zoom: 1,
     dragging: null,
@@ -1547,7 +1554,13 @@
   // ---------------------------------------------------------------------------------------------
 
   async function load(announce) {
-    const [config, schema] = await Promise.all([api('GET', '/__admin/config'), state.schema ? Promise.resolve(state.schema) : api('GET', '/__admin/config/schema')]);
+    const [config, schema] = await Promise.all([
+      api('GET', '/__admin/config'),
+      state.schema ? Promise.resolve(state.schema) : api('GET', '/__admin/config/schema'),
+      // Alongside, not after: the store is a third thing this page draws from, and it answers its
+      // own failures — a server without it leaves the pickers empty and the templates working.
+      refreshAssets(),
+    ]);
     state.config = clone(config);
     state.saved = clone(config);
     state.schema = schema;
@@ -3294,24 +3307,50 @@
     );
 
     if (!channel.generator) {
+      // A document can *be* a file rather than describe one — a scan POSTed at an intake endpoint as
+      // `application/pdf`, with no JSON around it. Only here: a multipart channel's body is its
+      // parts, and a Kafka record or a queue message is bytes this server encodes as text on the way
+      // down, so a file has nowhere to go in either.
+      const bodyTakesFile = channel.kind === 'http' && !String(channel.request.contentType).startsWith('multipart/');
+      const carriedNow = bodyTakesFile ? carriedBy(channel.request) : 'template';
+
       parts.push(
         stepsBox(channel),
         fixedBox('Payload', [
-          h(
-            'p',
-            { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
-            'Rendered once per delivery, with the form answers in ',
-            h('code', {}, 'values'),
-            ' and the delivery number in ',
-            h('code', {}, 'i'),
-            '. Sending 200 renders 200 different payloads, not one payload 200 times \u2014 give the form\'s fields an ',
-            h('code', {}, 'invents'),
-            ' and the answers vary too, reproducibly from the run seed.',
-          ),
-          jsonArea('', channel.request.body, (value) => { channel.request.body = value; commit(false); }, {
-            rows: 10,
-            placeholder: '{\n  "eventId": "{{ uuid() }}",\n  "type": "{{ values.type }}",\n  "at": "{{ now() }}"\n}',
-          }),
+          bodyTakesFile
+            ? picker('Carries', carriedNow, CARRIES, (value) => { carry(channel.request, channel, value); commit(true); }, {
+                hint: 'a template is the document this channel writes; a file is one out of ' + assetHome() + ', sent as its whole body',
+              })
+            : null,
+          ...(carriedNow === 'template'
+            ? [
+                h(
+                  'p',
+                  { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
+                  'Rendered once per delivery, with the form answers in ',
+                  h('code', {}, 'values'),
+                  ' and the delivery number in ',
+                  h('code', {}, 'i'),
+                  '. Sending 200 renders 200 different payloads, not one payload 200 times \u2014 give the form\'s fields an ',
+                  h('code', {}, 'invents'),
+                  ' and the answers vary too, reproducibly from the run seed.',
+                ),
+                jsonArea('', channel.request.body, (value) => { channel.request.body = value; commit(false); }, {
+                  rows: 10,
+                  placeholder: '{\n  "eventId": "{{ uuid() }}",\n  "type": "{{ values.type }}",\n  "at": "{{ now() }}"\n}',
+                }),
+              ]
+            : [
+                ...(carriedNow === 'file' ? filePicked(channel.request) : fileChosen(channel.request, channel)),
+                // Kept rather than cleared, and said rather than left to be discovered: the template
+                // somebody wrote is still in the document and still in scope for a step that reads
+                // it, and switching back is one click rather than typing it again.
+                h(
+                  'p',
+                  { class: 'muted', style: { fontSize: '11.5px', margin: '8px 0 0' } },
+                  'The file is the whole body, so the payload template is not sent. It is kept \u2014 switch back to a template and it is where you left it.',
+                ),
+              ]),
         ]),
       );
     }
@@ -3331,6 +3370,277 @@
         commit(true);
       },
     }, 'Remove channel');
+
+  // ---------------------------------------------------------------------------------------------
+  // The files a delivery carries
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * The store, which is not the document.
+   *
+   * A file is uploaded the moment it is chosen and is on the server before `Save` is pressed — on
+   * purpose, and the panel says so. The alternative is holding megabytes of base64 in this page
+   * until somebody saves, pushing them through the config, and writing them into every archive under
+   * `config/history/`. What the document keeps is the *name*. See lib/assets.mjs.
+   */
+  async function refreshAssets() {
+    try {
+      const answer = await api('GET', '/__admin/assets');
+      state.assets = answer.assets ?? [];
+      state.assetsDir = answer.dir ?? state.assetsDir;
+      state.assetMax = answer.maxBytes ?? 0;
+    } catch {
+      // An older server, or one that is not answering. The pickers go empty and every template still
+      // works, which is exactly the page this was before there were files in it.
+      state.assets = [];
+    }
+    return state.assets;
+  }
+
+  const assetNamed = (name) => state.assets.find((entry) => entry.name === name) ?? null;
+  /** `config/assets` out of whatever absolute path the server answered with. The whole thing is a
+   *  container path or somebody's checkout and is forty characters of noise in a 300px panel; it is
+   *  still the tooltip in the library, where knowing exactly where the files went is the question. */
+  const assetHome = () => state.assetsDir.replace(/\/+$/, '').split('/').slice(-2).join('/') + '/';
+  const inKb = (bytes) => (bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' kB');
+
+  /** A file input, opened once and thrown away — a browser gives no other way to ask. `cancel` is
+   *  listened for as well as `change`: a picker somebody closed fires only the first, and a promise
+   *  nobody settles is a button that never comes back. */
+  function chooseFile() {
+    return new Promise((resolve) => {
+      const input = h('input', { type: 'file', style: { display: 'none' } });
+      const done = (file) => { input.remove(); resolve(file); };
+      input.addEventListener('change', () => done(input.files?.[0] ?? null));
+      input.addEventListener('cancel', () => done(null));
+      document.body.append(input);
+      input.click();
+    });
+  }
+
+  /** Read as a data URL and split at the comma, because `FileReader` has no "give me base64" and the
+   *  admin API is JSON the whole way down: a third more bytes over localhost, and no new plumbing
+   *  anywhere. The raw-bytes way in is `PUT /__admin/assets/<name>`, which is for curl. */
+  const asBase64 = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('could not read ' + file.name));
+      reader.onload = () => {
+        const url = String(reader.result);
+        resolve(url.slice(url.indexOf(',') + 1));
+      };
+      reader.readAsDataURL(file);
+    });
+
+  /** Choose a file and put it in the store. Its entry, or null if nothing was chosen or it would not
+   *  go — the refusal is a toast rather than a thrown error, because the caller is a button. */
+  async function uploadAsset() {
+    const file = await chooseFile();
+    if (!file) return null;
+    if (state.assetMax && file.size > state.assetMax) {
+      toast(file.name + ' is ' + inKb(file.size) + ', and the limit is ' + inKb(state.assetMax), 'bad');
+      return null;
+    }
+    try {
+      const answer = await api('POST', '/__admin/assets', { name: file.name, base64: await asBase64(file) });
+      await refreshAssets();
+      toast(answer.asset.name + (answer.replaced ? ' replaced' : ' added'), 'ok');
+      return answer.asset;
+    } catch (e) {
+      toast(e.message, 'bad');
+      return null;
+    }
+  }
+
+  /** Which channels name this file, so removing one is not a silent break. A template use —
+   *  `{{ values.scan }}` — cannot be attributed to a file and is not counted; a select option that
+   *  offers the name can, and is. */
+  const usesOf = (name) =>
+    state.config.channels
+      .filter(
+        (channel) =>
+          [...(channel.request.parts ?? []), ...(channel.request.steps ?? [])].some((owner) => owner.asset === name) ||
+          channel.fields.some((entry) => entry.options?.some((option) => option.value === name)),
+      )
+      .map((channel) => channel.name);
+
+  /**
+   * Which file a part or a step carries, and where that choice is made. Three answers, because they
+   * are three different things a config means:
+   *
+   *   a template        no file at all — the part is text, rendered per delivery, as it always was
+   *   a file            one document, every delivery: the fixed scan a channel exists to send
+   *   the form picks    `{{ values.scan }}` over a select that invents `oneOf`, so a run of two
+   *                     hundred carries a spread of real documents and the seed replays which
+   */
+  const CARRIES = [
+    { value: 'template', label: 'a template' },
+    { value: 'file', label: 'a file' },
+    { value: 'chosen', label: 'a file the form picks' },
+  ];
+
+  // Empty is *chosen but not yet named*, not absent: switching a part to a file while the store is
+  // empty has to leave it in the file answer, saying so, rather than springing back to the template
+  // it just put away.
+  const carriedBy = (owner) =>
+    owner.asset === undefined || owner.asset === null ? 'template' : String(owner.asset).includes('{{') ? 'chosen' : 'file';
+  const ASKED_BY = /^\{\{\s*values\.([A-Za-z0-9_$]+)\s*\}\}$/;
+
+  /** What a part held before a file took the box over. Parked off the config the way a switched-off
+   *  `showWhen` is: attaching a file and changing your mind should not eat the template you wrote. */
+  const parkedValues = new WeakMap();
+
+  /**
+   * Point a part or a step at a file, and take the one thing that follows from it.
+   *
+   * The content type is the part's own and goes on the wire as it stands, so a PDF attached to a
+   * part still declaring `application/json` is an upload the app parses and rejects. Filled in from
+   * the file here, and only over the default — a type somebody typed is an answer, not a blank.
+   */
+  function attach(owner, name) {
+    owner.asset = name;
+    const entry = assetNamed(name);
+    if (!entry || entry.contentType === 'application/json') return;
+    if (!owner.contentType || owner.contentType === 'application/json') owner.contentType = entry.contentType;
+  }
+
+  /** Move a part or a step between the three, keeping whatever the one it is leaving held. */
+  function carry(owner, channel, mode) {
+    if (mode === 'file') attach(owner, assetNamed(owner.asset)?.name ?? state.assets[0]?.name ?? '');
+    else if (mode === 'chosen') owner.asset = '{{ values.' + fileFieldFor(channel).name + ' }}';
+    else delete owner.asset;
+  }
+
+  /**
+   * The field a form asks "which document?" with, found or made.
+   *
+   * A select over the names in the store, invented with `oneOf` — which, given no `of`, draws from
+   * the field's own options. That is the whole of it: the console shows the file names with
+   * `~ random` above them, a sender who cares pins one, and a run of two hundred that nobody pinned
+   * carries two hundred draws from the store, replayable from the seed in the answer.
+   */
+  function fileFieldFor(channel) {
+    const existing = channel.fields.find(
+      (entry) => entry.type === 'select' && entry.invent?.as === 'oneOf' && entry.options.some((option) => assetNamed(option.value)),
+    );
+    if (existing) return existing;
+    const taken = new Set(channel.fields.map((entry) => entry.name));
+    let name = 'file';
+    for (let n = 2; taken.has(name); n += 1) name = 'file' + n;
+    const entry = {
+      ...blankField(channel.fields.length + 1),
+      name,
+      label: 'document',
+      type: 'select',
+      options: state.assets.map((asset) => ({ value: asset.name, label: asset.name })),
+      hint: 'which document this delivery carries',
+      invent: { as: 'oneOf', args: {} },
+    };
+    channel.fields.push(entry);
+    return entry;
+  }
+
+  /** The file itself: which one it is, a way to add another, and a way to look at what is there. */
+  function filePicked(owner) {
+    const entry = assetNamed(owner.asset);
+    const choices = [
+      { value: '', label: state.assets.length ? '\u2014 choose one \u2014' : 'nothing added yet' },
+      // A name the store has not got is still what the document says, so it is on the list and
+      // selected. Left off, the box would show `\u2014 choose one \u2014` over a part that names
+      // something, and the first thing anybody did about it would be to pick a file it already had.
+      ...(owner.asset && !entry ? [{ value: owner.asset, label: owner.asset + ' \u2014 missing' }] : []),
+      ...state.assets.map((asset) => ({ value: asset.name, label: asset.name })),
+    ];
+    return [
+      picker('File', owner.asset ?? '', choices, (value) => { attach(owner, value); commit(true); }, { mono: true }),
+      h(
+        'div',
+        { class: 'inline' },
+        h('button', {
+          class: 'quiet tiny',
+          type: 'button',
+          onclick: async () => {
+            const added = await uploadAsset();
+            if (added) attach(owner, added.name);
+            commit(true);
+          },
+        }, 'Add a file\u2026'),
+        entry
+          ? h('button', {
+              class: 'quiet tiny',
+              type: 'button',
+              title: 'open it in a tab, as this server would send it',
+              onclick: () => window.open('/__admin/assets/' + encodeURIComponent(entry.name), '_blank'),
+            }, 'Open')
+          : null,
+        h('span', { class: entry ? 'muted' : 'bad', style: { fontSize: '11.5px' } }, entry
+          ? entry.contentType + ' \u00b7 ' + inKb(entry.bytes) + ' \u00b7 already in ' + assetHome() + ', not waiting on a save'
+          : owner.asset
+            ? 'Nothing called \u2018' + owner.asset + '\u2019 is in ' + assetHome() + ' \u2014 a delivery would fail saying so.'
+            : 'No file chosen yet. Pick one, or add one \u2014 a part carrying none sends nothing where the document should be.'),
+      ),
+    ];
+  }
+
+  /** The form picks, which is what makes a run of two hundred carry two hundred documents. */
+  function fileChosen(owner, channel) {
+    const asked = ASKED_BY.exec(String(owner.asset ?? ''));
+    // A hand-written expression is left as one. It is a name in a template like any other, and a
+    // control that only understands `{{ values.x }}` should not quietly rewrite what it cannot read.
+    if (!asked) {
+      return [
+        field('File', owner.asset ?? '', (value) => { owner.asset = value; commit(false); }, {
+          mono: true,
+          hint: 'an expression naming a file in the store, rendered per delivery like everything else here',
+        }),
+      ];
+    }
+    const answering = channel.fields.find((entry) => entry.name === asked[1]) ?? null;
+    const offered = (answering?.options ?? []).filter((option) => assetNamed(option.value)).length;
+    const unlisted = state.assets.filter((asset) => !answering?.options.some((option) => option.value === asset.name));
+    return [
+      h(
+        'div',
+        { class: 'inline' },
+        h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'The form asks'),
+        keyChip('values.' + asked[1], 'the answer that names the file'),
+        answering
+          ? h('button', { class: 'quiet tiny', type: 'button', onclick: () => openFields(channel, FORM_TITLE, undefined, channel.name) }, 'Open the form')
+          : null,
+        // The options are a list in the document, so a file added later is not on it until somebody
+        // says so. Offered rather than done silently: a form is a question somebody wrote, and this
+        // page does not get to add answers to it while they are looking elsewhere.
+        answering && unlisted.length
+          ? h('button', {
+              class: 'quiet tiny',
+              type: 'button',
+              title: unlisted.map((asset) => asset.name).join(', '),
+              onclick: () => {
+                answering.options = [...answering.options, ...unlisted.map((asset) => ({ value: asset.name, label: asset.name }))];
+                commit(true);
+              },
+            }, 'Offer ' + unlisted.length + ' more')
+          : null,
+        h('button', {
+          class: 'quiet tiny',
+          type: 'button',
+          onclick: async () => {
+            const added = await uploadAsset();
+            if (added && answering && !answering.options.some((option) => option.value === added.name)) {
+              answering.options = [...answering.options, { value: added.name, label: added.name }];
+            }
+            commit(true);
+          },
+        }, 'Add a file\u2026'),
+      ),
+      h('span', { class: answering ? 'hint' : 'hint bad' }, answering
+        ? offered === 0
+          ? 'Nothing on that field\u2019s list is in the store yet. Add a file and it goes on the list; until then every delivery fails.'
+          : offered + (offered === 1 ? ' file to choose from. ' : ' files to choose from. ') +
+            'A sender who leaves it alone gets one of them, drawn from the run seed \u2014 so two hundred deliveries carry two hundred draws, and the seed replays which.'
+        : 'No field called \u2018' + asked[1] + '\u2019 on this form, so nothing answers it and every delivery fails. Add one, or carry a fixed file instead.'),
+    ];
+  }
 
   function multipartBox(channel) {
     return listBox(
@@ -3359,14 +3669,36 @@
                   suggest: CONTENT_TYPES.part,
                 }),
               ),
-              field('Filename', part.filename ?? '', (value) => { part.filename = value || null; commit(false); }, { mono: true, hint: 'set this and the part is sent as a file' }),
-              field('Value', typeof part.value === 'string' ? part.value : JSON.stringify(part.value ?? ''), (value) => { part.value = value; commit(false); }, {
+              field('Filename', part.filename ?? '', (value) => { part.filename = value || null; commit(false); }, {
                 mono: true,
-                hint: '$body puts the rendered payload here; anything else is a template',
+                hint: carriedBy(part) === 'template'
+                  ? 'set this and the part is sent as a file'
+                  : 'optional \u2014 a part carrying a file is sent under that file\u2019s own name unless this says otherwise',
               }),
+              picker('Carries', carriedBy(part), CARRIES, (value) => {
+                if (value === 'template') {
+                  carry(part, channel, 'template');
+                  if (part.value === undefined || part.value === null) part.value = parkedValues.get(part) ?? '';
+                } else {
+                  if (part.value !== undefined && part.value !== null && part.value !== '') parkedValues.set(part, part.value);
+                  delete part.value;
+                  carry(part, channel, value);
+                }
+                commit(true);
+              }, { hint: 'a template is text rendered per delivery; a file is bytes out of ' + assetHome() + ', sent as they are' }),
+              ...(carriedBy(part) === 'template'
+                ? [
+                    field('Value', typeof part.value === 'string' ? part.value : JSON.stringify(part.value ?? ''), (value) => { part.value = value; commit(false); }, {
+                      mono: true,
+                      hint: '$body puts the rendered payload here; anything else is a template',
+                    }),
+                  ]
+                : carriedBy(part) === 'file'
+                  ? filePicked(part)
+                  : fileChosen(part, channel)),
             ),
           )
-        : [h('div', { class: 'empty' }, 'No parts. A multipart upload is usually one JSON part plus one file part.')],
+        : [h('div', { class: 'empty' }, 'No parts. A multipart upload is usually one JSON part plus one file part \u2014 the JSON is the payload above, and the file is one you add.')],
       () => {
         channel.request.parts.push({ name: 'data', contentType: 'application/json', filename: null, value: '$body' });
         commit(true);
@@ -3422,7 +3754,7 @@
       [
         lead,
         ...(steps.length
-          ? steps.map((step, index) => stepRow(steps, step, index, dials, move))
+          ? steps.map((step, index) => stepRow(steps, step, index, dials, move, channel))
           : [
               h(
                 'div',
@@ -3439,6 +3771,7 @@
           contentType: 'application/json',
           headers: {},
           body: null,
+          asset: null,
           via: null,
         });
         commit(true);
@@ -3455,13 +3788,18 @@
    * caret would take the focus out of the box being typed in, and the only things on this row that
    * another control depends on — the name in the header, the body's shape — are changed by a click.
    */
-  function stepRow(steps, step, index, dials, move) {
+  function stepRow(steps, step, index, dials, move, channel) {
     const named = step.as || 'step' + (index + 1);
-    // Three ways a body is written down, because a step's body genuinely is one of three things: a
-    // JSON document, the bytes of a file or an XML envelope, or nothing at all. A single JSON box
-    // would show the PDF an upload step PUTs as one quoted line with `\n` in it, which is a thing
-    // you can round-trip but not a thing you can edit.
-    const shape = step.body === null || step.body === undefined ? 'none' : typeof step.body === 'string' ? 'text' : 'json';
+    // Five ways a body is written down, because a step's body genuinely is one of five things: a
+    // JSON document, an envelope or a line of CSV typed out, nothing at all, or a file — a fixed
+    // one, or whichever one this delivery's form picked. A single JSON box would show the PDF an
+    // upload step PUTs as one quoted line with `\n` in it, which is a thing you can round-trip but
+    // not a thing you can edit; and the two file answers are not text at all, they are a name in the
+    // store. See lib/assets.mjs.
+    const carries = carriedBy(step);
+    const shape = carries !== 'template'
+      ? carries
+      : step.body === null || step.body === undefined ? 'none' : typeof step.body === 'string' ? 'text' : 'json';
     const bodiless = ['GET', 'HEAD'].includes(step.method);
 
     return h(
@@ -3506,16 +3844,27 @@
             { value: 'none', label: 'none' },
             { value: 'json', label: 'a JSON document' },
             { value: 'text', label: 'text or bytes' },
+            { value: 'file', label: 'a file' },
+            { value: 'chosen', label: 'a file the form picks' },
           ],
           (value) => {
-            if (value === 'none') step.body = null;
-            else if (value === 'json') step.body = shape === 'text' ? tryJson(step.body) : (step.body ?? {});
-            else step.body = shape === 'json' ? JSON.stringify(step.body, null, 2) : String(step.body ?? '');
+            if (value === 'file' || value === 'chosen') {
+              carry(step, channel, value);
+              // A file is what the body *is* here, not something sent beside it — see `runSteps`.
+              step.body = null;
+            } else {
+              carry(step, channel, 'template');
+              if (value === 'none') step.body = null;
+              else if (value === 'json') step.body = shape === 'text' ? tryJson(step.body) : (step.body ?? {});
+              else step.body = shape === 'json' ? JSON.stringify(step.body, null, 2) : String(step.body ?? '');
+            }
             commit(true);
           },
           { hint: bodiless ? step.method + ' sends none whatever this says' : '' },
         ),
       ),
+      ...(shape === 'file' && !bodiless ? filePicked(step) : []),
+      ...(shape === 'chosen' && !bodiless ? fileChosen(step, channel) : []),
       shape === 'json' && !bodiless
         ? jsonArea('', step.body, (value) => { step.body = value; commit(false); }, { rows: 5 })
         : null,
@@ -6443,6 +6792,98 @@
     setTimeout(() => area.focus(), 50);
   }
 
+  /**
+   * Everything in `config/assets/`, and the one place a file can be added without a part to hang it
+   * on. Not a config screen: nothing here waits for `Save`, and the dialog says so, because a page
+   * where some buttons write to disk immediately and others do not is a page that owes you a
+   * sentence about which is which.
+   */
+  async function showAssets() {
+    await refreshAssets();
+    const list = h('div', { class: 'rowlist' });
+
+    const draw = () => {
+      clear(list);
+      if (!state.assets.length) {
+        list.append(h('div', { class: 'empty' }, 'Nothing here yet. A file added here can be carried by a multipart part or PUT by an upload step \u2014 the bytes of a real scan, where a template can only be text.'));
+        return;
+      }
+      state.assets.forEach((asset) => {
+        const uses = usesOf(asset.name);
+        list.append(
+          h(
+            'div',
+            { class: 'item' },
+            h('span', { class: 'grow', style: { fontFamily: 'var(--mono)', fontSize: '11.5px' } }, asset.name),
+            h('span', { class: 'muted', style: { fontSize: '11px' } }, asset.contentType + ' \u00b7 ' + inKb(asset.bytes) + (uses.length ? ' \u00b7 ' + uses.join(', ') : '')),
+            h('button', {
+              class: 'quiet tiny',
+              type: 'button',
+              onclick: () => window.open('/__admin/assets/' + encodeURIComponent(asset.name), '_blank'),
+            }, 'Open'),
+            h('button', {
+              class: 'danger tiny',
+              type: 'button',
+              onclick: async () => {
+                const go = await confirmDialog(
+                  'Remove ' + asset.name + '?',
+                  uses.length
+                    ? uses.join(', ') + (uses.length === 1 ? ' names this file, and its next delivery would fail saying so. ' : ' name this file, and their next deliveries would fail saying so. ') +
+                      'The file leaves ' + assetHome() + '; the config is not touched.'
+                    : 'It leaves ' + assetHome() + '. Nothing in this config names it.',
+                  'Remove',
+                );
+                if (go) {
+                  try {
+                    await api('DELETE', '/__admin/assets/' + encodeURIComponent(asset.name));
+                    toast(asset.name + ' removed', 'ok');
+                  } catch (e) {
+                    toast(e.message, 'bad');
+                  }
+                }
+                // Either way, back to the list: a confirm borrows the one dialog this page has.
+                await showAssets();
+                renderAll(true);
+              },
+            }, 'Remove'),
+          ),
+        );
+      });
+    };
+    draw();
+
+    openDialog(
+      'Files a delivery can carry',
+      h(
+        'div',
+        {},
+        h(
+          'p',
+          { class: 'muted', style: { fontSize: '12px', marginTop: 0, lineHeight: '1.6' } },
+          'Kept in ',
+          h('code', { title: state.assetsDir }, assetHome()),
+          ', beside the config rather than in it, and written the moment you add one \u2014 nothing here waits for a save. A part or a step names one; name it with ',
+          h('code', {}, '{{ values.\u2026 }}'),
+          ' and the form picks which.',
+        ),
+        list,
+      ),
+      [
+        h('button', {
+          class: 'quiet',
+          type: 'button',
+          onclick: async () => {
+            if (await uploadAsset()) {
+              draw();
+              renderAll(true);
+            }
+          },
+        }, 'Add a file\u2026'),
+        h('button', { type: 'button', onclick: closeDialog }, 'Close'),
+      ],
+    );
+  }
+
   async function showHistory() {
     let entries = [];
     try {
@@ -6504,6 +6945,7 @@
   item('btn-presets', showPresets);
   item('btn-import', importConfig);
   item('btn-export', exportConfig);
+  item('btn-files', showAssets);
   item('btn-history', showHistory);
   $('btn-tidy').addEventListener('click', tidy);
   $('btn-discard').addEventListener('click', async () => {

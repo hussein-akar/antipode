@@ -759,7 +759,10 @@ A `kafka` or `amqp` channel names a **transport**, and so does an `emit`:
 ```
 
 An `http` channel with a `multipart/…` content type declares its `parts`, where `"value": "$body"`
-means "this part is the rendered document" — the common shape, one JSON part plus one file part.
+means "this part is the rendered document" — the common shape, one JSON part plus one file part. A
+part is `name`, `contentType`, `value`, `filename` (set it and the part is sent as a file), and
+`asset` — [a real file](#the-files-a-delivery-carries) rather than a template, for the half of an
+upload that is not text.
 
 #### Deliveries that have to ask first
 
@@ -775,13 +778,13 @@ scope for everything after it.
   "steps": [
     { "as": "slot", "method": "POST", "url": "{{ core.baseUrl }}/api/files/upload-url" },
     { "as": "scan", "method": "PUT", "url": "{{ slot.body.uploadUrl }}", "via": "objectstore",
-      "contentType": "application/pdf", "body": "%PDF-1.4…" }
+      "contentType": "application/pdf", "asset": "order.pdf" }
   ],
   "body": { "storageKey": "{{ slot.body.storageKey }}", "filename": "{{ values.filename }}" }
 }
 ```
 
-A step is `as`, `method`, `url`, `contentType`, `headers`, `body`, `via`. Its answer reads as
+A step is `as`, `method`, `url`, `contentType`, `headers`, `body`, `asset`, `via`. Its answer reads as
 `{{ slot.status }}`, `{{ slot.ok }}` and `{{ slot.body }}` — parsed when the answer is JSON, the text
 of it when it is not. One that answers 4xx or 5xx **ends the delivery there** and names itself in the
 result, rather than sending a document built on an answer that never came; and a dry run *describes*
@@ -799,6 +802,87 @@ sending the signed `Host`, the way a proxy in front of an object store does:
 ```json
 { "key": "objectstore", "kind": "s3", "connect": "host.docker.internal:9000" }
 ```
+
+#### The files a delivery carries
+
+A channel's `body`, a part's `value` and a step's `body` are **templates**: a string in the config,
+rendered per delivery and put on the wire as UTF-8. That is the right shape for the JSON half of an
+upload and it cannot hold the other half — JSON has no byte string, `{{` inside a compressed stream
+is read as an expression, and every byte over 0x7F comes back as `�`. Which is why the PDF in the
+shipped presets is a hand-written, uncompressed, pure-ASCII one: the largest real document that
+survives being text.
+
+So the bytes live in `config/assets/` and the document names one — on a part, on a step, or on the
+request itself when the document *is* the file and there is no JSON around it:
+
+```json
+{ "name": "file", "contentType": "application/pdf", "asset": "order.pdf" }
+```
+
+```json
+"request": {
+  "method": "POST",
+  "url": "{{ core.baseUrl }}/api/scans",
+  "contentType": "application/pdf",
+  "asset": "order.pdf"
+}
+```
+
+`asset` wins over `value` and `body` when both are there — a channel that carries a file keeps its
+body template, still in scope for anything that reads it, and does not send it — and a part carrying
+a file with no `filename` is sent under the file's own name. A `multipart/…` channel's body is its
+parts, so `asset` belongs on one of those rather than beside them; naming both is a warning at save
+time. A name that is not in the store **fails that delivery** saying so — an upload of nothing is a
+document the app accepts and somebody finds days later.
+
+**A document that travels *inside* the payload** is the other shape, and `asset` is no use to it:
+a Kafka record carrying `{ "filename": …, "contentType": …, "contentBase64": … }` holds the file as
+a *value* in the template, which is exactly where bytes cannot go. `assetBase64(name)` is the way in:
+
+```json
+"file": {
+  "filename": "order-{{ values.externalReference }}.pdf",
+  "contentType": "application/pdf",
+  "contentBase64": "{{ assetBase64('order.pdf') }}"
+}
+```
+
+It is the one expression function that reads the disk, and it reaches exactly what the store holds —
+whole files, by name, no path. It **throws** when there is no such file, so that delivery fails and
+says which one rather than putting `null` where the scan should be; a run reports it per delivery,
+beside the ones that went. For a text file — an XML envelope, a line of CSV —
+`unbase64(assetBase64(…))` is the whole of it.
+
+Add one in the designer, under `Template › Files` or from the part itself; or from a terminal:
+
+```bash
+curl -T order.pdf localhost:8090/__admin/assets/order.pdf
+```
+
+Files are written the moment they arrive rather than on save, because they are not part of the
+document — the config would otherwise carry megabytes of base64 into every archive under
+`config/history/`. They are gitignored for the same reason `config/antipode.json` is, and a preset
+cannot carry one, being a single JSON file.
+
+**The name is a template**, which is what makes a run of two hundred worth sending. Put the choice in
+the form and let it invent:
+
+```json
+"fields": [
+  { "name": "scan", "type": "select", "invent": "oneOf",
+    "options": ["order.pdf", "invoice.pdf", "photo.jpg"] }
+],
+"parts": [
+  { "name": "payload", "contentType": "application/json", "value": "$body" },
+  { "name": "file", "contentType": "application/pdf", "asset": "{{ values.scan }}" }
+]
+```
+
+The same shape works on the request and on a step. `oneOf` with no `of` draws from the field's own
+options, so the console offers the three by name with `~ random` above them: a sender who cares pins
+one, and a run nobody pinned carries two hundred draws from the store — reproducibly, from the seed
+in the answer. Which is the difference between two hundred deliveries of one empty PDF and two
+hundred deliveries of documents an app has to cope with.
 
 ### Behaviour packs: where the config stops
 
@@ -957,6 +1041,7 @@ Dockerfile            the image: this source on a stock Node, with config/, data
 README.docker.md      the image's page on Docker Hub — this file is 25,000 bytes too long for it
 config/antipode.json  the world: the core, the systems, their endpoints and seeds, the channels
 config/history/       the last twenty documents, gitignored
+config/assets/        the files deliveries carry — a scan, a statement, a JPEG. Gitignored; named from a part or a step
 presets/              worlds you can load whole
 skill/antipode-config/ the skill that writes a config by reading a service's source, served at /__admin/skill
 designer.html         the topology with hands on it, served at /__admin/designer
@@ -1003,6 +1088,10 @@ and the console hides the cards that post to them. See the pack's own README for
 | `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind the console's `Reset counts` |
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
 | `GET /__admin/channels` · `POST /__admin/channels/{key}` | the configured channels, and sending one down its own transport |
+| `GET /__admin/assets` | [the files a delivery can carry](#the-files-a-delivery-carries), with the type and size of each |
+| `POST /__admin/assets` | add one as `{ "name": "order.pdf", "base64": "…" }` — what the designer sends, JSON like the rest of this API |
+| `PUT /__admin/assets/{name}` | add one as the bytes themselves: `curl -T order.pdf …`. The only body here that is not a document |
+| `GET · DELETE /__admin/assets/{name}` | the file as this server would send it, and removing it. A name a config still points at is a delivery that fails saying so |
 | `GET /__admin/designer` | [the topology, with hands on it](#configuring-a-world) |
 | `GET /__admin/skill` | [the skill that writes a config from a service's source](#a-config-from-your-service), to save into that service's repository |
 | `GET|PUT /__admin/config` and the rest of `/__admin/config/**` | [the config API](#the-config-api) |
