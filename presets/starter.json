@@ -765,13 +765,9 @@
             {
               "value": "ORDER_REFUNDED",
               "label": "ORDER_REFUNDED"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
-          "default": "random",
+          "default": "",
           "hint": "blank or `random` picks one",
           "width": "",
           "showWhen": null,
@@ -888,13 +884,9 @@
             {
               "value": "STOCK_RELEASED",
               "label": "STOCK_RELEASED"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
-          "default": "random",
+          "default": "",
           "hint": "",
           "width": "",
           "showWhen": null,

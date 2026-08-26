@@ -1365,10 +1365,6 @@
             {
               "value": "no-match",
               "label": "no-match"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
           "default": "clean",
@@ -1391,10 +1387,6 @@
             {
               "value": "incomplete",
               "label": "incomplete"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
           "default": "complete",
@@ -1437,13 +1429,9 @@
             {
               "value": "RECALL_NOTICE",
               "label": "RECALL_NOTICE"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
-          "default": "random",
+          "default": "",
           "hint": "EXPEDITED and BACKORDER escalate on the type alone, before compliance is consulted",
           "width": "",
           "showWhen": null,
@@ -1463,13 +1451,9 @@
             {
               "value": "FORWARDER",
               "label": "FORWARDER"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
-          "default": "random",
+          "default": "",
           "hint": "who the money is owed to — the representative is filled in either way, some of the time",
           "width": "",
           "showWhen": null,
@@ -1629,10 +1613,6 @@
             {
               "value": "no-match",
               "label": "no-match"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
           "default": "clean",
@@ -1655,10 +1635,6 @@
             {
               "value": "incomplete",
               "label": "incomplete"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
           "default": "complete",
@@ -1701,13 +1677,9 @@
             {
               "value": "RECALL_NOTICE",
               "label": "RECALL_NOTICE"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
-          "default": "random",
+          "default": "",
           "hint": "EXPEDITED and BACKORDER escalate on the type alone, before compliance is consulted",
           "width": "",
           "showWhen": null,
@@ -1727,13 +1699,9 @@
             {
               "value": "FORWARDER",
               "label": "FORWARDER"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
-          "default": "random",
+          "default": "",
           "hint": "who the money is owed to — the representative is filled in either way, some of the time",
           "width": "",
           "showWhen": null,
@@ -1888,10 +1856,6 @@
             {
               "value": "no-match",
               "label": "no-match"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
           "default": "clean",
@@ -1914,10 +1878,6 @@
             {
               "value": "incomplete",
               "label": "incomplete"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
           "default": "complete",
@@ -1940,13 +1900,9 @@
             {
               "value": "FORWARDER",
               "label": "FORWARDER"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
-          "default": "random",
+          "default": "",
           "hint": "who the money is owed to — the representative is filled in either way, some of the time",
           "width": "",
           "showWhen": null,
@@ -2369,10 +2325,6 @@
             {
               "value": "no-match",
               "label": "no-match"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
           "default": "clean",
@@ -2509,10 +2461,6 @@
             {
               "value": "no-match",
               "label": "no-match"
-            },
-            {
-              "value": "random",
-              "label": "random"
             }
           ],
           "default": "clean",
