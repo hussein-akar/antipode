@@ -1207,6 +1207,12 @@
     font-size: 12px;
   }
   .fieldsum > .item:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
+  /* Rows that are facts about the thing above them rather than ways into things of their own: the
+     keys of one document, the parts of one address, the questions on one form. They all open the
+     same editor, so a hover on each promised four destinations where there is one. Inert here, and
+     `Edit` in the head is the single honest target. */
+  .fieldsum.facts > .item { cursor: default; }
+  .fieldsum.facts > .item:hover { border-color: var(--line); background: var(--card); }
   /* One line each is the whole point of a summary, and a value can be a paragraph: clipped at
      whatever width the panel has been dragged to, with `min-width: 0` so the flex child is allowed
      to be narrower than its text. */
@@ -2630,7 +2636,7 @@
    */
   const folded = new Set();
 
-  const listBox = (title, children, onAdd, addLabel, count) => {
+  const listBox = (title, children, onAdd, addLabel, count, onOpen) => {
     const { kind, key } = state.selection ?? {};
     const id = `${kind ?? '-'}:${key ?? '-'}:${title}`;
     return h(
@@ -2646,11 +2652,19 @@
         h('i', { class: 'caret' }),
         h('span', { class: 'grow' }, title),
         count === undefined || count === null ? null : h('span', { class: 'count' }, count),
+        // Two buttons at most, and the head is where they go when the rows below are not targets
+        // themselves. Inside a `summary`, a click is the fold gesture until something says otherwise.
+        onOpen
+          ? h('button', {
+              class: 'quiet tiny',
+              type: 'button',
+              onclick: (event) => { event.preventDefault(); event.stopPropagation(); onOpen(); },
+            }, 'Edit')
+          : null,
         onAdd
           ? h('button', {
               class: 'quiet tiny',
               type: 'button',
-              // Inside a `summary`, a click is the fold gesture until something says otherwise.
               onclick: (event) => { event.preventDefault(); event.stopPropagation(); onAdd(); },
             }, addLabel ?? '+ Add')
           : null,
@@ -3535,7 +3549,7 @@
     const shown = text.length > SAID_MAX ? text.slice(0, SAID_MAX).trimEnd() + '…' : text;
     return h(
       'div',
-      { class: 'item', onclick: open, title: shown.length > 40 ? shown : null },
+      { class: 'item', onclick: open ?? null, title: shown.length > 40 ? shown : null },
       h('b', {}, name),
       h('code', {}, shown),
       ...marks,
@@ -3581,11 +3595,11 @@
         ? [
             h(
               'div',
-              { class: 'fieldsum' },
+              { class: 'fieldsum facts' },
               ...channel.fields.map((entry) =>
                 h(
                   'div',
-                  { class: 'item', onclick: open, title: entry.hint || 'edit this form' },
+                  { class: 'item', title: entry.hint || '' },
                   h('b', {}, entry.label || entry.name),
                   h('code', {}, entry.name),
                   h('span', {}, entry.type),
@@ -3594,7 +3608,7 @@
                 ),
               ),
               ...assumed.map((name) =>
-                sumItem(name, describeValue(channel.defaults[name]), open, h('span', { title: 'held in the config — the form never asks for it' }, 'assumed')),
+                sumItem(name, describeValue(channel.defaults[name]), null, h('span', { title: 'held in the config — the form never asks for it' }, 'assumed')),
               ),
             ),
           ]
@@ -3602,6 +3616,7 @@
       () => addChannelField(channel),
       '+ Field',
       channel.fields.length || null,
+      open,
     );
   }
 
@@ -3637,86 +3652,78 @@
           ...(spec.framing ? [['framed', spec.framing]] : []),
         ];
 
-    return listBox(CHANNEL_PANES.way, [h('div', { class: 'fieldsum' }, ...facts.map(([name, said]) => sumItem(name, said, open)))], null, null, channel.kind);
-  }
-
-  /** What a part carries: the file it names, or the template in its value. */
-  const partSays = (part) =>
-    carriedBy(part) === 'template'
-      ? (typeof part.value === 'string' ? part.value : JSON.stringify(part.value ?? '')) || 'nothing yet'
-      : part.asset || 'no file chosen yet';
-
-  /**
-   * In the panel: what the delivery carries, in whichever of the five ways it carries it.
-   *
-   * A multipart upload is a list and is listed. So is a template — its top-level names are as much
-   * of the document as belongs in a 400px column, and they are the part you scan for. The other
-   * three are one line each because they are one thing: a file, a file the form picks, or a pack
-   * that writes the whole document and leaves nothing here to say.
-   */
-  function channelPayloadBox(channel) {
-    const open = () => openChannel(channel, 'payload');
-    const box = (children, add, addLabel, count) => listBox(CHANNEL_PANES.payload, children, add, addLabel, count);
-
-    if (channel.generator) {
-      return box([h('div', { class: 'fieldsum' }, sumItem('made by code', channel.generator, open))], null, null, 'code');
-    }
-
-    if (isMultipart(channel)) {
-      const parts = channel.request.parts;
-      return box(
-        parts.length
-          ? [
-              h(
-                'div',
-                { class: 'fieldsum' },
-                ...parts.map((part, index) =>
-                  sumItem(part.name || 'part ' + (index + 1), partSays(part), open, h('span', {}, part.contentType ?? 'application/json')),
-                ),
-              ),
-            ]
-          : [h('div', { class: 'empty' }, 'No parts. A multipart upload is usually one JSON part plus one file part — the JSON is the payload template, and the file is one you add.')],
-        () => addChannelPart(channel),
-        '+ Part',
-        parts.length || null,
-      );
-    }
-
-    const carried = channel.kind === 'http' ? carriedBy(channel.request) : 'template';
-    if (carried !== 'template') {
-      return box(
-        [h('div', { class: 'fieldsum' }, sumItem(carried === 'file' ? 'a file' : 'the form picks', channel.request.asset || 'none chosen yet', open))],
-        null,
-        null,
-        'a file',
-      );
-    }
-
-    const body = channel.request.body;
-    const keys = body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : null;
-    // Six, and then a line saying how many are left — the same cut the seed makes, for the same
-    // reason: a summary that runs to twenty lines has stopped being one.
-    const shown = keys ? keys.slice(0, 6) : [];
-    const items = keys
-      ? [
-          ...shown.map((key) => sumItem(key, describeValue(body[key]), open)),
-          keys.length > shown.length ? sumItem('…', keys.length - shown.length + ' more', open) : null,
-        ]
-      : body === null || body === undefined || body === ''
-        ? []
-        : [sumItem(Array.isArray(body) ? 'a list' : 'text', describeValue(body), open)];
-
-    return box(
-      items.filter(Boolean).length
-        ? [h('div', { class: 'fieldsum' }, ...items)]
-        : [h('div', { class: 'empty' }, 'An empty document. Write the JSON this channel sends — every value in it is a template, so {{ values.… }} reads what the form was answered with.')],
+    return listBox(
+      CHANNEL_PANES.way,
+      [h('div', { class: 'fieldsum facts' }, ...facts.map(([name, said]) => sumItem(name, said)))],
       null,
       null,
-      'template',
+      channel.kind,
+      open,
     );
   }
 
   /**
+   * The whole payload template in a line: its top-level names, which is what you scan a document
+   * for, or what it is when it has no names to give.
+   *
+   * No format word in it — the way in already says `sends application/json` or `body avro`, and a
+   * template rendered to JSON and then encoded as Avro would be `json` here and `avro` there, which
+   * is two true words that read as a contradiction.
+   */
+  const describeDocument = (body) => {
+    if (body === null || body === undefined || body === '') return 'empty \u2014 nothing goes in the body';
+    if (Array.isArray(body)) return body.length === 1 ? 'a list of 1' : 'a list of ' + body.length;
+    if (typeof body === 'object') {
+      const keys = Object.keys(body);
+      return keys.length ? keys.join(', ') : 'empty \u2014 nothing goes in the body';
+    }
+    return 'text, ' + String(body).length + ' characters';
+  };
+
+  /**
+   * In the panel: what the delivery carries, in a line — or two, when it is a document *and* an
+   * upload's parts.
+   *
+   * It listed the template's top-level names one row each for a while, and those rows were wrong
+   * twice. They were five ways into one JSON box, so the hover on each of them promised five
+   * destinations where there was one. And the thing being summarised is the document, not its
+   * names: `market` and `documentType` are not parts of a payload the way `slot` and `scan` are
+   * steps of a sequence, they are what one value looks like inside. So the names are the line now
+   * rather than the list, and the only payload that gets two lines is the one that genuinely is two
+   * things — a multipart upload, where the parts are a list and the document is what one of them
+   * carries.
+   */
+  function channelPayloadBox(channel) {
+    const open = () => openChannel(channel, 'payload');
+    const rows = (items, badge, add, addLabel) =>
+      listBox(CHANNEL_PANES.payload, [h('div', { class: 'fieldsum facts' }, ...items)], add, addLabel, badge, open);
+
+    if (channel.generator) return rows([sumItem('made by code', channel.generator)], 'code');
+
+    const multipart = isMultipart(channel);
+    const carried = channel.kind === 'http' && !multipart ? carriedBy(channel.request) : 'template';
+    if (carried === 'file') return rows([sumItem('a file', channel.request.asset || 'none chosen yet')], 'a file');
+    if (carried === 'chosen') return rows([sumItem('the form picks', String(channel.request.asset))], 'the form picks');
+
+    // Not `document`: that name is the DOM's in every other function on this page, and a local one
+    // that shadows it here is a trap for whoever adds the next line to this function.
+    const doc = sumItem('document', describeDocument(channel.request.body));
+    if (!multipart) return rows([doc], 'template');
+
+    const parts = channel.request.parts;
+    return rows(
+      [
+        doc,
+        sumItem('parts', parts.length ? parts.map((part, index) => part.name || 'part ' + (index + 1)).join(', ') : 'none yet'),
+      ],
+      parts.length ? parts.length + ' part' + (parts.length === 1 ? '' : 's') : 'multipart',
+      () => addChannelPart(channel),
+      '+ Part',
+    );
+  }
+
+  /**
+   * In the panel: the calls made before the delivery, one row each and in order.  /**
    * In the panel: the calls made before the delivery, one row each and in order.
    *
    * A row reading `2 calls` was the wrong shape for a *sequence*. The order is the whole point of
