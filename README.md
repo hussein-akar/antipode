@@ -189,6 +189,10 @@ mkdir -p .claude/skills/antipode-config
 curl -s localhost:8090/__admin/skill -o .claude/skills/antipode-config/SKILL.md
 ```
 
+One file is the whole install. The worked examples it reads before writing anything stay on the
+server — `GET /__admin/skill/examples` — for the same reason it fetches the schema: what it reads
+comes from the build it is talking to, so there is no second copy to fall behind this one.
+
 ### 3. Run it there
 
 Start Claude Code in that repository and invoke `/antipode-config`. It asks three things, and they
@@ -1146,6 +1150,7 @@ and the console hides the cards that post to them. See the pack's own README for
 | `GET · DELETE /__admin/assets/{name}` | the file as this server would send it, and removing it. A name a config still points at is a delivery that fails saying so |
 | `GET /__admin/designer` | [the topology, with hands on it](#configuring-a-world) |
 | `GET /__admin/skill` | [the skill that writes a config from a service's source](#a-config-from-your-service), to save into that service's repository |
+| `GET /__admin/skill/examples` · `GET /__admin/skill/examples/{name}.json` | the excerpts that skill reads before it writes — the index says what each is for. Served rather than shipped with it, because the install copies one file into a repository that is not this one |
 | `GET|PUT /__admin/config` and the rest of `/__admin/config/**` | [the config API](#the-config-api) |
 | `POST /__admin/restart` | rebind on a new port, in the same process |
 | `POST /__admin/call` | any call at all, on the service under test, made from here because a browser cannot make it — its status and bytes come back as this call's |

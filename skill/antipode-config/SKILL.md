@@ -124,14 +124,23 @@ Four things in there are load-bearing and easy to get wrong:
   A delivery carrying something the service minted needs them; most channels have none. Phase 2.3 has
   the shape.
 
-### Five of these that already run
+### Configs that already run
 
-`examples/` beside this file holds excerpts taken verbatim out of a world that loads, with a README
-saying what each one is for and which trap it avoids — a stateful service with idempotency and
-cross-service reads, an endpoint that answers `202` now and publishes later, a service with editable
-collections, a channel that presigns and uploads before it delivers, and a channel that draws a real
-record out of another service's state. **Read the one nearest what you are writing before you write
-it.** For a whole world rather than a fragment, a running Antipode will hand you one:
+Excerpts lifted verbatim out of a world that loads — one per shape you are likely to need, each with
+a note on the trap it avoids. **Read the one nearest what you are writing before you write it.**
+
+They are not in this repository — only this file was copied into it. The Antipode you found in
+*Before you start* hands the rest over, the same way it hands over the schema:
+
+```bash
+curl -s localhost:8090/__admin/skill/examples                       # every file, and what each is for
+curl -s localhost:8090/__admin/skill/examples/stateful-service.json # then the one you want
+```
+
+**Ask the index for the names.** This file deliberately does not list them, so that a file added to
+that shelf is one you find rather than one nobody told you about.
+
+For a whole world rather than a fragment, the same server has one of those too:
 
 ```bash
 curl -s localhost:8090/__admin/config/presets/reference | jq .

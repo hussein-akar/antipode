@@ -55,6 +55,11 @@ const pages = {
   // place it has to run is the *service's* repository, and the thing a team has in front of them is
   // this container: `curl localhost:8090/__admin/skill -o .claude/skills/antipode-config/SKILL.md`.
   skill: join(here, 'skill', 'antipode-config', 'SKILL.md'),
+  // The excerpts that file tells the reader to open before writing anything. They have to be served
+  // too: the skill is installed as *one file* into a repository that is not this one, so `examples/`
+  // beside it is a directory nobody who followed the install has. Same argument as
+  // `/__admin/config/schema` — what the skill reads comes from the build it is talking to.
+  skillExamples: join(here, 'skill', 'antipode-config', 'examples'),
 };
 
 /**
@@ -118,6 +123,29 @@ const coreAdmin = [
       existsSync(pages.skill)
         ? text(200, readFileSync(pages.skill, 'utf8'))
         : text(404, 'This image was built without skill/antipode-config/SKILL.md'),
+  },
+  // The index is `examples/README.md` itself rather than a listing built here, because it says what
+  // each file is *for*, which is the half a reader chooses on. One list, in one place: a seventh
+  // example added to that table is served the moment it lands, and nothing else has a count in it.
+  {
+    method: 'GET',
+    pattern: /^\/__admin\/skill\/examples$/,
+    handler: () => {
+      const index = join(pages.skillExamples, 'README.md');
+      return existsSync(index) ? text(200, readFileSync(index, 'utf8')) : text(404, 'This image was built without skill/antipode-config/examples/');
+    },
+  },
+  // The name is matched, not joined blind: no slash and no dot but the one before `json` can get
+  // through this pattern, so there is no path to walk out of the directory with.
+  {
+    method: 'GET',
+    pattern: /^\/__admin\/skill\/examples\/([\w-]+\.json)$/,
+    handler: ({ params }) => {
+      const file = join(pages.skillExamples, params[0]);
+      return existsSync(file)
+        ? passthrough(200, readFileSync(file, 'utf8'), 'application/json')
+        : text(404, `No example called ${params[0]} — GET /__admin/skill/examples lists them`);
+    },
   },
   {
     method: 'GET',
