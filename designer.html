@@ -1169,8 +1169,11 @@
      the whole line and the thing it needs explaining sits off the edge of it. */
   .fieldrows .extra > select { flex: 0 0 168px; }
   .fieldrows .extra > .why { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fieldsum > .item > .inv { font: 10.5px var(--mono); color: var(--accent); }
+  .fieldsum > .item > .req-dot { font: 10.5px var(--mono); color: var(--warn); }
 
-  /* One line per key of a seed: enough to recognise the world it starts in, not enough to edit. */
+  /* One line per thing, wherever a section of the panel names a list it does not edit: the questions
+     a form asks, the keys of a seed, the parts of an upload, the address of a wire. */
   .fieldsum { display: grid; gap: 5px; }
   .fieldsum > .item {
     display: flex;
@@ -1191,6 +1194,7 @@
      whatever width the panel has been dragged to, with `min-width: 0` so the flex child is allowed
      to be narrower than its text. */
   .fieldsum > .item code { font: 11px var(--mono); color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fieldsum > .item span { font: 10.5px var(--mono); color: var(--muted); }
   .drawer > .head {
     display: flex;
     align-items: center;
@@ -3355,7 +3359,14 @@
       return { head, body: parts, foot: removeChannelButton(channel) };
     }
 
-    parts.push(fixedBox('What a send is made of', [h('div', { class: 'rowlist' }, ...channelRows(channel))]));
+    parts.push(
+      channelFormBox(channel),
+      channelSendBox(channel),
+      channelPayloadBox(channel),
+      // A generator writes the whole document its own way and `runSteps` is never reached, so there
+      // is nothing to put in order. The section goes with the tab — see `channelTabs`.
+      channel.generator ? null : channelStepsBox(channel),
+    );
 
     return { head, body: parts, foot: removeChannelButton(channel) };
   }
@@ -3364,119 +3375,279 @@
    *  answer decides whether a file has anywhere to go. */
   const isMultipart = (channel) => channel.kind === 'http' && String(channel.request.contentType).startsWith('multipart/');
 
-  /** Where it goes, in the words that wire uses for it. */
-  const sendsSummary = (channel) => {
-    if (channel.kind === 'http') return channel.request.method + ' ' + (channel.request.url || 'no URL yet');
-    const target = channel.destination.target || (channel.kind === 'kafka' ? 'no topic yet' : 'no queue yet');
-    return channel.destination.transport ? channel.destination.transport + ' · ' + target : target;
+  /**
+   * One line of a summary: what it is called, and what it says.
+   *
+   * Clipped twice on purpose. The row clips with CSS (see `.fieldsum > .item code`), which is what
+   * keeps a long URL on one line; this clips what the row is *made* of, because a multipart part
+   * can carry a whole PDF as its value and a tooltip is not a document viewer. Whitespace is
+   * flattened for the same reason — a value with newlines in it is still one line here.
+   *
+   * The whole line opens the tab that edits it, which is the gesture a seed key already is.
+   */
+  const SAID_MAX = 160;
+  const sumItem = (name, said, open, ...marks) => {
+    const text = String(said ?? '').replace(/\s+/g, ' ').trim();
+    const shown = text.length > SAID_MAX ? text.slice(0, SAID_MAX).trimEnd() + '…' : text;
+    return h(
+      'div',
+      { class: 'item', onclick: open, title: shown.length > 40 ? shown : null },
+      h('b', {}, name),
+      h('code', {}, shown),
+      ...marks,
+    );
   };
 
-  /** A document said as its own names. `4 keys` is true of every payload ever written and tells you
-   *  nothing about which one this is; `eventId, type, at` is the document. */
-  const describeBody = (body) => {
-    if (body === null || body === undefined || body === '') return 'an empty document';
-    if (Array.isArray(body)) return body.length === 1 ? 'a list of 1' : 'a list of ' + body.length;
-    if (typeof body === 'object') {
-      const keys = Object.keys(body);
-      if (!keys.length) return 'an empty document';
-      return keys.slice(0, 5).join(', ') + (keys.length > 5 ? ', …' : '');
+  /**
+   * What is under one key, in a line.
+   *
+   * `describeSeed` answers the same question in the seed's words — a list of things there is
+   * `3 records` — and a payload has no records in it, only names and the expressions under them. So
+   * this says `3 items`, and says a string as itself: `{{ uuid() }}` rather than `"{{ uuid() }}"`,
+   * because the quotes are the only part of it nobody needs to read.
+   */
+  const describeValue = (value) => {
+    if (value === null || value === undefined) return 'null';
+    if (Array.isArray(value)) return value.length === 1 ? '1 item' : value.length + ' items';
+    if (typeof value === 'object') {
+      const keys = Object.keys(value).length;
+      return keys === 1 ? '1 key' : keys + ' keys';
     }
-    return String(body);
+    return String(value);
   };
 
-  /** What it carries, whichever of the four ways it carries it. */
-  const payloadSummary = (channel) => {
-    if (channel.generator) return channel.generator;
-    const carried = channel.kind === 'http' && !isMultipart(channel) ? carriedBy(channel.request) : 'template';
-    if (carried === 'file') return channel.request.asset || 'no file chosen yet';
-    if (carried === 'chosen') return String(channel.request.asset);
-    return describeBody(channel.request.body);
-  };
+  /**
+   * In the panel: what the form asks, one line per question.
+   *
+   * The form is the one part of a channel anybody comes back to, and it is a list, so it is a list
+   * here. A row reading `8 fields` names the number and hides the eight, which is the wrong half —
+   * you come back to a form to find `externalReference`, and a count cannot tell you it is there.
+   *
+   * `defaults` are on the end of the same list. A name held in the config is an answer the payload
+   * reads exactly like an answered one; it just never gets asked, and `assumed` is the whole of the
+   * difference. In a group of its own it looked like a different kind of thing.
+   */
+  function channelFormBox(channel) {
+    const open = () => openChannel(channel, 'form');
+    const assumed = Object.keys(channel.defaults ?? {});
 
-  /** One question, its answer, and what the answer amounts to. The whole strip opens the tab that
-   *  asks it — the same row an endpoint and a collection already are. */
-  const channelRow = ({ title, sub, mono, flags, open }) => {
-    const shown = flags.filter(Boolean);
+    return listBox(
+      FORM_TITLE,
+      channel.fields.length || assumed.length
+        ? [
+            h(
+              'div',
+              { class: 'fieldsum' },
+              ...channel.fields.map((entry) =>
+                h(
+                  'div',
+                  { class: 'item', onclick: open, title: entry.hint || 'edit this form' },
+                  h('b', {}, entry.label || entry.name),
+                  h('code', {}, entry.name),
+                  h('span', {}, entry.type),
+                  entry.required ? h('span', { class: 'req-dot', title: 'required' }, 'required') : null,
+                  entry.invent ? h('span', { class: 'inv', title: 'answered from the run seed unless the sender pins it' }, '~ ' + entry.invent.as) : null,
+                ),
+              ),
+              ...assumed.map((name) =>
+                sumItem(name, describeValue(channel.defaults[name]), open, h('span', { title: 'held in the config — the form never asks for it' }, 'assumed')),
+              ),
+            ),
+          ]
+        : [h('div', { class: 'empty' }, 'No form. The console sends this channel with one press, and every delivery is the payload exactly as written.')],
+      () => addChannelField(channel),
+      '+ Field',
+      channel.fields.length || null,
+    );
+  }
+
+  /**
+   * In the panel: the address, spelled out rather than summarised.
+   *
+   * One line said `kafka · myservice.intake.fr.partner-orders` and clipped it at whatever width
+   * the panel had been dragged to, which takes the half of a topic name that tells you least and
+   * throws away the half that identifies it. Four short lines fit where one long one did not, and
+   * each of them is a thing you might have got wrong.
+   */
+  function channelSendBox(channel) {
+    const open = () => openChannel(channel, 'send');
+    const spec = channel.destination;
+    const facts = channel.kind === 'http'
+      ? [
+          ['method', channel.request.method],
+          ['url', channel.request.url || 'nowhere yet'],
+          ['sends', channel.request.contentType],
+        ]
+      : [
+          ['transport', spec.transport ?? 'the default ' + channel.kind + ' transport'],
+          [channel.kind === 'kafka' ? 'topic' : 'queue', spec.target || 'nowhere yet'],
+          ...(spec.key ? [['key', spec.key]] : []),
+          ['body', spec.format ?? 'json'],
+          ...(spec.schema ? [['schema', spec.schema]] : []),
+          ...(spec.framing ? [['framed', spec.framing]] : []),
+        ];
+
+    return listBox('Where it sends', [h('div', { class: 'fieldsum' }, ...facts.map(([name, said]) => sumItem(name, said, open)))], null, null, channel.kind);
+  }
+
+  /** What a part carries: the file it names, or the template in its value. */
+  const partSays = (part) =>
+    carriedBy(part) === 'template'
+      ? (typeof part.value === 'string' ? part.value : JSON.stringify(part.value ?? '')) || 'nothing yet'
+      : part.asset || 'no file chosen yet';
+
+  /**
+   * In the panel: what the delivery carries, in whichever of the five ways it carries it.
+   *
+   * A multipart upload is a list and is listed. So is a template — its top-level names are as much
+   * of the document as belongs in a 400px column, and they are the part you scan for. The other
+   * three are one line each because they are one thing: a file, a file the form picks, or a pack
+   * that writes the whole document and leaves nothing here to say.
+   */
+  function channelPayloadBox(channel) {
+    const open = () => openChannel(channel, 'payload');
+    const box = (children, add, addLabel, count) => listBox('The payload', children, add, addLabel, count);
+
+    if (channel.generator) {
+      return box([h('div', { class: 'fieldsum' }, sumItem('made by code', channel.generator, open))], null, null, 'code');
+    }
+
+    if (isMultipart(channel)) {
+      const parts = channel.request.parts;
+      return box(
+        parts.length
+          ? [
+              h(
+                'div',
+                { class: 'fieldsum' },
+                ...parts.map((part, index) =>
+                  sumItem(part.name || 'part ' + (index + 1), partSays(part), open, h('span', {}, part.contentType ?? 'application/json')),
+                ),
+              ),
+            ]
+          : [h('div', { class: 'empty' }, 'No parts. A multipart upload is usually one JSON part plus one file part — the JSON is the payload template, and the file is one you add.')],
+        () => addChannelPart(channel),
+        '+ Part',
+        parts.length || null,
+      );
+    }
+
+    const carried = channel.kind === 'http' ? carriedBy(channel.request) : 'template';
+    if (carried !== 'template') {
+      return box(
+        [h('div', { class: 'fieldsum' }, sumItem(carried === 'file' ? 'a file' : 'the form picks', channel.request.asset || 'none chosen yet', open))],
+        null,
+        null,
+        'a file',
+      );
+    }
+
+    const body = channel.request.body;
+    const keys = body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : null;
+    // Six, and then a line saying how many are left — the same cut the seed makes, for the same
+    // reason: a summary that runs to twenty lines has stopped being one.
+    const shown = keys ? keys.slice(0, 6) : [];
+    const items = keys
+      ? [
+          ...shown.map((key) => sumItem(key, describeValue(body[key]), open)),
+          keys.length > shown.length ? sumItem('…', keys.length - shown.length + ' more', open) : null,
+        ]
+      : body === null || body === undefined || body === ''
+        ? []
+        : [sumItem(Array.isArray(body) ? 'a list' : 'text', describeValue(body), open)];
+
+    return box(
+      items.filter(Boolean).length
+        ? [h('div', { class: 'fieldsum' }, ...items)]
+        : [h('div', { class: 'empty' }, 'An empty document. Write the JSON this channel sends — every value in it is a template, so {{ values.… }} reads what the form was answered with.')],
+      null,
+      null,
+      'template',
+    );
+  }
+
+  /**
+   * In the panel: the calls made before the delivery, one row each and in order.
+   *
+   * A row reading `2 calls` was the wrong shape for a *sequence*. The order is the whole point of
+   * these — each answer joins the scope under its `as`, so the step below it and the payload say
+   * `{{ slot.body.uploadUrl }}` and mean it — and an order you cannot see is not one you can check.
+   * A step is a call, so it wears the row an endpoint wears, and clicking one opens the drawer with
+   * that step in view rather than at the top of a list you then scroll.
+   */
+  function channelStepsBox(channel) {
+    const steps = channel.request.steps ?? [];
+    return listBox(
+      'Steps before the delivery',
+      steps.length
+        ? [h('div', { class: 'rowlist' }, ...steps.map((step, index) => stepSummaryRow(channel, step, index)))]
+        : [
+            h(
+              'div',
+              { class: 'empty' },
+              'None, which is the ordinary case — the payload is built from the form’s answers and sent. Add one when the app has to mint something first and the document has to carry it: an upload slot, a session, a reference.',
+            ),
+          ],
+      () => addChannelStep(channel),
+      '+ Step',
+      steps.length || null,
+    );
+  }
+
+  const stepSummaryRow = (channel, step, index) => {
+    const named = step.as || 'step' + (index + 1);
+    const carries = carriedBy(step);
+    const flags = [
+      step.via ? [step.via, 'dialled over this transport rather than the URL’s own host'] : null,
+      carries === 'file' ? ['a file', step.asset || 'no file chosen yet'] : null,
+      carries === 'chosen' ? ['the form picks', String(step.asset)] : null,
+    ].filter(Boolean);
+
     return h(
       'button',
-      { class: 'ep', type: 'button', onclick: open },
+      { class: 'ep', type: 'button', onclick: () => openChannel(channel, 'steps', index) },
+      h('span', { class: 'method ' + step.method }, step.method),
       h(
         'span',
         { class: 'main' },
-        h('span', { class: 'path plain' }, title),
-        h('span', { class: 'sub' + (mono ? ' mono' : '') }, sub),
+        h('span', { class: 'path' }, step.url || 'nowhere yet'),
+        h('span', { class: 'sub' }, 'answered as ' + named),
       ),
-      shown.length ? h('span', { class: 'flags' }, ...shown.map(([label, why]) => h('span', { title: why }, label))) : null,
+      flags.length ? h('span', { class: 'flags' }, ...flags.map(([label, why]) => h('span', { title: why }, label))) : null,
       h('i', { class: 'chev' }, '›'),
     );
   };
 
-  function channelRows(channel) {
-    const steps = channel.request.steps ?? [];
-    const invented = channel.fields.filter((entry) => entry.invent).length;
-    const assumed = Object.keys(channel.defaults ?? {}).length;
-    const multipart = isMultipart(channel);
-    const carried = channel.kind === 'http' && !multipart ? carriedBy(channel.request) : 'template';
-    // Only the async kinds have one. An HTTP channel names its content type on `request` and never
-    // reaches `destination`, so a format sitting there would be a fact about nothing.
-    const format = channel.kind === 'http' ? null : channel.destination.format;
+  /**
+   * Added in the panel, edited in the drawer, in one gesture.
+   *
+   * The alternative is a button that leaves a blank row behind and a panel that now says `5 fields`
+   * where it said four — which is a thing you then have to go and find. `+ Field` here means the
+   * same as `+ Field` in the drawer, and both end with the caret in the row that was just made.
+   *
+   * `commit(true)` before the drawer opens, for the chip in the header: the document has changed
+   * the instant the row exists, and a header still reading `saved` over an unsaved field is the one
+   * thing this page must never say.
+   */
+  function addChannelField(channel) {
+    channel.fields.push(blankField(channel.fields.length + 1));
+    commit(true);
+    openChannel(channel, 'form');
+    revealLastField();
+  }
 
-    const rows = [
-      channelRow({
-        title: FORM_TITLE,
-        sub: channel.fields.length
-          ? channel.fields.map((entry) => entry.name).join(', ')
-          : 'nothing is asked — every press sends the payload as written',
-        mono: channel.fields.length > 0,
-        flags: [
-          channel.fields.length ? [channel.fields.length + ' field' + (channel.fields.length === 1 ? '' : 's'), 'what the console asks before it sends'] : null,
-          invented ? [invented + ' invented', 'answered from the run seed when the sender leaves them alone'] : null,
-          assumed ? [assumed + ' assumed', 'names in scope that the form never asks for'] : null,
-        ],
-        open: () => openChannel(channel, 'form'),
-      }),
-      channelRow({
-        title: 'Where it sends',
-        sub: sendsSummary(channel),
-        mono: true,
-        flags: [
-          [channel.kind, 'the wire it goes down'],
-          format && format !== 'json' ? [format, 'how the body is written on the wire'] : null,
-          channel.destination.schema ? [channel.destination.schema, 'the schema it encodes against'] : null,
-        ],
-        open: () => openChannel(channel, 'send'),
-      }),
-      channelRow({
-        title: 'The payload',
-        sub: payloadSummary(channel),
-        mono: true,
-        flags: [
-          channel.generator ? ['made by code', 'a generator from a behaviour pack writes it'] : null,
-          carried === 'file' ? ['a file', 'the same document on every delivery'] : null,
-          carried === 'chosen' ? ['the form picks', 'a different document per delivery'] : null,
-          multipart ? [channel.request.parts.length + ' part' + (channel.request.parts.length === 1 ? '' : 's'), 'what the upload is made of'] : null,
-        ],
-        open: () => openChannel(channel, 'payload'),
-      }),
-    ];
+  function addChannelStep(channel) {
+    const steps = (channel.request.steps ??= []);
+    steps.push(blankStep(steps.length + 1));
+    commit(true);
+    openChannel(channel, 'steps');
+    revealStep(steps.length - 1);
+  }
 
-    // A generator writes the whole document its own way and `runSteps` is never reached, so there is
-    // no order to put anything in. The row goes with the tab — see `channelTabs`.
-    if (!channel.generator) {
-      rows.push(
-        channelRow({
-          title: 'Steps before the delivery',
-          sub: steps.length
-            ? steps.map((step, index) => step.as || 'step' + (index + 1)).join(' → ')
-            : 'none, which is the ordinary case',
-          mono: steps.length > 0,
-          flags: [steps.length ? [steps.length + ' call' + (steps.length === 1 ? '' : 's'), 'made in order before each delivery'] : null],
-          open: () => openChannel(channel, 'steps'),
-        }),
-      );
-    }
-
-    return rows;
+  function addChannelPart(channel) {
+    channel.request.parts.push(blankPart());
+    commit(true);
+    openChannel(channel, 'payload');
   }
 
   const removeChannelButton = (channel) =>
@@ -3510,16 +3681,23 @@
    */
   let channelTarget = null;
   let channelTab = 'form';
+  let channelFocus = null;
 
-  function openChannel(channel, tab = 'form') {
+  /** `focus` is which step the panel was pointing at, and it is spent on the next render: an edit
+   *  three rows further down redraws the tab, and being dragged back to where you came in would be
+   *  the drawer undoing what you had just done to reach the thing you were doing. */
+  function openChannel(channel, tab = 'form', focus = null) {
     collectionTarget = null;
     seedTarget = null;
     channelTarget = channel.key;
     channelTab = tab;
+    channelFocus = focus;
     $('drawer').classList.remove('wide');
-    renderChannelDrawer();
+    // Shown before it is filled, rather than after: a `scrollIntoView` inside a `hidden` element
+    // measures nothing and scrolls nowhere, and putting a step in view is the whole of `focus`.
     $('scrim').hidden = false;
     $('drawer').hidden = false;
+    renderChannelDrawer();
   }
 
   /** A generator writes the whole document its own way, so nothing runs before the delivery and
@@ -3568,6 +3746,11 @@
       : channelTab === 'payload' ? channelPayloadTab(channel, redraw)
       : channelStepsTab(channel, redraw);
     body.append(...shown.filter(Boolean));
+
+    if (channelFocus !== null) {
+      body.querySelectorAll(':scope > .box')[channelFocus]?.scrollIntoView({ block: 'center' });
+      channelFocus = null;
+    }
 
     const foot = clear($('drawer-foot'));
     foot.append(h('span', { style: { flex: 1 } }), keptOnClose(), h('button', { type: 'button', onclick: closeDrawer }, 'Done'));
@@ -4028,6 +4211,10 @@
     ];
   }
 
+  /** What `+ Part` makes. A multipart upload is a JSON part plus a file part often enough that the
+   *  first one made is the JSON half, carrying the payload template `$body` renders. */
+  const blankPart = () => ({ name: 'data', contentType: 'application/json', filename: null, value: '$body' });
+
   function multipartBox(channel, redraw) {
     return listBox(
       'Multipart parts',
@@ -4098,7 +4285,7 @@
           )
         : [h('div', { class: 'empty' }, 'No parts. A multipart upload is usually one JSON part plus one file part \u2014 the JSON is the payload above, and the file is one you add.')],
       () => {
-        channel.request.parts.push({ name: 'data', contentType: 'application/json', filename: null, value: '$body' });
+        channel.request.parts.push(blankPart());
         redraw(true);
       },
       '+ Part',
@@ -4123,6 +4310,18 @@
    * none of them, and a step that fails ends the delivery there rather than sending a document built
    * on an answer that never came.
    */
+  /** What `+ Step` makes, in the panel and in the drawer both. */
+  const blankStep = (n) => ({
+    as: 'step' + n,
+    method: 'POST',
+    url: `${state.config.core.baseUrl}/api/`,
+    contentType: 'application/json',
+    headers: {},
+    body: null,
+    asset: null,
+    via: null,
+  });
+
   function channelStepsTab(channel, redraw) {
     const steps = (channel.request.steps ??= []);
     const move = (index, to) => { steps.splice(to, 0, steps.splice(index, 1)[0]); redraw(true); };
@@ -4163,17 +4362,9 @@
           class: 'quiet tiny',
           type: 'button',
           onclick: () => {
-            steps.push({
-              as: 'step' + (steps.length + 1),
-              method: 'POST',
-              url: `${state.config.core.baseUrl}/api/`,
-              contentType: 'application/json',
-              headers: {},
-              body: null,
-              asset: null,
-              via: null,
-            });
+            steps.push(blankStep(steps.length + 1));
             redraw(true);
+            revealStep(steps.length - 1);
           },
         }, '+ Step'),
       ),
@@ -5804,6 +5995,15 @@
     if (!row) return;
     row.scrollIntoView({ block: 'center' });
     row.querySelector('input')?.focus({ preventScroll: true });
+  }
+
+  /** The step just added, put where you can see it. Same shape as `revealLastField`, and the same
+   *  reason: a drawer that appends below the fold has added something you have to go and find. */
+  function revealStep(index) {
+    const box = $('drawer-body').querySelectorAll(':scope > .box')[index];
+    if (!box) return;
+    box.scrollIntoView({ block: 'center' });
+    box.querySelector('input')?.focus({ preventScroll: true });
   }
 
   const keptOnClose = () => h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'changes are kept when you close; save writes them to disk');
