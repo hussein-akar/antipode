@@ -83,8 +83,8 @@ describe('where a definition comes from', () => {
   });
 
   it('refuses a kind this build cannot read, quoting it', () => {
-    ok(!SCHEMA_KINDS.includes('avro'), 'avro arrives with its encoder, not before it');
-    ok(schemaProblem({ key: 's', kind: 'avro', definition: { type: 'record' } }).includes("has kind 'avro'"));
+    ok(!SCHEMA_KINDS.includes('protobuf'), 'protobuf arrives with its encoder, not before it');
+    ok(schemaProblem({ key: 's', kind: 'protobuf', definition: 'message M {}' }).includes("has kind 'protobuf'"));
   });
 });
 
@@ -138,7 +138,9 @@ describe('what save() refuses', () => {
     // The registry stores schema *text* and does not read it, so this resolves cleanly and then
     // fails in the consumer trying to read a JSON document with an Avro reader.
     const { errors } = problems(
-      worldWith({ format: 'json-schema', schema: 'account-operation' }, { schemas: [{ ...JSON_SCHEMA, kind: 'avro' }] }),
+      worldWith({ format: 'json-schema', schema: 'account-operation' }, {
+        schemas: [{ key: 'account-operation', kind: 'avro', definition: { type: 'record', name: 'R', fields: [] } }],
+      }),
     );
     ok(errors.some((message) => message.includes("but schema 'account-operation' has kind 'avro'")), errors.join(' | '));
   });
@@ -169,9 +171,9 @@ describe('what save() only warns about', () => {
     ok(warnings.some((message) => message.includes('schema.registry.url')), warnings.join(' | '));
   });
 
-  it('says a schema on an unframed message is doing nothing', () => {
+  it('says a schema on a message that reads it nowhere is doing nothing', () => {
     const { warnings } = problems(worldWith({ format: 'json', schema: 'account-operation' }, { schemas: [JSON_SCHEMA] }));
-    ok(warnings.some((message) => message.includes('is not framed, so nothing carries it')), warnings.join(' | '));
+    ok(warnings.some((message) => message.includes('nothing reads it')), warnings.join(' | '));
   });
 
   it('still says nothing about a world that has no schemas in it at all', () => {

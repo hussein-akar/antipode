@@ -1,0 +1,1044 @@
+[
+  {
+    "what": "null",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "null"
+        }
+      ]
+    },
+    "given": {
+      "f": null
+    },
+    "hex": "",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"null\"}]}",
+    "fingerprint": "4c189ae964d18aaf"
+  },
+  {
+    "what": "boolean true",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "boolean"
+        }
+      ]
+    },
+    "given": {
+      "f": true
+    },
+    "hex": "01",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"boolean\"}]}",
+    "fingerprint": "f45d76eb765bbf8a"
+  },
+  {
+    "what": "boolean false",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "boolean"
+        }
+      ]
+    },
+    "given": {
+      "f": false
+    },
+    "hex": "00",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"boolean\"}]}",
+    "fingerprint": "f45d76eb765bbf8a"
+  },
+  {
+    "what": "int 0",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "int"
+        }
+      ]
+    },
+    "given": {
+      "f": 0
+    },
+    "hex": "00",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"int\"}]}",
+    "fingerprint": "be607b2040de87ec"
+  },
+  {
+    "what": "int 1",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "int"
+        }
+      ]
+    },
+    "given": {
+      "f": 1
+    },
+    "hex": "02",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"int\"}]}",
+    "fingerprint": "be607b2040de87ec"
+  },
+  {
+    "what": "int -1",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "int"
+        }
+      ]
+    },
+    "given": {
+      "f": -1
+    },
+    "hex": "01",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"int\"}]}",
+    "fingerprint": "be607b2040de87ec"
+  },
+  {
+    "what": "int 64",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "int"
+        }
+      ]
+    },
+    "given": {
+      "f": 64
+    },
+    "hex": "8001",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"int\"}]}",
+    "fingerprint": "be607b2040de87ec"
+  },
+  {
+    "what": "int -2147483648",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "int"
+        }
+      ]
+    },
+    "given": {
+      "f": -2147483648
+    },
+    "hex": "ffffffff0f",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"int\"}]}",
+    "fingerprint": "be607b2040de87ec"
+  },
+  {
+    "what": "int 2147483647",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "int"
+        }
+      ]
+    },
+    "given": {
+      "f": 2147483647
+    },
+    "hex": "feffffff0f",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"int\"}]}",
+    "fingerprint": "be607b2040de87ec"
+  },
+  {
+    "what": "long 1234567890123",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "long"
+        }
+      ]
+    },
+    "given": {
+      "f": 1234567890123
+    },
+    "hex": "9693d89fee47",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"long\"}]}",
+    "fingerprint": "7b643fa72d86cc9a"
+  },
+  {
+    "what": "long -1234567890123",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "long"
+        }
+      ]
+    },
+    "given": {
+      "f": -1234567890123
+    },
+    "hex": "9593d89fee47",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"long\"}]}",
+    "fingerprint": "7b643fa72d86cc9a"
+  },
+  {
+    "what": "float",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "float"
+        }
+      ]
+    },
+    "given": {
+      "f": 3.5
+    },
+    "hex": "00006040",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"float\"}]}",
+    "fingerprint": "88549fc2b293c32d"
+  },
+  {
+    "what": "double",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "double"
+        }
+      ]
+    },
+    "given": {
+      "f": 1234.5678
+    },
+    "hex": "adfa5c6d454a9340",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"double\"}]}",
+    "fingerprint": "bd5d5c02f544e347"
+  },
+  {
+    "what": "string ascii",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "string"
+        }
+      ]
+    },
+    "given": {
+      "f": "CUST-1"
+    },
+    "hex": "0c435553542d31",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"string\"}]}",
+    "fingerprint": "c474aa5cd7f13a69"
+  },
+  {
+    "what": "string utf8",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "string"
+        }
+      ]
+    },
+    "given": {
+      "f": "M\u00fcller-Stra\u00dfe 7, K\u00f6ln"
+    },
+    "hex": "304dc3bc6c6c65722d53747261c39f6520372c204bc3b66c6e",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"string\"}]}",
+    "fingerprint": "c474aa5cd7f13a69"
+  },
+  {
+    "what": "string empty",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "string"
+        }
+      ]
+    },
+    "given": {
+      "f": ""
+    },
+    "hex": "00",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"string\"}]}",
+    "fingerprint": "c474aa5cd7f13a69"
+  },
+  {
+    "what": "bytes",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": "bytes"
+        }
+      ]
+    },
+    "given": {
+      "f": "JVBERgD//oA="
+    },
+    "hex": "102550444600fffe80",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"bytes\"}]}",
+    "fingerprint": "3fb55141121c1853"
+  },
+  {
+    "what": "a whole record",
+    "schema": {
+      "type": "record",
+      "name": "AccountOperation",
+      "namespace": "com.bank",
+      "fields": [
+        {
+          "name": "customerId",
+          "type": "string"
+        },
+        {
+          "name": "operation",
+          "type": {
+            "type": "enum",
+            "name": "Operation",
+            "symbols": [
+              "DEBIT",
+              "CREDIT",
+              "HOLD"
+            ]
+          }
+        },
+        {
+          "name": "amount",
+          "type": {
+            "type": "bytes",
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 2
+          }
+        },
+        {
+          "name": "currency",
+          "type": "string"
+        },
+        {
+          "name": "bookedOn",
+          "type": {
+            "type": "int",
+            "logicalType": "date"
+          }
+        },
+        {
+          "name": "at",
+          "type": {
+            "type": "long",
+            "logicalType": "timestamp-millis"
+          }
+        },
+        {
+          "name": "reference",
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        {
+          "name": "tags",
+          "type": {
+            "type": "array",
+            "items": "string"
+          }
+        },
+        {
+          "name": "labels",
+          "type": {
+            "type": "map",
+            "values": "string"
+          }
+        }
+      ]
+    },
+    "given": {
+      "customerId": "CUST-1",
+      "operation": "DEBIT",
+      "amount": "@@dec:500.00@@",
+      "currency": "EUR",
+      "bookedOn": "2026-08-27",
+      "at": "2026-08-27T09:30:00Z",
+      "reference": null,
+      "tags": [
+        "urgent",
+        "eu"
+      ],
+      "labels": {
+        "market": "DE"
+      }
+    },
+    "hex": "0c435553542d31000600c35006455552a8c30280a7f0a8886800040c757267656e7404657500020c6d61726b657404444500",
+    "canonical": "{\"name\":\"com.bank.AccountOperation\",\"type\":\"record\",\"fields\":[{\"name\":\"customerId\",\"type\":\"string\"},{\"name\":\"operation\",\"type\":{\"name\":\"com.bank.Operation\",\"type\":\"enum\",\"symbols\":[\"DEBIT\",\"CREDIT\",\"HOLD\"]}},{\"name\":\"amount\",\"type\":\"bytes\"},{\"name\":\"currency\",\"type\":\"string\"},{\"name\":\"bookedOn\",\"type\":\"int\"},{\"name\":\"at\",\"type\":\"long\"},{\"name\":\"reference\",\"type\":[\"null\",\"string\"]},{\"name\":\"tags\",\"type\":{\"type\":\"array\",\"items\":\"string\"}},{\"name\":\"labels\",\"type\":{\"type\":\"map\",\"values\":\"string\"}}]}",
+    "fingerprint": "00c035b73d3e2499"
+  },
+  {
+    "what": "union null branch",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": [
+            "null",
+            "string"
+          ]
+        }
+      ]
+    },
+    "given": {
+      "f": null
+    },
+    "hex": "00",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":[\"null\",\"string\"]}]}",
+    "fingerprint": "872c8a1ec7bc0e37"
+  },
+  {
+    "what": "union string branch",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": [
+            "null",
+            "string"
+          ]
+        }
+      ]
+    },
+    "given": {
+      "f": "here"
+    },
+    "hex": "020868657265",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":[\"null\",\"string\"]}]}",
+    "fingerprint": "872c8a1ec7bc0e37"
+  },
+  {
+    "what": "union second-of-three",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": [
+            "null",
+            "int",
+            "string"
+          ]
+        }
+      ]
+    },
+    "given": {
+      "f": 42
+    },
+    "hex": "0254",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":[\"null\",\"int\",\"string\"]}]}",
+    "fingerprint": "41ed6baa7b91ecff"
+  },
+  {
+    "what": "union third-of-three",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": [
+            "null",
+            "int",
+            "string"
+          ]
+        }
+      ]
+    },
+    "given": {
+      "f": "text"
+    },
+    "hex": "040874657874",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":[\"null\",\"int\",\"string\"]}]}",
+    "fingerprint": "41ed6baa7b91ecff"
+  },
+  {
+    "what": "empty array",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "array",
+            "items": "int"
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": []
+    },
+    "hex": "00",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":{\"type\":\"array\",\"items\":\"int\"}}]}",
+    "fingerprint": "2d74cb12ca390ab1"
+  },
+  {
+    "what": "array of three",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "array",
+            "items": "int"
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": [
+        1,
+        2,
+        3
+      ]
+    },
+    "hex": "0602040600",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":{\"type\":\"array\",\"items\":\"int\"}}]}",
+    "fingerprint": "2d74cb12ca390ab1"
+  },
+  {
+    "what": "empty map",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "map",
+            "values": "int"
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": {}
+    },
+    "hex": "00",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":{\"type\":\"map\",\"values\":\"int\"}}]}",
+    "fingerprint": "1292712c5015b08f"
+  },
+  {
+    "what": "map of two",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "map",
+            "values": "int"
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": {
+        "a": 1,
+        "b": 2
+      }
+    },
+    "hex": "0402610202620400",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":{\"type\":\"map\",\"values\":\"int\"}}]}",
+    "fingerprint": "1292712c5015b08f"
+  },
+  {
+    "what": "decimal 500.00",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "bytes",
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:500.00@@"
+    },
+    "hex": "0600c350",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"bytes\"}]}",
+    "fingerprint": "3fb55141121c1853"
+  },
+  {
+    "what": "decimal 0.00",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "bytes",
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:0.00@@"
+    },
+    "hex": "0200",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"bytes\"}]}",
+    "fingerprint": "3fb55141121c1853"
+  },
+  {
+    "what": "decimal 1.28",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "bytes",
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:1.28@@"
+    },
+    "hex": "040080",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"bytes\"}]}",
+    "fingerprint": "3fb55141121c1853"
+  },
+  {
+    "what": "decimal -1.28",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "bytes",
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:-1.28@@"
+    },
+    "hex": "0280",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"bytes\"}]}",
+    "fingerprint": "3fb55141121c1853",
+    "fastavro": "04ff80",
+    "note": "Two valid spellings. fastavro writes a leading sign byte it does not need; Java's BigInteger.toByteArray() \u2014 what a JVM Avro producer calls \u2014 writes the minimal run, and that is what this expects. fastavro reads the minimal form back as the same number, checked when this vector was generated."
+  },
+  {
+    "what": "decimal -0.01",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "bytes",
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:-0.01@@"
+    },
+    "hex": "02ff",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"bytes\"}]}",
+    "fingerprint": "3fb55141121c1853"
+  },
+  {
+    "what": "decimal 99999999.99",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "bytes",
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:99999999.99@@"
+    },
+    "hex": "0a02540be3ff",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"bytes\"}]}",
+    "fingerprint": "3fb55141121c1853"
+  },
+  {
+    "what": "decimal scale 0",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "bytes",
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 0
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:42@@"
+    },
+    "hex": "022a",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"bytes\"}]}",
+    "fingerprint": "3fb55141121c1853"
+  },
+  {
+    "what": "decimal scale 4",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "bytes",
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 4
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:1.2345@@"
+    },
+    "hex": "043039",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"bytes\"}]}",
+    "fingerprint": "3fb55141121c1853"
+  },
+  {
+    "what": "decimal on fixed(8)",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "fixed",
+            "name": "Money",
+            "size": 8,
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:500.00@@"
+    },
+    "hex": "000000000000c350",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":{\"name\":\"Money\",\"type\":\"fixed\",\"size\":8}}]}",
+    "fingerprint": "b43417a17e7b93c9"
+  },
+  {
+    "what": "negative decimal on fixed(8)",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "fixed",
+            "name": "Money",
+            "size": 8,
+            "logicalType": "decimal",
+            "precision": 18,
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "@@dec:-500.00@@"
+    },
+    "hex": "ffffffffffff3cb0",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":{\"name\":\"Money\",\"type\":\"fixed\",\"size\":8}}]}",
+    "fingerprint": "b43417a17e7b93c9"
+  },
+  {
+    "what": "date",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "int",
+            "logicalType": "date"
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "2026-08-27"
+    },
+    "hex": "a8c302",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"int\"}]}",
+    "fingerprint": "be607b2040de87ec"
+  },
+  {
+    "what": "time-millis",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "int",
+            "logicalType": "time-millis"
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "09:30:15.250"
+    },
+    "hex": "a4d5d020",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"int\"}]}",
+    "fingerprint": "be607b2040de87ec"
+  },
+  {
+    "what": "timestamp-millis",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "long",
+            "logicalType": "timestamp-millis"
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "2026-08-27T09:30:00Z"
+    },
+    "hex": "80a7f0a88868",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"long\"}]}",
+    "fingerprint": "7b643fa72d86cc9a"
+  },
+  {
+    "what": "timestamp-micros",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "long",
+            "logicalType": "timestamp-micros"
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "2026-08-27T09:30:00Z"
+    },
+    "hex": "80d8b0adff80ad06",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"long\"}]}",
+    "fingerprint": "7b643fa72d86cc9a"
+  },
+  {
+    "what": "uuid",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "string",
+            "logicalType": "uuid"
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "5b8e0f0e-1c2d-4f3a-9b6e-7d8c9a0b1c2d"
+    },
+    "hex": "4835623865306630652d316332642d346633612d396236652d376438633961306231633264",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":\"string\"}]}",
+    "fingerprint": "c474aa5cd7f13a69"
+  },
+  {
+    "what": "fixed(4)",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "f",
+          "type": {
+            "type": "fixed",
+            "name": "Hash",
+            "size": 4
+          }
+        }
+      ]
+    },
+    "given": {
+      "f": "3q2+7w=="
+    },
+    "hex": "deadbeef",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"f\",\"type\":{\"name\":\"Hash\",\"type\":\"fixed\",\"size\":4}}]}",
+    "fingerprint": "2ac52b3aac13e6c6"
+  },
+  {
+    "what": "a nested record and a reused named type",
+    "schema": {
+      "type": "record",
+      "name": "Order",
+      "namespace": "com.shop",
+      "fields": [
+        {
+          "name": "billing",
+          "type": {
+            "type": "record",
+            "name": "Address",
+            "fields": [
+              {
+                "name": "city",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        {
+          "name": "shipping",
+          "type": "Address"
+        }
+      ]
+    },
+    "given": {
+      "billing": {
+        "city": "K\u00f6ln"
+      },
+      "shipping": {
+        "city": "Berlin"
+      }
+    },
+    "hex": "0a4bc3b66c6e0c4265726c696e",
+    "canonical": "{\"name\":\"com.shop.Order\",\"type\":\"record\",\"fields\":[{\"name\":\"billing\",\"type\":{\"name\":\"com.shop.Address\",\"type\":\"record\",\"fields\":[{\"name\":\"city\",\"type\":\"string\"}]}},{\"name\":\"shipping\",\"type\":\"com.shop.Address\"}]}",
+    "fingerprint": "11ebf26b7ea0b692"
+  },
+  {
+    "what": "a defaulted field",
+    "schema": {
+      "type": "record",
+      "name": "R",
+      "fields": [
+        {
+          "name": "a",
+          "type": "string"
+        },
+        {
+          "name": "b",
+          "type": "int",
+          "default": 7
+        }
+      ]
+    },
+    "given": {
+      "a": "x"
+    },
+    "hex": "02780e",
+    "canonical": "{\"name\":\"R\",\"type\":\"record\",\"fields\":[{\"name\":\"a\",\"type\":\"string\"},{\"name\":\"b\",\"type\":\"int\"}]}",
+    "fingerprint": "cc615e35cc849e92"
+  }
+]

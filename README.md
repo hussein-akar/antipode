@@ -867,6 +867,7 @@ a JSON value and a string key.
 | `bytes` | base64 in, raw bytes out: `"{{ assetBase64('order.pdf') }}"` puts a real file on a topic |
 | `tombstone` | no value at all, which on a compacted topic deletes the key. Kafka only |
 | `json-schema` | the same document, behind the five bytes a Confluent deserializer reads first — see [Schemas and the registry](#schemas-and-the-registry) |
+| `avro` | Avro binary against a declared schema, written here rather than by a library |
 
 `keyFormat` is `string` (the default), `json` or `bytes`, and applies to the `key` template. A
 destination with no `key` sends an unkeyed record, which is not the same as an empty one.
@@ -893,13 +894,14 @@ spring.kafka.properties.schema.registry.url=http://localhost:8090/__registry
 ```
 
 A schema is a fourth kind of thing in the config, beside transports, services and channels — named
-from several places, so written down once:
+from several places, so written down once. `kind` is `json-schema` or `avro`:
 
 ```json
 "schemas": [
-  { "key": "account-operation", "kind": "json-schema", "subject": "account-operations-value",
-    "definition": { "type": "object", "properties": { "operation": { "type": "string" } } } },
-  { "key": "payment", "kind": "json-schema", "file": "payment.json" }
+  { "key": "account-operation", "kind": "avro", "subject": "account-operations-value",
+    "file": "account-operation.avsc" },
+  { "key": "payment", "kind": "json-schema",
+    "definition": { "type": "object", "properties": { "amount": { "type": "string" } } } }
 ],
 "transports": [
   { "key": "registry", "kind": "registry", "url": "http://localhost:8090/__registry" }
@@ -919,9 +921,42 @@ A destination or an `emit` then names one:
                  "format": "json-schema", "schema": "account-operation" }
 ```
 
-`framing` is the second axis and is usually left out — `json-schema` implies `confluent`, and
-`"framing": "confluent"` on a plain `json` body frames a document the consumer validates loosely.
-`"framing": "none"` sends it bare.
+`framing` is the second axis and is usually left out — `json-schema` and `avro` both imply
+`confluent`. The other two are worth knowing about:
+
+| `framing` | what goes in front of the body |
+|---|---|
+| `none` | nothing. A bare Avro datum, for a consumer that already has the schema compiled in |
+| `confluent` | `0x00` and the registry id as a big-endian int32. The default for both schema formats |
+| `avro-single-object` | `0xC3 0x01` and the schema's 8-byte CRC-64-AVRO fingerprint, little-endian — Avro's own framing from the specification, which needs **no registry running at all**. `avro` bodies only |
+
+#### Avro, without a library
+
+`lib/avro.mjs` writes Avro binary directly, for the reason `lib/kafka.mjs` speaks the Kafka protocol
+directly: `avsc` would cost a lockfile, an install step and a rebuild on every edit, in a server whose
+whole shape is a stock image with the source mounted. The full type system is there — records, enums,
+arrays, maps, unions, `fixed`, recursive and namespaced named types — with the logical types that
+actually turn up: `decimal` (on `bytes` and on `fixed`), `date`, `time-millis`, `timestamp-millis`,
+`timestamp-micros`, `uuid`.
+
+Because a config writes JSON, values are taken in the spellings JSON has: a number as a string, a date
+as `"2026-08-27"`, an instant as `"2026-08-27T09:30:00Z"`, `bytes` as base64, and an amount as the
+same `@@dec:` marker every other amount here travels as. Avro's `decimal` is an unscaled integer plus
+a scale in the schema, which is exactly what `lib/money.mjs` has been doing since it was written.
+
+**It refuses rather than guesses, and that is not fussiness.** Avro has no tags and no lengths — a
+record is its fields concatenated, so a field written in the wrong order or one too few is not a
+corrupt message, it is a *valid* message that decodes into different values. Nothing notices. So a
+missing field with no schema default is an error, an enum symbol nobody declared is an error listing
+the ones that exist, an amount with more decimal places than the scale is an error rather than a
+rounding, and every message names the field it was standing on when it stopped.
+
+`test/avro-vectors.json` is the answer key: schema, input, expected hex, canonical form and
+fingerprint for forty-odd cases, generated once by **fastavro** in a virtualenv that was then deleted.
+It is not a dependency and never was — what is checked in is the hex. One vector carries a `note`,
+where fastavro and Java disagree about whether a decimal's two's-complement run has to be minimal;
+this matches Java, which is what a JVM producer writes, and fastavro was asked to read the shorter
+form back before the vector was recorded.
 
 The `registry` transport is an **address, not a destination**: nothing publishes down one. It is
 where the URL the app has to be given is written down, beside the world it belongs to, so the console
@@ -932,14 +967,18 @@ and **the broker reads neither** — every one of these is a successful delivery
 in somebody else's consumer:
 
 - a `format` this build cannot encode
-- a framed message that names no `schema`
+- a message that needs a `schema` and names none — because its format encodes against one, or because
+  its framing points at one
 - a `schema` key nothing in `config.schemas` defines — the message lists what is there
 - a schema whose `kind` disagrees with the format using it
-- a `framing` this build cannot write
-- a definition that will not parse, reported once at the schema rather than at every user
+- a `framing` this build cannot write, or `avro-single-object` round a body that is not Avro
+- a definition that will not parse or will not compile, reported once at the schema rather than at
+  every user of it
 
-A framed message with no `registry` transport anywhere is a **warning**, not an error: the bytes are
-right either way, and what is missing is an address this server cannot tell the app.
+A **confluent**-framed message with no `registry` transport anywhere is a **warning**, not an error:
+the bytes are right either way, and what is missing is an address this server cannot tell the app.
+Single-object framing carries the schema's own fingerprint instead of a registry id, so it needs
+nothing running and gets no such warning.
 
 **Ids survive a restart, and that is the point of them.** They are sequential int32s assigned in
 declaration order, persisted under `data/registry.json`, and `POST /__admin/reset` deliberately does
@@ -1296,9 +1335,11 @@ lib/invent.mjs        the inventors a field names, and the seed that makes them 
 lib/channels.mjs      deliveries *into* the core, and the raw call
 lib/collections.mjs   the records inside a service's state, and the routes over them
 lib/transports.mjs    one way to send down a configured Kafka, AMQP or HTTP transport
-lib/serde.mjs         what a message is made of: json, string, bytes, tombstone, json-schema
+lib/serde.mjs         what a message is made of, and what goes in front of it
 lib/schemas.mjs       the schemas a world declares, and where each one's text comes from
 lib/registry.mjs      a schema registry, served at /__registry
+lib/avro.mjs          Avro binary, the canonical form and the CRC-64-AVRO fingerprint
+lib/varint.mjs        zigzag varints, which Kafka records and Avro both write
 lib/behaviors.mjs     finding, loading and naming the packs
 lib/                  the store, HTTP, the request log, money, Kafka, AMQP
 test/                 the vectors for the wire formats — `npm test`, no dependencies
@@ -1308,9 +1349,10 @@ data/                 live state — gitignored, created from each service's see
 `npm test` runs `node --test` over `test/`, which needs nothing installed. It is where the wire
 formats are held honest: a v2 record batch is built by hand in `lib/kafka.mjs`, and a length one byte
 out comes back from a broker as a checksum failure that names no field, so the batch is taken back
-apart by a decoder written from the protocol description rather than from the encoder. The registry
-gets the test that matters most for it — the module is thrown away, re-imported against the same
-directory, and asked again, because an id is only correct if it means the same thing after a restart.
+apart by a decoder written from the protocol description rather than from the encoder; Avro is checked
+against golden hex from an implementation that shares no code with this one. The registry gets the
+test that matters most for it — the module is thrown away, re-imported against the same directory,
+and asked again, because an id is only correct if it means the same thing after a restart.
 
 `data/*.json` is re-read whenever it changes on disk, so **editing a file takes effect on the next
 request** — no restart, no admin call. Broken JSON is logged and the last good state keeps serving.

@@ -72,7 +72,7 @@ describe('encodeValue', () => {
   });
 
   it('refuses a format it cannot encode rather than quietly sending json', () => {
-    throws(() => encodeValue({ format: 'avro' }, { a: 1 }), /Unknown message format 'avro'/);
+    throws(() => encodeValue({ format: 'protobuf' }, { a: 1 }), /Unknown message format 'protobuf'/);
   });
 });
 
@@ -112,9 +112,9 @@ describe('contentTypeOf', () => {
 
 describe('the declared lists', () => {
   it('are what validate() and the designer read, so they stay the source', () => {
-    deepStrictEqual(FORMATS, ['json', 'string', 'bytes', 'tombstone', 'json-schema']);
+    deepStrictEqual(FORMATS, ['json', 'string', 'bytes', 'tombstone', 'json-schema', 'avro']);
     deepStrictEqual(KEY_FORMATS, ['string', 'json', 'bytes']);
-    deepStrictEqual(FRAMINGS, ['none', 'confluent']);
+    deepStrictEqual(FRAMINGS, ['none', 'confluent', 'avro-single-object']);
   });
 });
 
@@ -128,8 +128,9 @@ describe('framingOf', () => {
     strictEqual(framingOf(undefined), 'none');
   });
 
-  it('is confluent for json-schema without anybody writing it down twice', () => {
+  it('is confluent for the schema formats without anybody writing it down twice', () => {
     strictEqual(framingOf({ format: 'json-schema' }), 'confluent');
+    strictEqual(framingOf({ format: 'avro' }), 'confluent');
   });
 
   it('lets the config say otherwise, since the framing and the body are separate questions', () => {
@@ -171,6 +172,26 @@ describe('confluent framing', () => {
 
   it('refuses a framing it does not have', () => {
     throws(() => encodeValue({ format: 'json', framing: 'protobuf-index' }, {}), /Unknown message framing 'protobuf-index'/);
+  });
+
+  it('writes avro single-object framing from the specification, not from Confluent', () => {
+    // 0xC3 0x01, then the schema's own fingerprint — no registry involved, which is most of the
+    // reason the framing exists.
+    const mark = Buffer.from('0123456789abcdef', 'hex');
+    const framed = encodeValue({ format: 'string', framing: 'avro-single-object', fingerprint: mark }, 'x');
+    strictEqual(framed.subarray(0, 2).toString('hex'), 'c301');
+    deepStrictEqual(framed.subarray(2, 10), mark);
+    strictEqual(framed.subarray(10).toString('utf8'), 'x');
+  });
+
+  it('refuses to frame a single object with no fingerprint', () => {
+    // Over `string`, so the body encodes and only the framing is missing — an `avro` body would fail
+    // one step earlier, for the better reason that it has no schema to encode against at all.
+    throws(() => encodeValue({ format: 'string', framing: 'avro-single-object' }, 'x'), /carries no schema fingerprint/);
+  });
+
+  it('refuses an avro body with no schema before it gets as far as framing it', () => {
+    throws(() => encodeValue({ format: 'avro' }, { a: 1 }), /has to name a 'schema'/);
   });
 });
 
