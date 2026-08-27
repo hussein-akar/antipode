@@ -24,6 +24,7 @@ import { inventorCatalogue } from './lib/invent.mjs';
 import { lazyFunctions, render, run } from './lib/expr.mjs';
 import { standardFunctions } from './lib/functions.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
+import { FORMATS, KEY_FORMATS } from './lib/serde.mjs';
 import {
   HTTP_METHODS,
   TRANSPORT_KINDS,
@@ -96,6 +97,12 @@ const schema = () =>
     // a behaviour pack — see TRANSPORT_KINDS in lib/config.mjs for why both lists exist.
     sendableKinds: SENDABLE_KINDS,
     channelKinds: ['http', 'kafka', 'amqp'],
+    // How a message is encoded, and how its key is — the lists `validate` judges a destination and an
+    // emit against, served here for the same reason the rest of this object is: a designer holding
+    // its own copy would offer a format this build cannot encode, and the refusal would arrive at
+    // send time from lib/serde.mjs rather than while somebody was writing it down.
+    messageFormats: FORMATS,
+    messageKeyFormats: KEY_FORMATS,
     mutationOps: [
       { op: 'set', hint: 'write this value at this path' },
       { op: 'merge', hint: 'fold these fields into the object there' },

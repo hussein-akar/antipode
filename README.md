@@ -843,6 +843,41 @@ A `kafka` or `amqp` channel names a **transport**, and so does an `emit`:
 ]
 ```
 
+#### What the message is made of
+
+A `destination` and an `emit` also say **how** the message is encoded, and what it carries beside the
+body. Every key here is optional, and left out means what this server did before any of them existed:
+a JSON value and a string key.
+
+```json
+"destination": {
+  "transport": "kafka",
+  "target": "account-operations",
+  "key": "{{ values.customerId }}",
+  "format": "json",
+  "keyFormat": "string",
+  "headers": { "traceId": "{{ uuid() }}", "__TypeId__": "com.bank.AccountOperation" }
+}
+```
+
+| `format` | what goes on the wire |
+|---|---|
+| `json` | the rendered body through the JSON encoder, so a decimal keeps its scale. The default |
+| `string` | text as text — a csv row, an xml document, a bare reference |
+| `bytes` | base64 in, raw bytes out: `"{{ assetBase64('order.pdf') }}"` puts a real file on a topic |
+| `tombstone` | no value at all, which on a compacted topic deletes the key. Kafka only |
+
+`keyFormat` is `string` (the default), `json` or `bytes`, and applies to the `key` template. A
+destination with no `key` sends an unkeyed record, which is not the same as an empty one.
+
+**A format this build cannot encode is refused**, at save time by `validate` and at send time by the
+encoder — it does not quietly fall back to JSON, because a topic full of documents the consumer
+cannot read is worse than a delivery that failed and said so.
+
+`headers` are templates like everything else, rendered per delivery. Kafka carries them as record
+headers, AMQP as message properties. A `contentType` may be set beside them for the wires that have
+one; without it the format decides.
+
 An `http` channel with a `multipart/…` content type declares its `parts`, where `"value": "$body"`
 means "this part is the rendered document" — the common shape, one JSON part plus one file part. A
 part is `name`, `contentType`, `value`, `filename` (set it and the part is sent as a file), and
@@ -931,6 +966,10 @@ a *value* in the template, which is exactly where bytes cannot go. `assetBase64(
   "contentBase64": "{{ assetBase64('order.pdf') }}"
 }
 ```
+
+The other way is to make the record *be* the file: `"format": "bytes"` over the same expression sends
+the document itself as the value, with no JSON around it. Which one is right is the app's business —
+a listener expecting a wrapper wants the shape above; one expecting a scan wants the bytes.
 
 It is the one expression function that reads the disk, and it reaches exactly what the store holds —
 whole files, by name, no path. It **throws** when there is no such file, so that delivery fails and
@@ -1175,10 +1214,17 @@ lib/invent.mjs        the inventors a field names, and the seed that makes them 
 lib/channels.mjs      deliveries *into* the core, and the raw call
 lib/collections.mjs   the records inside a service's state, and the routes over them
 lib/transports.mjs    one way to send down a configured Kafka, AMQP or HTTP transport
+lib/serde.mjs         what a message is made of: json, string, bytes, tombstone
 lib/behaviors.mjs     finding, loading and naming the packs
 lib/                  the store, HTTP, the request log, money, Kafka, AMQP
+test/                 the vectors for the wire formats — `npm test`, no dependencies
 data/                 live state — gitignored, created from each service's seed, safe to delete
 ```
+
+`npm test` runs `node --test` over `test/`, which needs nothing installed. It is where the wire
+formats are held honest: a v2 record batch is built by hand in `lib/kafka.mjs`, and a length one byte
+out comes back from a broker as a checksum failure that names no field, so the batch is taken back
+apart by a decoder written from the protocol description rather than from the encoder.
 
 `data/*.json` is re-read whenever it changes on disk, so **editing a file takes effect on the next
 request** — no restart, no admin call. Broken JSON is logged and the last good state keeps serving.

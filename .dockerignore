@@ -17,6 +17,10 @@ README.md
 Dockerfile
 .dockerignore
 
+# The vectors for the wire formats. They run in a checkout, against source that is already in the
+# image - carrying them in would ship a test runner to everyone who only wanted the server.
+test/
+
 .git/
 .github/
 .gitignore
