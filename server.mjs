@@ -74,6 +74,16 @@ const pages = {
  */
 const exprModule = join(here, 'lib', 'expr.mjs');
 
+/**
+ * How a database transport becomes a connection string, served to the designer for the same reason.
+ *
+ * The panel shows the URL a behaviour pack will be handed, which is the only way to see what
+ * `verify-full` or an `options` entry actually does to it. Working that out in the browser would be
+ * a second builder to keep in step with lib/database.mjs — so the browser runs that file instead.
+ * It imports nothing, which is what makes that possible.
+ */
+const databaseModule = join(here, 'lib', 'database.mjs');
+
 const faults = () => storeFor('faults');
 /** An empty rule book. Faults are the one store that is not a service, so nothing in the config
  *  describes its starting state and this file — the only one that reads or writes it — says so. */
@@ -124,6 +134,7 @@ const coreAdmin = [
   { method: 'GET', pattern: /^\/__admin\/designer$/, handler: () => html(200, readFileSync(pages.designer, 'utf8')) },
   // Not a page either — the console imports this. See `exprModule`.
   { method: 'GET', pattern: /^\/__admin\/expr\.mjs$/, handler: () => passthrough(200, readFileSync(exprModule, 'utf8'), 'application/javascript') },
+  { method: 'GET', pattern: /^\/__admin\/database\.mjs$/, handler: () => passthrough(200, readFileSync(databaseModule, 'utf8'), 'application/javascript') },
   {
     method: 'GET',
     pattern: /^\/__admin\/skill$/,

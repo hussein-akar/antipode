@@ -1300,13 +1300,82 @@ fields it takes:
 | `kafka` | `brokers` — `host:port`, one is enough | channels and emits that publish to a topic |
 | `amqp` | `url` (the management API, e.g. `http://rabbitmq:15672`), `username`, `password`, `vhost`, `exchange` | channels and emits that publish to a queue |
 | `http` | `timeoutMs` | an emit that posts somewhere; a channel names its URL directly |
-| `postgres` | `host`, `port`, `username`, `password`, `database` | a behaviour pack that reads a real database |
+| `database` | `engine`, `host`, `port`, `database`, `username`, `password`, `ssl` — and the rest [below](#a-database-whichever-one-it-is) | a behaviour pack that reads a real database |
 | `s3` | `connect` — `host:port`, when the signed URL names one this container cannot reach | a behaviour pack that uploads |
 | `registry` | `url` — where [the schema registry](#schemas-and-the-registry) this server serves is reachable from the app's side | the address that goes into `schema.registry.url` |
 
-`postgres`, `s3` and `registry` are **addresses rather than destinations**: something reads them to
+`database`, `s3` and `registry` are **addresses rather than destinations**: something reads them to
 know where to dial, and nothing publishes down them. Pointing a channel at one is the mistake
 `validate` catches.
+
+### A database, whichever one it is
+
+This kind was called `postgres` until the name started deciding things it had no business deciding.
+Not one of its fields is about PostgreSQL: a world whose service reads MySQL had the choice of
+declaring a transport called `postgres` and ignoring what it said on the tin, or of going without and
+putting the connection details in the pack's own environment — which is the thing transports exist to
+stop. So the kind is `database` and the product is a field.
+
+```json
+{
+  "key": "orders-db",
+  "kind": "database",
+  "engine": "postgres",
+  "host": "postgres",
+  "port": 5432,
+  "database": "orders",
+  "username": "myuser",
+  "password": "secret",
+  "ssl": "verify-full",
+  "sslRootCert": "/certs/ca.pem",
+  "options": { "application_name": "antipode" }
+}
+```
+
+`engine` is one of `postgres`, `mysql`, `mariadb`, `mssql`, `mongodb` — or `other`, which is the
+escape hatch and the reason that list does not have to be complete. Leave `port` out and it is the
+one that engine listens on.
+
+`ssl` is libpq's five, because a config has to pick one vocabulary and this is the one with a name
+for every distinct thing:
+
+| mode | what is encrypted, and what is checked |
+|---|---|
+| `disable` | plain TCP |
+| `prefer` | encrypted if the server offers it |
+| `require` | encrypted, certificate unchecked |
+| `verify-ca` | encrypted, certificate signed by the CA |
+| `verify-full` | that, and the host name matches the certificate |
+
+Every other engine's names are a translation of those five rather than a sixth set to learn —
+`verify-full` reaches MySQL as `sslMode=VERIFY_IDENTITY` and SQL Server as `encrypt=true` with
+`trustServerCertificate=false`. `sslRootCert`, `sslCert` and `sslKey` are paths **inside this
+container**, so the files have to be mounted in.
+
+Two fields exist for the cases the rest cannot describe. `options` is added to the query string over
+the top of anything worked out from the fields above, so a driver this build has never heard of is a
+JSON object away. `url` is the whole connection string, and written down it wins outright — which is
+what an Oracle DSN, a JDBC URL or a failover list needs, and what `engine: "other"` is for.
+
+Nothing in this process ever dials any of it: Antipode has no database driver and is not going to
+grow one. What a **behaviour pack** does with the transport is read it, and `lib/database.mjs` is
+there so that every pack does not write the same line slightly differently:
+
+```js
+import { databaseFor } from '../../lib/database.mjs';
+
+const db = databaseFor(config, 'orders-db');
+// db.url === 'postgresql://myuser:secret@postgres:5432/orders?sslmode=verify-full&sslrootcert=%2Fcerts%2Fca.pem&application_name=antipode'
+```
+
+The designer's panel shows that same string, built by that same function — it loads
+`lib/database.mjs` over `/__admin/database.mjs` rather than keeping a second copy of it, the same way
+the console imports `/__admin/expr.mjs`. It is the only way to see what `verify-full` does, or what an
+`options` entry is called once it reaches the query string.
+
+A transport written before the rename still loads: `"kind": "postgres"` is read as
+`{"kind": "database", "engine": "postgres"}` with every field keeping its name and its value, and the
+first save afterwards writes the new spelling. Nothing has to be migrated by hand.
 
 ### The fields a form can ask for
 

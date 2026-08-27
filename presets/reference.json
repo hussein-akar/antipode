@@ -40,12 +40,14 @@
     },
     {
       "key": "postgres",
-      "kind": "postgres",
+      "kind": "database",
+      "engine": "postgres",
       "host": "postgres",
       "port": 5432,
+      "database": "mydatabase",
       "username": "myuser",
       "password": "secret",
-      "database": "mydatabase"
+      "ssl": "disable"
     },
     {
       "key": "objectstore",

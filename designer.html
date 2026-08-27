@@ -771,6 +771,23 @@
   .method.DELETE { color: var(--bad); background: color-mix(in srgb, var(--bad) 11%, transparent); }
   .method.shape { color: color-mix(in srgb, var(--out) 72%, var(--ink)); background: color-mix(in srgb, var(--out) 12%, transparent); }
   code { font-family: var(--mono); font-size: 11.5px; }
+
+  /* A value the panel works out rather than asks for: the connection string a database transport
+     adds up to. Selectable, because copying it into a driver's settings is the point of showing it,
+     and broken anywhere because a DSN with certificates in it is longer than any panel is wide. */
+  .derived { display: grid; gap: 5px; }
+  .derived > code {
+    display: block;
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    padding: 7px 9px;
+    color: var(--ink-2);
+    line-height: 1.5;
+    word-break: break-all;
+    user-select: text;
+  }
+  .derived > code.none { color: var(--faint); font-style: italic; word-break: normal; }
   .muted { color: var(--muted); }
   .bad { color: var(--bad); }
   .warn { color: var(--warn); }
@@ -1481,6 +1498,11 @@
     selection: null,
     zoom: 1,
     dragging: null,
+    // lib/database.mjs itself, loaded over /__admin/database.mjs, so the connection string this page
+    // shows is built by the same function a behaviour pack calls. Null until `load` resolves it, and
+    // null forever on a server too old to serve it — the panel loses one read-only line and nothing
+    // else, which is the right amount of damage for a nicety.
+    db: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1565,6 +1587,10 @@
       // Alongside, not after: the store is a third thing this page draws from, and it answers its
       // own failures — a server without it leaves the pickers empty and the templates working.
       refreshAssets(),
+      // The one module this page runs rather than reimplements. `import()` rather than a script tag
+      // because this is a classic script and always has been; caught rather than awaited into the
+      // destructure because a page that will not open is a worse outcome than a missing preview.
+      state.db ? null : import('/__admin/database.mjs').then((module) => { state.db = module; }).catch(() => {}),
     ]);
     state.config = clone(config);
     state.saved = clone(config);
@@ -3007,13 +3033,110 @@
       ['vhost', ''],
       ['exchange', 'amq.default routes by queue name'],
     ],
-    postgres: [['host', ''], ['port', ''], ['username', ''], ['password', ''], ['database', '']],
     s3: [['connect', 'host:port to connect to, when the signed URL names one this container cannot reach']],
     http: [['timeoutMs', 'how long to wait for an answer']],
     // An address rather than a destination: nothing publishes down it. It is the one field here the
     // app has to be told about, so it is also the one nothing else would notice was wrong.
     registry: [['url', 'where this server serves the registry, as the app can reach it — its schema.registry.url']],
   };
+
+  /**
+   * A database, in four questions: which one, who connects, how it is wrapped, and the one string
+   * all of that adds up to.
+   *
+   * Four boxes rather than the flat list every other kind gets, because this is the only transport
+   * with more settings than fit in one glance — and because the questions genuinely group: the
+   * engine and the host are chosen once by whoever wrote the compose file, the credentials come from
+   * somebody else, and the encryption is the part nobody touches until the database moves out of the
+   * compose network and starts insisting on a certificate.
+   *
+   * The last box shows what a behaviour pack will actually be handed. It is the only way to see what
+   * `verify-full` does, or what an `options` entry is called once it reaches the query string, and it
+   * is built by lib/database.mjs itself (loaded over `/__admin/database.mjs`) rather than by a second
+   * copy of that logic living here — the same argument as the console and `/__admin/expr.mjs`.
+   */
+  function databaseBoxes(transport) {
+    const engines = state.schema.databaseEngines ?? [];
+    // Live, rather than redrawn: the panel is not rebuilt on a keystroke — that would take the cursor
+    // out of whichever field is being typed into — so this node updates itself, the way a JSON
+    // field's error line does.
+    const dialled = h('code', {}, '');
+    const say = () => {
+      const url = state.db ? state.db.connectionUrl(transport) : '';
+      dialled.textContent = url || 'nothing — no engine here has a URL form for that, so the connection string has to be written out below';
+      dialled.className = url ? '' : 'none';
+    };
+    const set = (name) => (value) => { transport[name] = value; say(); commit(false); };
+    say();
+
+    // An engine this build does not know is offered back rather than dropped: the transport says
+    // what it says, and a picker that silently reselects it as PostgreSQL would be the panel editing
+    // the document by being opened.
+    const named = transport.engine && !engines.some((engine) => engine.value === transport.engine)
+      ? [{ value: transport.engine, label: transport.engine + ' \u2014 not one this build can build a URL for' }]
+      : [];
+
+    return [
+      fixedBox('Which database', [
+        picker(
+          'Engine',
+          transport.engine ?? 'postgres',
+          [...engines.map((engine) => ({ value: engine.value, label: engine.label })), ...named],
+          (value) => {
+            // The port follows the engine, unless somebody has already overruled it. Switching to
+            // MySQL and leaving 5432 behind is a connection refused ten minutes later, and the
+            // number is the last place anybody looks; a port that was deliberately set to 15432
+            // through a tunnel is not touched.
+            const before = engines.find((engine) => engine.value === transport.engine);
+            if (!transport.port || transport.port === before?.port) {
+              transport.port = engines.find((engine) => engine.value === value)?.port || '';
+            }
+            transport.engine = value;
+            commit(true);
+          },
+          { hint: 'what it is, rather than where. The rest of this panel is the same five fields whichever one it is \u2014 only the connection string changes.' },
+        ),
+        field('Host', transport.host ?? '', set('host'), { mono: true, hint: 'the name it answers to on the network this container is on' }),
+        field('Port', transport.port ?? '', set('port'), { type: 'number', mono: true, hint: 'left empty, the port that engine listens on' }),
+        field('Database', transport.database ?? '', set('database'), { mono: true, hint: 'the database inside it \u2014 or the schema, or the keyspace, depending on who you ask' }),
+      ]),
+      fixedBox('Who connects', [
+        field('Username', transport.username ?? '', set('username'), { mono: true }),
+        field('Password', transport.password ?? '', set('password'), {
+          mono: true,
+          hint: 'in the config file in plain text, like every other credential here \u2014 this is a world for a stand-in, not a place to keep a production secret',
+        }),
+      ]),
+      fixedBox('Encryption', [
+        picker('SSL', transport.ssl ?? 'disable', state.schema.sslModes ?? [], (value) => { transport.ssl = value; say(); commit(false); }, {
+          hint: 'the two verifying modes differ only in whether the host name has to match the certificate \u2014 which it does not, through a tunnel',
+        }),
+        field('CA certificate', transport.sslRootCert ?? '', set('sslRootCert'), {
+          mono: true,
+          hint: 'a path inside this container, so the file has to be mounted in. Empty means the system store.',
+        }),
+        field('Client certificate', transport.sslCert ?? '', set('sslCert'), { mono: true, hint: 'only for a database that asks the client to prove who it is' }),
+        field('Client key', transport.sslKey ?? '', set('sslKey'), { mono: true, hint: 'the key beside that certificate' }),
+      ]),
+      fixedBox('What a pack dials', [
+        h(
+          'div',
+          { class: 'derived' },
+          dialled,
+          h('span', { class: 'hint' }, 'worked out from everything above, by the same function a behaviour pack calls'),
+        ),
+        field('Connection string', transport.url ?? '', set('url'), {
+          mono: true,
+          hint: 'written here, this wins outright \u2014 for a DSN that is not a URL at all, or one carrying a failover list these fields have no room for',
+        }),
+        jsonArea('Options', transport.options ?? {}, (value) => { transport.options = value ?? {}; say(); commit(false); }, {
+          rows: 4,
+          emptyAs: {},
+          hint: 'added to the query string, over the top of anything worked out above',
+        }),
+      ]),
+    ];
+  }
 
   function transportInspector(transport) {
     if (!transport) return { body: [nothingSelected()] };
@@ -3045,17 +3168,32 @@
               value: kind,
               label: (state.schema.sendableKinds ?? []).includes(kind) ? kind : kind + ' \u2014 for a pack to read, not to send down',
             })),
-            (value) => { transport.kind = value; commit(true); },
+            (value) => {
+              transport.kind = value;
+              // The settings the new kind needs, for anything it does not already carry. Without
+              // this a transport switched to `database` has no engine until somebody saves and the
+              // server fills one in — so the panel would show an empty picker and no connection
+              // string while the document quietly meant PostgreSQL. The blanks are the server's own
+              // (`blankTransport` in lib/config.mjs), served rather than copied here.
+              for (const [name, value] of Object.entries(state.schema.transportDefaults?.[transport.kind] ?? {})) {
+                if (transport[name] === undefined) transport[name] = value;
+              }
+              commit(true);
+            },
           ),
         ]),
-        settings.length
-          ? fixedBox(
-              'How to reach it',
-              settings.map(([name, hint]) =>
-                field(name, transport[name] ?? '', (value) => { transport[name] = value; commit(false); }, { mono: true, hint }),
-              ),
-            )
-          : null,
+        ...(transport.kind === 'database'
+          ? databaseBoxes(transport)
+          : [
+              settings.length
+                ? fixedBox(
+                    'How to reach it',
+                    settings.map(([name, hint]) =>
+                      field(name, transport[name] ?? '', (value) => { transport[name] = value; commit(false); }, { mono: true, hint }),
+                    ),
+                  )
+                : null,
+            ]),
       ].filter(Boolean),
       foot: h(
         'button',
