@@ -3010,6 +3010,9 @@
     postgres: [['host', ''], ['port', ''], ['username', ''], ['password', ''], ['database', '']],
     s3: [['connect', 'host:port to connect to, when the signed URL names one this container cannot reach']],
     http: [['timeoutMs', 'how long to wait for an answer']],
+    // An address rather than a destination: nothing publishes down it. It is the one field here the
+    // app has to be told about, so it is also the one nothing else would notice was wrong.
+    registry: [['url', 'where this server serves the registry, as the app can reach it — its schema.registry.url']],
   };
 
   function transportInspector(transport) {

@@ -51,6 +51,91 @@
       "key": "objectstore",
       "kind": "s3",
       "connect": "host.docker.internal:9000"
+    },
+    {
+      "key": "registry",
+      "kind": "registry",
+      "url": "http://localhost:8090/__registry"
+    }
+  ],
+  "schemas": [
+    {
+      "key": "consignment",
+      "name": "consignment",
+      "kind": "avro",
+      "subject": "myservice.dispatch.consignments-value",
+      "definition": {
+        "type": "record",
+        "name": "Consignment",
+        "namespace": "com.myservice.dispatch",
+        "fields": [
+          {
+            "name": "consignmentId",
+            "type": {
+              "type": "string",
+              "logicalType": "uuid"
+            }
+          },
+          {
+            "name": "orderReference",
+            "type": "string"
+          },
+          {
+            "name": "legalEntity",
+            "type": {
+              "type": "enum",
+              "name": "LegalEntity",
+              "symbols": [
+                "GERMANY",
+                "FRANCE"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "type": {
+              "type": "enum",
+              "name": "ConsignmentStatus",
+              "symbols": [
+                "PICKED",
+                "LOADED",
+                "DEPARTED",
+                "DELIVERED"
+              ]
+            }
+          },
+          {
+            "name": "declaredValue",
+            "type": {
+              "type": "bytes",
+              "logicalType": "decimal",
+              "precision": 12,
+              "scale": 2
+            }
+          },
+          {
+            "name": "currency",
+            "type": "string"
+          },
+          {
+            "name": "carrierReference",
+            "type": [
+              "null",
+              "string"
+            ],
+            "default": null
+          },
+          {
+            "name": "dispatchedAt",
+            "type": {
+              "type": "long",
+              "logicalType": "timestamp-millis"
+            }
+          }
+        ]
+      },
+      "file": null,
+      "message": null
     }
   ],
   "services": [
@@ -991,7 +1076,7 @@
           "params": [
             "reservationReference"
           ],
-          "sample": "/api/reservations/holdreference/release",
+          "sample": "/api/reservations/reservationreference/release",
           "display": "/api/reservations/{reservationReference}/release",
           "caller": "reserve · ReservationClient",
           "note": "write · a fresh key per call, and deliberately not deduplicated",
@@ -1111,12 +1196,12 @@
           "enabled": true,
           "method": "GET",
           "path": "/api/customers/{customerId:uuid}/restrictions",
-          "match": "^/api/customers/([0-9a-fA-F-]{36})/labels$",
+          "match": "^/api/customers/([0-9a-fA-F-]{36})/restrictions$",
           "params": [
             "customerId"
           ],
-          "sample": "/api/customers/00000000-0000-0000-0000-000000000000/labels",
-          "display": "/api/customers/{customerId}/labels",
+          "sample": "/api/customers/00000000-0000-0000-0000-000000000000/restrictions",
+          "display": "/api/customers/{customerId}/restrictions",
           "caller": "orders · RestrictionClient",
           "note": "read · fails closed: no answer is not the same as screens clean",
           "latencyMs": 0,
@@ -2671,6 +2756,161 @@
       "maxCount": 5000
     },
     {
+      "key": "queue-dispatch",
+      "name": "Dispatch feed",
+      "sub": "Kafka · Avro · consignments",
+      "enabled": true,
+      "kind": "kafka",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 661
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "consignmentId": "{{ uuid() }}",
+          "orderReference": "{{ values.orderReference }}",
+          "legalEntity": "{{ values.legalEntity }}",
+          "status": "{{ values.status }}",
+          "declaredValue": "{{ amount(cents(values.declaredValue)) }}",
+          "currency": "EUR",
+          "carrierReference": "{{ values.carrierReference == \"\" ? null : values.carrierReference }}",
+          "dispatchedAt": "{{ now() }}"
+        },
+        "asset": null,
+        "parts": [],
+        "steps": []
+      },
+      "destination": {
+        "transport": "kafka",
+        "target": "myservice.dispatch.consignments",
+        "key": "{{ values.orderReference }}",
+        "format": "avro",
+        "keyFormat": "string",
+        "contentType": null,
+        "headers": {},
+        "schema": "consignment",
+        "framing": null
+      },
+      "fields": [
+        {
+          "name": "orderReference",
+          "label": "purchase order number",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "what the consignment is against — pin it and send twice to watch the app fold two movements into one order",
+          "width": "lg",
+          "showWhen": null,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "PO"
+            }
+          },
+          "advanced": false,
+          "required": false
+        },
+        {
+          "name": "legalEntity",
+          "label": "legal entity",
+          "type": "select",
+          "options": [
+            {
+              "value": "GERMANY",
+              "label": "GERMANY"
+            },
+            {
+              "value": "FRANCE",
+              "label": "FRANCE"
+            }
+          ],
+          "default": "GERMANY",
+          "hint": "an enum symbol, and it has to be spelled the way the schema spells it — anything else is refused before it is sent, naming the symbols that exist",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf",
+            "args": {}
+          },
+          "advanced": false,
+          "required": false
+        },
+        {
+          "name": "status",
+          "label": "status",
+          "type": "select",
+          "options": [
+            {
+              "value": "PICKED",
+              "label": "PICKED"
+            },
+            {
+              "value": "LOADED",
+              "label": "LOADED"
+            },
+            {
+              "value": "DEPARTED",
+              "label": "DEPARTED"
+            },
+            {
+              "value": "DELIVERED",
+              "label": "DELIVERED"
+            }
+          ],
+          "default": "",
+          "hint": "the other enum — leave it blank and `~ random` draws a different symbol per delivery, so a run of two hundred exercises every one of them",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf",
+            "args": {}
+          },
+          "advanced": false,
+          "required": false
+        },
+        {
+          "name": "declaredValue",
+          "label": "declared value",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "a decimal at scale 2: a third decimal place is refused, not rounded",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "amount",
+            "args": {
+              "min": 2000,
+              "max": 400000
+            }
+          },
+          "advanced": false,
+          "required": false
+        },
+        {
+          "name": "carrierReference",
+          "label": "carrier reference",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank sends null — the other branch of the union, which is not the same as an empty string",
+          "width": "",
+          "showWhen": null,
+          "invent": null,
+          "advanced": true,
+          "required": false
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
       "key": "custom",
       "name": "Custom call",
       "sub": "any method · any path",
@@ -2680,7 +2920,7 @@
       "generator": null,
       "layout": {
         "x": 24,
-        "y": 661
+        "y": 728
       },
       "request": {
         "method": "POST",
