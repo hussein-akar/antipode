@@ -1169,10 +1169,8 @@
      the whole line and the thing it needs explaining sits off the edge of it. */
   .fieldrows .extra > select { flex: 0 0 168px; }
   .fieldrows .extra > .why { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fieldsum > .item > .inv { font: 10.5px var(--mono); color: var(--accent); }
-  .fieldsum > .item > .req-dot { font: 10.5px var(--mono); color: var(--warn); }
 
-  /* What the rail shows instead of the editor: enough to recognise the form, not enough to edit. */
+  /* One line per key of a seed: enough to recognise the world it starts in, not enough to edit. */
   .fieldsum { display: grid; gap: 5px; }
   .fieldsum > .item {
     display: flex;
@@ -1193,7 +1191,6 @@
      whatever width the panel has been dragged to, with `min-width: 0` so the flex child is allowed
      to be narrower than its text. */
   .fieldsum > .item code { font: 11px var(--mono); color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .fieldsum > .item span { font: 10.5px var(--mono); color: var(--muted); }
   .drawer > .head {
     display: flex;
     align-items: center;
@@ -2714,15 +2711,15 @@
    * A channel used to open its form drawer on the way through, and the argument was that a
    * channel's fields *are* the channel: everything else about it — where it sends, over what wire
    * — is set once and never looked at again, while the form is what you come back to. That is
-   * still true, and it is an argument for where the form sits in the panel rather than for opening
-   * it over the panel unasked.
+   * still true, and it is an argument for which tab the drawer opens on rather than for opening
+   * one over the panel unasked.
    *
    * What it cost was the one rule anybody infers in the first minute: a card fills the right-hand
    * panel. That held for services, transports, the core and the server, and for a channel it held
    * only when the channel happened to have no fields — so the same gesture on two cards in the
    * same lane did two different things, and the panel you had just asked for was covered before you
-   * could read it. The rail names the fields in the panel and a row opens them, which is how every
-   * other list in this designer already works.
+   * could read it. The panel names the four things a channel is and a row opens each, which is how
+   * every other list in this designer already works.
    */
   function select(kind, key) {
     state.selection = { kind, key };
@@ -3303,9 +3300,21 @@
   // A channel
   // ---------------------------------------------------------------------------------------------
 
+  /**
+   * A channel, as four questions rather than eleven controls.
+   *
+   * This panel used to hold the whole of one: the form, the wire, the address, the encoding, the
+   * multipart parts, the steps, the generator and the payload template, stacked in a 400px column.
+   * A channel is not a long thing to *describe* and that was a very long thing to read — the
+   * payload started below the fold of six groups, and renaming a field meant scrolling past the
+   * transport picker to reach it. It is the same problem a service had, and it has the same answer:
+   * the panel says what is there, and the drawer, which has the width for a row, edits it.
+   *
+   * Four rows because a send is four questions, asked at four different times. What the console
+   * asks first. Which wire it goes down and where on it. What document it carries. And, for the
+   * few channels that mint something before they send, what has to happen first.
+   */
   function channelInspector(channel) {
-    const transports =[{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
-
     const head = panelHead({
       eyebrow: 'inbound channel',
       tint: 'in',
@@ -3346,146 +3355,128 @@
       return { head, body: parts, foot: removeChannelButton(channel) };
     }
 
-    // Where it goes is one question with one answer, so it is one group rather than five controls
-    // loose in the column: the wire, then whatever that wire needs addressing.
-    const destination = [
-      picker('Kind', channel.kind, state.schema.channelKinds, (value) => { channel.kind = value; commit(true); }, { hint: 'the wire it goes down' }),
-    ];
-
-    if (channel.kind === 'http') {
-      destination.push(
-        h(
-          'div',
-          { class: 'grid2' },
-          picker('Method', channel.request.method, state.schema.methods, (value) => { channel.request.method = value; commit(false); }),
-          field('Content type', channel.request.contentType, (value) => { channel.request.contentType = value; commit(true); }, {
-            mono: true,
-            suggest: CONTENT_TYPES.send,
-          }),
-        ),
-        field('URL', channel.request.url, (value) => { channel.request.url = value; commit(false); }, {
-          mono: true,
-          hint: 'an expression too, so {{ core.baseUrl }}/api/... follows the core service around',
-        }),
-        jsonArea('Headers', channel.request.headers, (value) => { channel.request.headers = value ?? {}; commit(false); }, { rows: 3, emptyAs: {} }),
-      );
-    } else {
-      destination.push(
-        picker('Transport', channel.destination.transport, transports, (value) => { channel.destination.transport = value; commit(false); }, { mono: true }),
-        field(channel.kind === 'kafka' ? 'topic' : 'queue', channel.destination.target, (value) => { channel.destination.target = value; commit(false); }, { mono: true }),
-        field('Message key', channel.destination.key ?? '', (value) => { channel.destination.key = value || null; commit(false); }, {
-          mono: true,
-          hint: 'optional, an expression: {{ values.customerId }}',
-        }),
-      );
-    }
-
-    /**
-     * The form first, because it is the one part of a channel anybody comes back to.
-     *
-     * Everything under it — the wire, the address, the payload — is answered once when the card is
-     * made and then left alone; the fields are what you edit on the day you want the console to ask
-     * a different question. It used to be last, which was survivable only because selecting the
-     * channel opened the form drawer over the panel and you never had to find it. It does not any
-     * more (see `select`), so the panel has to put it where the work is.
-     */
-    parts.push(fieldsBox(channel, undefined, undefined, channel.name));
-    parts.push(
-      fixedBox('Every send', [
-        field('At most, per press', channel.maxCount, (value) => { channel.maxCount = Number(value) || 5000; commit(false); }, {
-          type: 'number',
-          hint: 'the ceiling the console clamps its count to \u2014 a run asking for more sends this many',
-        }),
-        jsonArea('Answers nobody is asked for', channel.defaults, (value) => { channel.defaults = value ?? {}; commit(false); }, {
-          rows: 3,
-          emptyAs: {},
-          placeholder: '{\n  "channelName": "the one the form has no field for"\n}',
-          hint: 'in scope as values.\u2026 beside the answered ones. A field the sender answers wins over a name held here, and a name held here wins over that field\u2019s own default.',
-        }),
-      ]),
-    );
-    parts.push(fixedBox('Where it sends', destination));
-    // A separate group from the address, because they are separate questions: *where* it goes and
-    // *what* it is. Only for the async kinds — an HTTP channel names its own content type and headers
-    // on `request` and never reaches `destination` at all.
-    if (channel.kind === 'kafka' || channel.kind === 'amqp') {
-      parts.push(
-        fixedBox(
-          'What the message is',
-          serdeControls(channel.destination, (structural) => commit(structural), {
-            tombstoneHint: channel.kind === 'kafka' ? 'json is the default; tombstone sends no value at all, which deletes the key on a compacted topic' : undefined,
-          }),
-        ),
-      );
-    }
-
-    if (channel.kind === 'http' && String(channel.request.contentType).startsWith('multipart/')) {
-      parts.push(multipartBox(channel));
-    }
-
-    parts.push(
-      codeBox('generators', channel.generator, (value) => { channel.generator = value; commit(true); }, {
-        title: 'Backed by code',
-        pick: 'Generator',
-        none: 'none (use the body template below)',
-        hint: 'a payload maker from a behaviour pack \u2014 the last resort, for a document that has to read another service, upload a file, or make several calls in order. A body template whose fields invent themselves reaches most of the rest.',
-        tag: 'payload made by code',
-        why: 'Where it sends, which transport it goes down and the form it asks still come from here; only the payload comes from the pack, so there is no body template to write.',
-        absent: 'No mounted pack publishes that generator, so sending answers 501. Mount the pack it belongs to, or write a body template instead.',
-        detach: 'Use the body template',
-      }),
-    );
-
-    if (!channel.generator) {
-      // A document can *be* a file rather than describe one — a scan POSTed at an intake endpoint as
-      // `application/pdf`, with no JSON around it. Only here: a multipart channel's body is its
-      // parts, and a Kafka record or a queue message is bytes this server encodes as text on the way
-      // down, so a file has nowhere to go in either.
-      const bodyTakesFile = channel.kind === 'http' && !String(channel.request.contentType).startsWith('multipart/');
-      const carriedNow = bodyTakesFile ? carriedBy(channel.request) : 'template';
-
-      parts.push(
-        stepsBox(channel),
-        fixedBox('Payload', [
-          bodyTakesFile
-            ? picker('Carries', carriedNow, CARRIES, (value) => { carry(channel.request, channel, value); commit(true); }, {
-                hint: 'a template is the document this channel writes; a file is one out of ' + assetHome() + ', sent as its whole body',
-              })
-            : null,
-          ...(carriedNow === 'template'
-            ? [
-                h(
-                  'p',
-                  { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
-                  'Rendered once per delivery, with the form answers in ',
-                  h('code', {}, 'values'),
-                  ' and the delivery number in ',
-                  h('code', {}, 'i'),
-                  '. Sending 200 renders 200 different payloads, not one payload 200 times \u2014 give the form\'s fields an ',
-                  h('code', {}, 'invents'),
-                  ' and the answers vary too, reproducibly from the run seed.',
-                ),
-                jsonArea('', channel.request.body, (value) => { channel.request.body = value; commit(false); }, {
-                  rows: 10,
-                  placeholder: '{\n  "eventId": "{{ uuid() }}",\n  "type": "{{ values.type }}",\n  "at": "{{ now() }}"\n}',
-                }),
-              ]
-            : [
-                ...(carriedNow === 'file' ? filePicked(channel.request) : fileChosen(channel.request, channel)),
-                // Kept rather than cleared, and said rather than left to be discovered: the template
-                // somebody wrote is still in the document and still in scope for a step that reads
-                // it, and switching back is one click rather than typing it again.
-                h(
-                  'p',
-                  { class: 'muted', style: { fontSize: '11.5px', margin: '8px 0 0' } },
-                  'The file is the whole body, so the payload template is not sent. It is kept \u2014 switch back to a template and it is where you left it.',
-                ),
-              ]),
-        ]),
-      );
-    }
+    parts.push(fixedBox('What a send is made of', [h('div', { class: 'rowlist' }, ...channelRows(channel))]));
 
     return { head, body: parts, foot: removeChannelButton(channel) };
+  }
+
+  /** Whether the payload is a list of parts rather than a document — asked in four places, and the
+   *  answer decides whether a file has anywhere to go. */
+  const isMultipart = (channel) => channel.kind === 'http' && String(channel.request.contentType).startsWith('multipart/');
+
+  /** Where it goes, in the words that wire uses for it. */
+  const sendsSummary = (channel) => {
+    if (channel.kind === 'http') return channel.request.method + ' ' + (channel.request.url || 'no URL yet');
+    const target = channel.destination.target || (channel.kind === 'kafka' ? 'no topic yet' : 'no queue yet');
+    return channel.destination.transport ? channel.destination.transport + ' · ' + target : target;
+  };
+
+  /** A document said as its own names. `4 keys` is true of every payload ever written and tells you
+   *  nothing about which one this is; `eventId, type, at` is the document. */
+  const describeBody = (body) => {
+    if (body === null || body === undefined || body === '') return 'an empty document';
+    if (Array.isArray(body)) return body.length === 1 ? 'a list of 1' : 'a list of ' + body.length;
+    if (typeof body === 'object') {
+      const keys = Object.keys(body);
+      if (!keys.length) return 'an empty document';
+      return keys.slice(0, 5).join(', ') + (keys.length > 5 ? ', …' : '');
+    }
+    return String(body);
+  };
+
+  /** What it carries, whichever of the four ways it carries it. */
+  const payloadSummary = (channel) => {
+    if (channel.generator) return channel.generator;
+    const carried = channel.kind === 'http' && !isMultipart(channel) ? carriedBy(channel.request) : 'template';
+    if (carried === 'file') return channel.request.asset || 'no file chosen yet';
+    if (carried === 'chosen') return String(channel.request.asset);
+    return describeBody(channel.request.body);
+  };
+
+  /** One question, its answer, and what the answer amounts to. The whole strip opens the tab that
+   *  asks it — the same row an endpoint and a collection already are. */
+  const channelRow = ({ title, sub, mono, flags, open }) => {
+    const shown = flags.filter(Boolean);
+    return h(
+      'button',
+      { class: 'ep', type: 'button', onclick: open },
+      h(
+        'span',
+        { class: 'main' },
+        h('span', { class: 'path plain' }, title),
+        h('span', { class: 'sub' + (mono ? ' mono' : '') }, sub),
+      ),
+      shown.length ? h('span', { class: 'flags' }, ...shown.map(([label, why]) => h('span', { title: why }, label))) : null,
+      h('i', { class: 'chev' }, '›'),
+    );
+  };
+
+  function channelRows(channel) {
+    const steps = channel.request.steps ?? [];
+    const invented = channel.fields.filter((entry) => entry.invent).length;
+    const assumed = Object.keys(channel.defaults ?? {}).length;
+    const multipart = isMultipart(channel);
+    const carried = channel.kind === 'http' && !multipart ? carriedBy(channel.request) : 'template';
+    // Only the async kinds have one. An HTTP channel names its content type on `request` and never
+    // reaches `destination`, so a format sitting there would be a fact about nothing.
+    const format = channel.kind === 'http' ? null : channel.destination.format;
+
+    const rows = [
+      channelRow({
+        title: FORM_TITLE,
+        sub: channel.fields.length
+          ? channel.fields.map((entry) => entry.name).join(', ')
+          : 'nothing is asked — every press sends the payload as written',
+        mono: channel.fields.length > 0,
+        flags: [
+          channel.fields.length ? [channel.fields.length + ' field' + (channel.fields.length === 1 ? '' : 's'), 'what the console asks before it sends'] : null,
+          invented ? [invented + ' invented', 'answered from the run seed when the sender leaves them alone'] : null,
+          assumed ? [assumed + ' assumed', 'names in scope that the form never asks for'] : null,
+        ],
+        open: () => openChannel(channel, 'form'),
+      }),
+      channelRow({
+        title: 'Where it sends',
+        sub: sendsSummary(channel),
+        mono: true,
+        flags: [
+          [channel.kind, 'the wire it goes down'],
+          format && format !== 'json' ? [format, 'how the body is written on the wire'] : null,
+          channel.destination.schema ? [channel.destination.schema, 'the schema it encodes against'] : null,
+        ],
+        open: () => openChannel(channel, 'send'),
+      }),
+      channelRow({
+        title: 'The payload',
+        sub: payloadSummary(channel),
+        mono: true,
+        flags: [
+          channel.generator ? ['made by code', 'a generator from a behaviour pack writes it'] : null,
+          carried === 'file' ? ['a file', 'the same document on every delivery'] : null,
+          carried === 'chosen' ? ['the form picks', 'a different document per delivery'] : null,
+          multipart ? [channel.request.parts.length + ' part' + (channel.request.parts.length === 1 ? '' : 's'), 'what the upload is made of'] : null,
+        ],
+        open: () => openChannel(channel, 'payload'),
+      }),
+    ];
+
+    // A generator writes the whole document its own way and `runSteps` is never reached, so there is
+    // no order to put anything in. The row goes with the tab — see `channelTabs`.
+    if (!channel.generator) {
+      rows.push(
+        channelRow({
+          title: 'Steps before the delivery',
+          sub: steps.length
+            ? steps.map((step, index) => step.as || 'step' + (index + 1)).join(' → ')
+            : 'none, which is the ordinary case',
+          mono: steps.length > 0,
+          flags: [steps.length ? [steps.length + ' call' + (steps.length === 1 ? '' : 's'), 'made in order before each delivery'] : null],
+          open: () => openChannel(channel, 'steps'),
+        }),
+      );
+    }
+
+    return rows;
   }
 
   const removeChannelButton = (channel) =>
@@ -3500,6 +3491,256 @@
         commit(true);
       },
     }, 'Remove channel');
+
+  // ---------------------------------------------------------------------------------------------
+  // The channel editor
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * In the drawer: the four questions the panel names, at a width their controls fit.
+   *
+   * Held by key rather than by object, for the same reason the seed drawer is: a template, a
+   * discard and another tab's save all end in `load()`, which swaps `state.config` for the server's
+   * copy — a captured channel would be an orphan the moment that lands, and every keystroke after
+   * it would go into a document nothing saves and nothing draws.
+   *
+   * A fixed height, like the endpoint editor and unlike the ones marked `wide`: these tabs hold
+   * very different amounts — a two-control address and a twelve-row form table — and a sheet that
+   * resized itself every time you changed tab would be worse than one that is sometimes too tall.
+   */
+  let channelTarget = null;
+  let channelTab = 'form';
+
+  function openChannel(channel, tab = 'form') {
+    collectionTarget = null;
+    seedTarget = null;
+    channelTarget = channel.key;
+    channelTab = tab;
+    $('drawer').classList.remove('wide');
+    renderChannelDrawer();
+    $('scrim').hidden = false;
+    $('drawer').hidden = false;
+  }
+
+  /** A generator writes the whole document its own way, so nothing runs before the delivery and
+   *  there is no order to put it in — `runSteps` is never reached. The tab goes with them. */
+  const channelTabs = (channel) => [
+    ['form', 'The form' + (channel.fields.length ? ' (' + channel.fields.length + ')' : '')],
+    ['send', 'Where it sends'],
+    ['payload', 'The payload'],
+    ...(channel.generator ? [] : [['steps', 'Steps (' + (channel.request.steps ?? []).length + ')']]),
+  ];
+
+  function renderChannelDrawer() {
+    const channel = find('channel', channelTarget);
+    // Renamed or removed under the drawer — a discard, a template, another tab's save.
+    if (!channel) return closeDrawer();
+
+    const tabs = channelTabs(channel);
+    // Naming a generator takes the steps away while you are standing on them, and the tab that
+    // explains why is the one you were on when you did it.
+    if (!tabs.some(([key]) => key === channelTab)) channelTab = 'payload';
+
+    $('drawer-title').textContent = channel.name;
+    const chip = $('drawer-chip');
+    chip.hidden = false;
+    chip.textContent = 'POST /__admin/channels/' + channel.key;
+
+    const redraw = (deep) => { commit(deep); renderChannelDrawer(); };
+
+    const body = clear($('drawer-body'));
+    body.append(
+      h(
+        'div',
+        { class: 'tabs' },
+        ...tabs.map(([key, label]) =>
+          h('button', { type: 'button', 'aria-selected': channelTab === key ? 'true' : 'false', onclick: () => { channelTab = key; renderChannelDrawer(); } }, label),
+        ),
+      ),
+    );
+
+    // `.filter(Boolean)` because a tab is allowed to answer "nothing here": `codeBox` is null when
+    // no pack is mounted and none is named, which is every fresh clone. `h()` drops a null child;
+    // `append` turns it into the text `null`.
+    const shown =
+      channelTab === 'form' ? channelFormTab(channel, redraw)
+      : channelTab === 'send' ? channelSendTab(channel, redraw)
+      : channelTab === 'payload' ? channelPayloadTab(channel, redraw)
+      : channelStepsTab(channel, redraw);
+    body.append(...shown.filter(Boolean));
+
+    const foot = clear($('drawer-foot'));
+    foot.append(h('span', { style: { flex: 1 } }), keptOnClose(), h('button', { type: 'button', onclick: closeDrawer }, 'Done'));
+  }
+
+  /**
+   * What the console asks, and the two answers it does not ask for.
+   *
+   * `maxCount` and `defaults` are the same question as the table above them — what is in `values`
+   * when the payload is rendered, and how many times — asked of the config rather than of the
+   * sender. They were a group of their own in the panel, above the wire and below the form, which
+   * is a strange place for the ceiling on a run.
+   */
+  function channelFormTab(channel, redraw) {
+    return [
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px', margin: '0 0 12px' } },
+        'What the console asks before it sends. Every answer is in scope for the payload as ',
+        h('code', {}, 'values.name'),
+        ', and a field that invents itself is answered from the run seed when the sender leaves it alone — which is what makes a run of two hundred carry two hundred different documents rather than one document two hundred times.',
+      ),
+      channel.fields.length
+        ? fieldsTable(channel, redraw)
+        : h('div', { class: 'empty' }, 'No form. The console sends this channel with one press, and every delivery is the payload exactly as written.'),
+      h('div', { class: 'addrow' }, addFieldButton(channel, redraw)),
+      fixedBox('Every send', [
+        field('At most, per press', channel.maxCount, (value) => { channel.maxCount = Number(value) || 5000; commit(false); }, {
+          type: 'number',
+          hint: 'the ceiling the console clamps its count to \u2014 a run asking for more sends this many',
+        }),
+        jsonArea('Answers nobody is asked for', channel.defaults, (value) => { channel.defaults = value ?? {}; commit(false); }, {
+          rows: 3,
+          emptyAs: {},
+          placeholder: '{\n  "channelName": "the one the form has no field for"\n}',
+          hint: 'in scope as values.\u2026 beside the answered ones. A field the sender answers wins over a name held here, and a name held here wins over that field\u2019s own default.',
+        }),
+      ]),
+    ];
+  }
+
+  /**
+   * The wire, and whatever that wire needs addressing.
+   *
+   * `commit(false)` on the text boxes and `redraw(true)` on the pickers, the same rule the endpoint
+   * editor keeps: a redraw under a caret takes the focus out of the box being typed into, and the
+   * only things here that other controls depend on — the kind, the format, the framing — are
+   * changed by a click. A content type is the exception that proves it: `multipart/form-data` moves
+   * the payload from a document to a list of parts, and that shows up on the payload tab, which is
+   * built afresh when you go to it.
+   */
+  function channelSendTab(channel, redraw) {
+    const transports = [{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
+    const out = [
+      picker('Kind', channel.kind, state.schema.channelKinds, (value) => { channel.kind = value; redraw(true); }, { hint: 'the wire it goes down' }),
+    ];
+
+    if (channel.kind === 'http') {
+      out.push(
+        h(
+          'div',
+          { class: 'grid2' },
+          picker('Method', channel.request.method, state.schema.methods, (value) => { channel.request.method = value; commit(false); }),
+          field('Content type', channel.request.contentType, (value) => { channel.request.contentType = value; commit(false); }, {
+            mono: true,
+            suggest: CONTENT_TYPES.send,
+            hint: 'multipart/form-data makes the payload a list of parts — they are on the payload tab',
+          }),
+        ),
+        field('URL', channel.request.url, (value) => { channel.request.url = value; commit(false); }, {
+          mono: true,
+          hint: 'an expression too, so {{ core.baseUrl }}/api/... follows the core service around',
+        }),
+        jsonArea('Headers', channel.request.headers, (value) => { channel.request.headers = value ?? {}; commit(false); }, { rows: 3, emptyAs: {} }),
+      );
+      return out;
+    }
+
+    out.push(
+      h(
+        'div',
+        { class: 'grid2' },
+        picker('Transport', channel.destination.transport, transports, (value) => { channel.destination.transport = value; commit(false); }, { mono: true }),
+        field(channel.kind === 'kafka' ? 'topic' : 'queue', channel.destination.target, (value) => { channel.destination.target = value; commit(false); }, { mono: true }),
+      ),
+      field('Message key', channel.destination.key ?? '', (value) => { channel.destination.key = value || null; commit(false); }, {
+        mono: true,
+        hint: 'optional, an expression: {{ values.customerId }}',
+      }),
+      // A separate group from the address, because they are separate questions: *where* it goes and
+      // *what* it is. Only for the async kinds — an HTTP channel names its own content type and
+      // headers on `request` above and never reaches `destination` at all.
+      fixedBox(
+        'What the message is',
+        serdeControls(channel.destination, (structural) => { if (structural) redraw(true); else commit(false); }, {
+          tombstoneHint: channel.kind === 'kafka' ? 'json is the default; tombstone sends no value at all, which deletes the key on a compacted topic' : undefined,
+        }),
+      ),
+    );
+
+    return out;
+  }
+
+  /**
+   * The document, however it is written: a template, a file, a file the form picks, a list of parts,
+   * or a pack's generator that makes it all four moot.
+   *
+   * The code box is last rather than first. A payload made by code is the rarest of the five and
+   * the one you reach for having failed with the others, so it sits under them as the way out
+   * rather than over them as the first question — and when it *is* named it is the only thing on
+   * the tab, because there is then nothing else here that means anything.
+   */
+  function channelPayloadTab(channel, redraw) {
+    const code = codeBox('generators', channel.generator, (value) => { channel.generator = value; redraw(true); }, {
+      title: 'Backed by code',
+      pick: 'Generator',
+      none: 'none (use the body template above)',
+      hint: 'a payload maker from a behaviour pack \u2014 the last resort, for a document that has to read another service, upload a file, or make several calls in order. A body template whose fields invent themselves reaches most of the rest.',
+      tag: 'payload made by code',
+      why: 'Where it sends, which transport it goes down and the form it asks still come from here; only the payload comes from the pack, so there is no body template to write.',
+      absent: 'No mounted pack publishes that generator, so sending answers 501. Mount the pack it belongs to, or write a body template instead.',
+      detach: 'Use the body template',
+    });
+
+    if (channel.generator) return [code];
+
+    const multipart = isMultipart(channel);
+    // A document can *be* a file rather than describe one — a scan POSTed at an intake endpoint as
+    // `application/pdf`, with no JSON around it. Only here: a multipart channel's body is its parts,
+    // and a Kafka record or a queue message is bytes this server encodes as text on the way down, so
+    // a file has nowhere to go in either.
+    const bodyTakesFile = channel.kind === 'http' && !multipart;
+    const carriedNow = bodyTakesFile ? carriedBy(channel.request) : 'template';
+
+    return [
+      bodyTakesFile
+        ? picker('Carries', carriedNow, CARRIES, (value) => { carry(channel.request, channel, value); redraw(true); }, {
+            hint: 'a template is the document this channel writes; a file is one out of ' + assetHome() + ', sent as its whole body',
+          })
+        : null,
+      ...(carriedNow === 'template'
+        ? [
+            h(
+              'p',
+              { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
+              'Rendered once per delivery, with the form answers in ',
+              h('code', {}, 'values'),
+              ' and the delivery number in ',
+              h('code', {}, 'i'),
+              '. Sending 200 renders 200 different payloads, not one payload 200 times \u2014 give the form\'s fields an ',
+              h('code', {}, 'invents'),
+              ' and the answers vary too, reproducibly from the run seed.',
+            ),
+            jsonArea('', channel.request.body, (value) => { channel.request.body = value; commit(false); }, {
+              rows: 12,
+              placeholder: '{\n  "eventId": "{{ uuid() }}",\n  "type": "{{ values.type }}",\n  "at": "{{ now() }}"\n}',
+            }),
+          ]
+        : [
+            ...(carriedNow === 'file' ? filePicked(channel.request, redraw) : fileChosen(channel.request, channel, redraw)),
+            // Kept rather than cleared, and said rather than left to be discovered: the template
+            // somebody wrote is still in the document and still in scope for a step that reads it,
+            // and switching back is one click rather than typing it again.
+            h(
+              'p',
+              { class: 'muted', style: { fontSize: '11.5px', margin: '8px 0 0' } },
+              'The file is the whole body, so the payload template is not sent. It is kept \u2014 switch back to a template and it is where you left it.',
+            ),
+          ]),
+      multipart ? multipartBox(channel, redraw) : null,
+      code,
+    ];
+  }
 
   // ---------------------------------------------------------------------------------------------
   // The files a delivery carries
@@ -3682,8 +3923,11 @@
     return entry;
   }
 
-  /** The file itself: which one it is, a way to add another, and a way to look at what is there. */
-  function filePicked(owner) {
+  /** The file itself: which one it is, a way to add another, and a way to look at what is there.
+   *  `redraw` rather than `commit`, here and in the three below it: every one of these is rendered
+   *  inside the channel drawer, and a change that only rebuilt the panel behind the scrim would
+   *  leave the control you just used showing the answer it had before you used it. */
+  function filePicked(owner, redraw) {
     const entry = assetNamed(owner.asset);
     const choices = [
       { value: '', label: state.assets.length ? '\u2014 choose one \u2014' : 'nothing added yet' },
@@ -3694,7 +3938,7 @@
       ...state.assets.map((asset) => ({ value: asset.name, label: asset.name })),
     ];
     return [
-      picker('File', owner.asset ?? '', choices, (value) => { attach(owner, value); commit(true); }, { mono: true }),
+      picker('File', owner.asset ?? '', choices, (value) => { attach(owner, value); redraw(true); }, { mono: true }),
       h(
         'div',
         { class: 'inline' },
@@ -3704,7 +3948,7 @@
           onclick: async () => {
             const added = await uploadAsset();
             if (added) attach(owner, added.name);
-            commit(true);
+            redraw(true);
           },
         }, 'Add a file\u2026'),
         entry
@@ -3725,7 +3969,7 @@
   }
 
   /** The form picks, which is what makes a run of two hundred carry two hundred documents. */
-  function fileChosen(owner, channel) {
+  function fileChosen(owner, channel, redraw) {
     const asked = ASKED_BY.exec(String(owner.asset ?? ''));
     // A hand-written expression is left as one. It is a name in a template like any other, and a
     // control that only understands `{{ values.x }}` should not quietly rewrite what it cannot read.
@@ -3747,7 +3991,7 @@
         h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'The form asks'),
         keyChip('values.' + asked[1], 'the answer that names the file'),
         answering
-          ? h('button', { class: 'quiet tiny', type: 'button', onclick: () => openFields(channel, FORM_TITLE, undefined, channel.name) }, 'Open the form')
+          ? h('button', { class: 'quiet tiny', type: 'button', onclick: () => openChannel(channel, 'form') }, 'Open the form')
           : null,
         // The options are a list in the document, so a file added later is not on it until somebody
         // says so. Offered rather than done silently: a form is a question somebody wrote, and this
@@ -3759,7 +4003,7 @@
               title: unlisted.map((asset) => asset.name).join(', '),
               onclick: () => {
                 answering.options = [...answering.options, ...unlisted.map((asset) => ({ value: asset.name, label: asset.name }))];
-                commit(true);
+                redraw(true);
               },
             }, 'Offer ' + unlisted.length + ' more')
           : null,
@@ -3771,7 +4015,7 @@
             if (added && answering && !answering.options.some((option) => option.value === added.name)) {
               answering.options = [...answering.options, { value: added.name, label: added.name }];
             }
-            commit(true);
+            redraw(true);
           },
         }, 'Add a file\u2026'),
       ),
@@ -3784,7 +4028,7 @@
     ];
   }
 
-  function multipartBox(channel) {
+  function multipartBox(channel, redraw) {
     return listBox(
       'Multipart parts',
       channel.request.parts.length
@@ -3799,7 +4043,7 @@
                 h('button', {
                   class: 'danger tiny',
                   type: 'button',
-                  onclick: () => { channel.request.parts.splice(index, 1); commit(true); },
+                  onclick: () => { channel.request.parts.splice(index, 1); redraw(true); },
                 }, 'Remove'),
               ),
               h(
@@ -3838,7 +4082,7 @@
                   delete part.value;
                   carry(part, channel, value);
                 }
-                commit(true);
+                redraw(true);
               }, { hint: 'a template is text rendered per delivery; a file is bytes out of ' + assetHome() + ', sent as they are' }),
               ...(carriedBy(part) === 'template'
                 ? [
@@ -3848,14 +4092,14 @@
                     }),
                   ]
                 : carriedBy(part) === 'file'
-                  ? filePicked(part)
-                  : fileChosen(part, channel)),
+                  ? filePicked(part, redraw)
+                  : fileChosen(part, channel, redraw)),
             ),
           )
         : [h('div', { class: 'empty' }, 'No parts. A multipart upload is usually one JSON part plus one file part \u2014 the JSON is the payload above, and the file is one you add.')],
       () => {
         channel.request.parts.push({ name: 'data', contentType: 'application/json', filename: null, value: '$body' });
-        commit(true);
+        redraw(true);
       },
       '+ Part',
       channel.request.parts.length,
@@ -3879,9 +4123,9 @@
    * none of them, and a step that fails ends the delivery there rather than sending a document built
    * on an answer that never came.
    */
-  function stepsBox(channel) {
+  function channelStepsTab(channel, redraw) {
     const steps = (channel.request.steps ??= []);
-    const move = (index, to) => { steps.splice(to, 0, steps.splice(index, 1)[0]); commit(true); };
+    const move = (index, to) => { steps.splice(to, 0, steps.splice(index, 1)[0]); redraw(true); };
     // Every transport, not the sendable ones: `via` *dials* a transport rather than publishing down
     // it, which is what earns an `s3` its keep here. See `sendVia` in lib/transports.mjs.
     const dials = [
@@ -3889,60 +4133,61 @@
       ...state.config.transports.map((transport) => ({ value: transport.key, label: transport.key + ' — ' + transport.kind })),
     ];
 
-    const lead = h(
-      'p',
-      { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 2px' } },
-      'Made in order before each delivery, and each answer is named: a step called ',
-      h('code', {}, 'slot'),
-      ' puts ',
-      h('code', {}, 'slot.body'),
-      ', ',
-      h('code', {}, 'slot.status'),
-      ' and ',
-      h('code', {}, 'slot.ok'),
-      ' in scope for every step under it and for the payload. A step that fails ends the delivery, and a dry run describes them without making any of them.',
-    );
-
-    return listBox(
-      'Steps before the delivery',
-      [
-        lead,
-        ...(steps.length
-          ? steps.map((step, index) => stepRow(steps, step, index, dials, move, channel))
-          : [
-              h(
-                'div',
-                { class: 'empty' },
-                'No steps, which is the ordinary case — the payload below is built from the form’s answers and sent. Add one when the app has to mint something first and the document has to carry it: an upload slot, a session, a reference.',
-              ),
-            ]),
-      ],
-      () => {
-        steps.push({
-          as: 'step' + (steps.length + 1),
-          method: 'POST',
-          url: `${state.config.core.baseUrl}/api/`,
-          contentType: 'application/json',
-          headers: {},
-          body: null,
-          asset: null,
-          via: null,
-        });
-        commit(true);
-      },
-      '+ Step',
-      steps.length,
-    );
+    return [
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px', margin: '0 0 12px' } },
+        'Made in order before each delivery, and each answer is named: a step called ',
+        h('code', {}, 'slot'),
+        ' puts ',
+        h('code', {}, 'slot.body'),
+        ', ',
+        h('code', {}, 'slot.status'),
+        ' and ',
+        h('code', {}, 'slot.ok'),
+        ' in scope for every step under it and for the payload. A step that fails ends the delivery, and a dry run describes them without making any of them.',
+      ),
+      ...(steps.length
+        ? steps.map((step, index) => stepRow(steps, step, index, dials, move, channel, redraw))
+        : [
+            h(
+              'div',
+              { class: 'empty' },
+              'No steps, which is the ordinary case — the payload is built from the form’s answers and sent. Add one when the app has to mint something first and the document has to carry it: an upload slot, a session, a reference.',
+            ),
+          ]),
+      h(
+        'div',
+        { class: 'addrow' },
+        h('button', {
+          class: 'quiet tiny',
+          type: 'button',
+          onclick: () => {
+            steps.push({
+              as: 'step' + (steps.length + 1),
+              method: 'POST',
+              url: `${state.config.core.baseUrl}/api/`,
+              contentType: 'application/json',
+              headers: {},
+              body: null,
+              asset: null,
+              via: null,
+            });
+            redraw(true);
+          },
+        }, '+ Step'),
+      ),
+    ];
   }
 
   /**
    * One step.
    *
-   * `commit(false)` on the text boxes, `commit(true)` on the buttons: redrawing the panel under a
+   * `commit(false)` on the text boxes, `redraw(true)` on the buttons: redrawing the drawer under a
    * caret would take the focus out of the box being typed in, and the only things on this row that
    * another control depends on — the name in the header, the body's shape — are changed by a click.
    */
-  function stepRow(steps, step, index, dials, move, channel) {
+  function stepRow(steps, step, index, dials, move, channel, redraw) {
     const named = step.as || 'step' + (index + 1);
     // Five ways a body is written down, because a step's body genuinely is one of five things: a
     // JSON document, an envelope or a line of CSV typed out, nothing at all, or a file — a fixed
@@ -3965,7 +4210,7 @@
         h('b', {}, index + 1 + '. ' + named, ' ', keyChip('{{ ' + named + '.body }}', 'what everything after this step reads its answer as')),
         h('button', { class: 'quiet tiny', type: 'button', title: 'earlier', disabled: index === 0, onclick: () => move(index, index - 1) }, 'Up'),
         h('button', { class: 'quiet tiny', type: 'button', title: 'later', disabled: index === steps.length - 1, onclick: () => move(index, index + 1) }, 'Down'),
-        h('button', { class: 'danger tiny', type: 'button', onclick: () => { steps.splice(index, 1); commit(true); } }, 'Remove'),
+        h('button', { class: 'danger tiny', type: 'button', onclick: () => { steps.splice(index, 1); redraw(true); } }, 'Remove'),
       ),
       h(
         'div',
@@ -3974,7 +4219,7 @@
           mono: true,
           hint: 'letters, digits and underscores — it is a name in a template',
         }),
-        picker('Method', step.method, state.schema.methods, (value) => { step.method = value; commit(true); }),
+        picker('Method', step.method, state.schema.methods, (value) => { step.method = value; redraw(true); }),
       ),
       field('URL', step.url, (value) => { step.url = value; commit(false); }, {
         mono: true,
@@ -4012,13 +4257,13 @@
               else if (value === 'json') step.body = shape === 'text' ? tryJson(step.body) : (step.body ?? {});
               else step.body = shape === 'json' ? JSON.stringify(step.body, null, 2) : String(step.body ?? '');
             }
-            commit(true);
+            redraw(true);
           },
           { hint: bodiless ? step.method + ' sends none whatever this says' : '' },
         ),
       ),
-      ...(shape === 'file' && !bodiless ? filePicked(step) : []),
-      ...(shape === 'chosen' && !bodiless ? fileChosen(step, channel) : []),
+      ...(shape === 'file' && !bodiless ? filePicked(step, redraw) : []),
+      ...(shape === 'chosen' && !bodiless ? fileChosen(step, channel, redraw) : []),
       shape === 'json' && !bodiless
         ? jsonArea('', step.body, (value) => { step.body = value; commit(false); }, { rows: 5 })
         : null,
@@ -4287,8 +4532,8 @@
   let collectionTarget = null;
 
   function openCollection(service, collection, tab = 'record') {
-    fieldsTarget = null;
     seedTarget = null;
+    channelTarget = null;
     collectionTarget = { service, collection };
     collectionTab = tab;
     // Both back to where they started, because this is a *different* collection. Sticky within one
@@ -5034,8 +5279,8 @@
   let seedTarget = null;
 
   function openSeed(service) {
-    fieldsTarget = null;
     collectionTarget = null;
+    channelTarget = null;
     seedTarget = service.key;
     renderSeedDrawer();
     $('drawer').classList.add('wide');
@@ -5337,65 +5582,14 @@
   const FORM_TITLE = 'The form the console asks';
 
   /**
-   * In the rail: what the form is, not how to change it.
+   * The title the panel gives a channel's form, and the drawer gives the tab that edits it.
    *
-   * The editor used to live here as one tall card per field — four stacked labelled inputs each, in a
-   * 400px column. Six fields was a page of scrolling to compare two names, which is the one thing you
-   * are always doing when you write a form. The rail now names them and the drawer edits them.
-   *
-   * There is no `edit` button on it: every row is the way in, the way a collection's rows are. A
-   * button whose only job is to reach the thing directly under it is a step you have to take to get
-   * where you already were. `+ field` stays for the empty case, because a form with nothing in it
-   * has no row to click.
+   * The editor used to be one tall card per field — four stacked labelled inputs each, in a 400px
+   * column. Six fields was a page of scrolling to compare two names, which is the one thing you are
+   * always doing when you write a form. Then it was a drawer of its own, opened from a summary in
+   * the panel. It is a tab now, beside the wire and the payload, because a form is one of the four
+   * things a channel is rather than an errand you go off on: see `channelTabs`.
    */
-  function fieldsBox(owner, title, hint, context) {
-    const name = title ?? FORM_TITLE;
-    const open = () => openFields(owner, name, hint, context);
-    return listBox(
-      name,
-      owner.fields.length
-        ? [
-            h(
-              'div',
-              { class: 'fieldsum' },
-              ...owner.fields.map((entry) =>
-                h(
-                  'div',
-                  { class: 'item', onclick: open, title: 'edit this form' },
-                  h('b', {}, entry.label || entry.name),
-                  h('code', {}, entry.name),
-                  h('span', {}, entry.type),
-                  entry.required ? h('span', { class: 'req-dot', title: 'required' }, 'required') : null,
-                  entry.invent ? h('span', { class: 'inv' }, '~ ' + entry.invent.as) : null,
-                ),
-              ),
-            ),
-          ]
-        : [h('div', { class: 'empty' }, hint ?? 'No form. The channel sends with whatever defaults the payload names.')],
-      owner.fields.length ? null : open,
-      '+ Field',
-      owner.fields.length,
-    );
-  }
-
-  /**
-   * In the drawer: the same fields as a table, one row each, at a width that fits them.
-   *
-   * Structural edits (add, remove, reorder, a type that changes which cells a row has) redraw the
-   * table. Typing does not — a redraw on every keystroke would take the caret out of the cell.
-   */
-  let fieldsTarget = null;
-
-  function openFields(owner, title, hint, context) {
-    collectionTarget = null;
-    seedTarget = null;
-    fieldsTarget = { owner, title, hint, context };
-    renderFieldsDrawer();
-    $('drawer').classList.add('wide');
-    $('scrim').hidden = false;
-    $('drawer').hidden = false;
-    fitDrawerOnOpen();
-  }
 
   /**
    * The table itself, given whatever is holding the fields and whatever redraws it.
@@ -5614,31 +5808,6 @@
 
   const keptOnClose = () => h('span', { class: 'muted', style: { fontSize: '11.5px' } }, 'changes are kept when you close; save writes them to disk');
 
-  function renderFieldsDrawer() {
-    const { owner, title, hint, context } = fieldsTarget;
-    $('drawer-title').textContent = context ? context + ' - ' + title : title;
-    const chip = $('drawer-chip');
-    chip.hidden = false;
-    chip.textContent = owner.fields.length === 1 ? '1 field' : owner.fields.length + ' fields';
-
-    const redraw = (deep) => { commit(deep); renderFieldsDrawer(); };
-
-    const body = clear($('drawer-body'));
-    body.append(
-      owner.fields.length
-        ? fieldsTable(owner, redraw)
-        : h('div', { class: 'empty' }, hint ?? 'No form yet. Add the fields a record has.'),
-    );
-
-    const foot = clear($('drawer-foot'));
-    foot.append(
-      addFieldButton(owner, redraw),
-      h('span', { style: { flex: 1 } }),
-      keptOnClose(),
-      h('button', { type: 'button', onclick: closeDrawer }, 'Done'),
-    );
-  }
-
   // ---------------------------------------------------------------------------------------------
   // The endpoint editor
   // ---------------------------------------------------------------------------------------------
@@ -5647,9 +5816,9 @@
 
   function openEndpoint(service, endpoint) {
     drawerTab = 'answer';
-    fieldsTarget = null;
     collectionTarget = null;
     seedTarget = null;
+    channelTarget = null;
     $('drawer').classList.remove('wide');
     renderDrawer(service, endpoint);
     $('scrim').hidden = false;
@@ -5663,9 +5832,9 @@
     // Drop any dragged height, so the next thing opened gets the height it asks for rather than
     // whatever the last endpoint happened to be resized to.
     $('drawer').style.height = '';
-    fieldsTarget = null;
     collectionTarget = null;
     seedTarget = null;
+    channelTarget = null;
     renderAll(true);
   }
 
