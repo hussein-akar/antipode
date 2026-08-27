@@ -1169,6 +1169,30 @@ curl -X POST localhost:8090/__admin/faults -H 'Content-Type: application/json' \
 The app times out at 5s and retries under the same key; the mock is still holding exactly one
 payment. Check with `GET /__admin/state/ledger` — `attempts` counts the resends.
 
+## Releases
+
+The version is not written by hand. `.github/workflows/image.yml` reads the commits since the last
+`v*` tag and decides, so **the subject line of a commit is what cuts a release**:
+
+| subject starts | release |
+|---|---|
+| `feat: …` | minor — `1.2.0` → `1.3.0` |
+| `fix: …`, `perf: …` | patch — `1.2.0` → `1.2.1` |
+| `feat!: …`, or a `BREAKING CHANGE:` footer | major — `1.2.0` → `2.0.0` |
+| `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, or no prefix at all | none |
+
+The highest one in the range wins, and a push whose commits are all in the last row publishes
+`:latest` and nothing else — no image version, no tag, no bump. Which is most pushes, and is meant to
+be: a release is something you ask for by how you write the subject.
+
+When one is due, a single run does the whole of it — writes the version into `package.json`, builds
+the image *from* that, publishes `:1.3.0` and `:1.3` beside `:latest`, then commits
+`chore(release): v1.3.0` and tags it. So `git pull` before your next push, because that commit is on
+`main` and yours is not on top of it yet.
+
+Run `node .github/next-version.mjs` to see what your commits would do before you push them: it prints
+every commit it read, what each one counted for, and the version they add up to.
+
 ## Licence
 
 [Apache License 2.0](LICENSE). Permissive, with an explicit patent grant — use it, change it, ship it

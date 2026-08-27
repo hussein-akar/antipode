@@ -72,25 +72,21 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The one number a human chose. It is read by nothing at runtime — `private: true`, never
-      # published to npm — so its only job is to say which version this commit is, and everything
-      # below follows from it rather than being kept in step with it by hand.
-      #
-      # `fresh` is the whole decision, made once here and obeyed twice below: is this a version that
-      # has not been released yet? Both the `:1.2.0` image tag and the `v1.2.0` git tag are the
-      # answer to that one question, so they cannot disagree — and a version tag stays put once
-      # published instead of following `main` the way `:latest` does.
-      - id: pkg
-        run: |
-          v=$(node -p "require('./package.json').version")
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          if git rev-parse "v$v" >/dev/null 2>&1; then
-            echo "v$v is already released; this push publishes :latest and nothing else"
-            echo "fresh=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "v$v is new; this push releases it"
-            echo "fresh=true" >> "$GITHUB_OUTPUT"
-          fi
+      # What the commits since the last tag say this release is. `feat:` is a minor, `fix:`/`perf:`
+      # a patch, a `!` or a `BREAKING CHANGE:` footer a major, and everything else — docs, chore,
+      # refactor, or a subject that is not a conventional commit at all — is not a release, which is
+      # the answer on most pushes. The script logs which commits it read and what each one counted
+      # for, and writes its own step outputs; see .github/next-version.mjs.
+      - id: release
+        run: node .github/next-version.mjs
+
+      # Before the build, not after: the image tagged :1.3.0 should contain a document that says
+      # 1.3.0. `npm version` rather than an edit, so the file is written by something that knows the
+      # format; `--no-git-tag-version` because the commit and the tag are made below, once the image
+      # they describe has actually gone out.
+      - name: Write the new version into the document
+        if: steps.release.outputs.release == 'true'
+        run: npm version --no-git-tag-version "${{ steps.release.outputs.version }}"
 
       # arm64 as well as amd64: half the people running this are doing it on a laptop, and an
       # emulated Node is slow enough to be noticed on every request.
@@ -116,7 +112,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=${{ steps.pkg.outputs.version }},enable=${{ github.ref == 'refs/heads/main' && steps.pkg.outputs.fresh == 'true' }}
+            type=raw,value=${{ steps.release.outputs.version }},enable=${{ github.ref == 'refs/heads/main' && steps.release.outputs.release == 'true' }}
+            type=raw,value=${{ steps.release.outputs.minor }},enable=${{ github.ref == 'refs/heads/main' && steps.release.outputs.release == 'true' }}
 
       - uses: docker/build-push-action@v7
         with:
@@ -128,26 +125,31 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # A release is a version bumped in package.json, and this is what makes that so: the number
-      # that just went out as an image tag becomes the git tag on the commit that declared it. It
-      # runs after the push on purpose — a tag is a claim that this version was published, and a
-      # failed build should not leave one behind.
+      # The release itself, after the image it names is published — a tag is a claim that this
+      # version went out, and a failed build should not leave one behind saying so.
       #
-      # A version nobody touched is not `fresh`, so this is skipped — which is almost every push.
-      # Annotated, because v1.0.0 and v1.1.0 are, which is the only reason an identity is set here.
+      # `chore(release)` on purpose: the script above reads it on the next run and counts it for
+      # nothing, so a release cannot cause the next one. Annotated, because v1.0.0 through v1.2.0
+      # are, which is the only reason an identity is set here.
       #
-      # It does not re-trigger this workflow — a tag pushed with GITHUB_TOKEN deliberately starts no
-      # new run — and does not need to: the image for this commit went out in the step above. That is
-      # also why this lives here rather than in a workflow of its own, where the `v*` trigger above
-      # would never fire.
-      - name: The version in the document becomes the tag
-        if: github.ref == 'refs/heads/main' && steps.pkg.outputs.fresh == 'true'
+      # Neither push re-triggers this workflow — GITHUB_TOKEN deliberately starts no new run — and
+      # neither needs to: the image for this release went out in the step above. That is also why
+      # all of this lives in this workflow rather than one of its own, where the `v*` trigger at the
+      # top would never fire.
+      - name: Commit the bump and cut the tag
+        if: github.ref == 'refs/heads/main' && steps.release.outputs.release == 'true'
         env:
-          VERSION: ${{ steps.pkg.outputs.version }}
+          VERSION: ${{ steps.release.outputs.version }}
+          BUMP: ${{ steps.release.outputs.bump }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git tag -a "v$VERSION" -m "v$VERSION"
+          git add package.json
+          git commit -m "chore(release): v$VERSION"
+          git tag -a "v$VERSION" -m "v$VERSION ($BUMP)"
+          # main first: a tag pointing at a commit no branch contains is the state to avoid if the
+          # second push is the one that fails.
+          git push origin HEAD:main
           git push origin "v$VERSION"
 
       # A page written for this surface rather than README.md, which does not fit: Docker Hub caps
