@@ -1195,14 +1195,41 @@
    * everything in this lane is something arriving at it, and a console that could call the systems on
    * the right directly would be demonstrating this mock rather than the system.
    */
+  /**
+   * What a channel's destination says its message is, in the few words a card has room for.
+   *
+   * Null when nothing was chosen, which is the point: a world that has never heard of formats should
+   * not grow a label on every card saying `json`. It mirrors `describeCodec` in lib/serde.mjs, which
+   * makes the same decision for the request log — same rule, two readers, and the reason it is worth
+   * saying twice is that this one is drawn from the *config* and that one from the delivery.
+   */
+  function codecOf(channel) {
+    if (channel.kind !== 'kafka' && channel.kind !== 'amqp') return null;
+    const spec = channel.destination ?? {};
+    const format = spec.format ?? 'json';
+    const framing = spec.framing ?? null;
+    if (format === 'json' && !framing && (spec.keyFormat ?? 'string') === 'string') return null;
+    return { format, framing, schema: spec.schema ?? null };
+  }
+
+  const codecLine = (channel) => {
+    const codec = codecOf(channel);
+    return codec ? channel.kind + ' \u00b7 ' + codec.format : channel.kind;
+  };
+
   const CHANNELS = CONFIG.channels
     .filter((channel) => channel.enabled)
     .map((channel) => ({
       key: channel.key,
       name: channel.name,
-      sub: channel.sub || channel.kind,
+      // The card's second line, and the one place the map can say a message is not a JSON document.
+      // A channel that has never said anything about a format keeps the line it always had; one that
+      // has says so — `kafka · avro`, `kafka · protobuf` — because from the outside those look
+      // exactly alike and the difference is everything about what arrives.
+      sub: channel.sub || codecLine(channel),
       adhoc: channel.adhoc,
       kind: channel.kind,
+      codec: codecOf(channel),
       fields: channel.fields,
       layout: channel.layout,
       // The ceiling on one press of the triangle. The server clamps to it either way; the console
@@ -3045,7 +3072,15 @@
     if (!form) return undefined;
     popBody.replaceChildren(form);
     document.getElementById('pop-title').textContent = channel.name;
-    document.getElementById('pop-sub').textContent = channel.adhoc ? 'any method · any path' : channel.sub;
+    document.getElementById('pop-sub').textContent = channel.adhoc
+      ? 'any method \u00b7 any path'
+      : channel.codec
+        // With room for a sentence, the panel says the whole of it: what the body is, what goes in
+        // front of it and which schema it is written against.
+        ? [channel.sub, channel.codec.schema ? 'schema ' + channel.codec.schema : null, channel.codec.framing]
+            .filter(Boolean)
+            .join(' \u00b7 ')
+        : channel.sub;
     popMode = 'channel';
     popKey = key;
     channelNode(key).classList.add('open');

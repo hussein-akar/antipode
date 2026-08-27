@@ -19,12 +19,13 @@
 import { json, text } from './lib/http.mjs';
 import { sow } from './lib/collections.mjs';
 import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
+import { checkEncoding } from './lib/channels.mjs';
 import { catalogue } from './lib/behaviors.mjs';
 import { inventorCatalogue } from './lib/invent.mjs';
 import { lazyFunctions, render, run } from './lib/expr.mjs';
 import { standardFunctions } from './lib/functions.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
-import { FORMATS, FRAMINGS, KEY_FORMATS } from './lib/serde.mjs';
+import { FORMATS, FRAMINGS, IMPLIED_FRAMINGS, KEY_FORMATS, SCHEMA_FORMATS } from './lib/serde.mjs';
 import { SCHEMA_KINDS, schemaFiles } from './lib/schemas.mjs';
 import {
   HTTP_METHODS,
@@ -108,6 +109,11 @@ const schema = () =>
     // FRAMINGS in lib/serde.mjs. Served rather than inferred, so a designer offering "confluent" and
     // a server that does not frame cannot happen.
     messageFramings: FRAMINGS,
+    // Which formats cannot encode without a schema, and what each one is framed as when nobody says.
+    // Both are decisions in lib/serde.mjs, and the designer showing a stale copy of either would be a
+    // form that offers a combination the server refuses.
+    schemaFormats: SCHEMA_FORMATS,
+    impliedFramings: IMPLIED_FRAMINGS,
     // What a `config.schemas` entry may be, and what is already sitting in `config/schemas/` for one
     // to point at. The file list is read per request, like the asset library is: a `.avsc` dropped in
     // with `cp` should be nameable without a restart.
@@ -201,7 +207,15 @@ export const adminRoutes = [
     handler: ({ body }) => {
       const document = normalise(body && typeof body === 'object' && Object.keys(body).length ? body : config());
       const verdict = validate(document);
-      return json(200, { ...verdict, expressions: checkExpressions(document), config: document });
+      // Three separate questions, deliberately not merged: `validate` is whether the document is
+      // *served*, `checkExpressions` is whether it will *run*, and `checkEncoding` is whether what it
+      // renders is something its schema will take. Only the first can refuse a save.
+      return json(200, {
+        ...verdict,
+        expressions: checkExpressions(document),
+        encoding: checkEncoding(document),
+        config: document,
+      });
     },
   },
   { method: 'GET', pattern: /^\/__admin\/config\/schema$/, handler: schema },

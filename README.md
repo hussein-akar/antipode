@@ -881,6 +881,11 @@ cannot read is worse than a delivery that failed and said so.
 headers, AMQP as message properties. A `contentType` may be set beside them for the wires that have
 one; without it the format decides.
 
+All of it is editable in the designer: a Kafka or AMQP channel gets a **What the message is** group
+beside its address, an `emit` gets the same controls, and a schema is a thing in the rail like a
+transport. The pickers are drawn from `GET /__admin/config/schema`, so the designer cannot offer a
+format this build does not have.
+
 #### Schemas and the registry
 
 Some consumers do not read a bare document. A Confluent deserializer reads **five bytes first** — a
@@ -1026,6 +1031,34 @@ canonicalised first, so a save that only moved the indentation strands nothing.
 
 Calls to it appear in the request log like any other system, which is worth having: `GET
 /__registry/schemas/ids/1` next to the record that carried it is the whole handshake, visible.
+
+#### Finding out before you send
+
+Two things change once a message can be something other than JSON, and both are about learning where
+it was written rather than where it landed.
+
+**A dry run encodes.** `POST /__admin/channels/{key}?dryRun=true` already rendered the payloads and
+sent nothing; it now also encodes each one and reports what it would weigh:
+
+```json
+"encoded": [{ "index": 0, "format": "avro", "framing": "confluent",
+              "schema": "account-operation", "schemaId": 1, "bytes": 16, "keyBytes": 6 }]
+```
+
+A payload the schema refuses comes back in `problems`, per delivery, with the field named. The same
+rehearsal runs on every edit in the designer — `POST /__admin/config/validate` answers with an
+`encoding` list beside `errors`, `warnings` and `expressions`, and the chip counts it. It is
+deliberately **not** part of `validate` itself and cannot block a save: it renders with invented
+answers, so it can be wrong in a way the document checks cannot, and a config editor that refuses to
+save over its own guess is worse than one that says nothing.
+
+**The log records the payload, never the bytes.** An inbound row for a schema-framed delivery carries
+a `codec` (`{"format":"avro","schemaId":1}`), the byte count, and the payload **as it stood before
+encoding**. Only for the formats whose bytes nobody can read: for JSON the wire *is* the document,
+and a run of two hundred would put two hundred copies of it in memory to say what the wire already
+says. Storing the bytes instead would fill the map with mojibake, and the map is where somebody goes
+to find out what actually arrived. In the console, a channel card whose message is not a plain JSON
+document says so on its second line — `kafka · avro`.
 
 An `http` channel with a `multipart/…` content type declares its `parts`, where `"value": "$body"`
 means "this part is the rendered document" — the common shape, one JSON part plus one file part. A
@@ -1434,7 +1467,9 @@ other system's.
 **The request log runs both ways.** An entry carries `direction`: `"out"` is a call the service under
 test made to a configured system (with its `request`, `response` and `idempotencyKey`), `"in"` is
 something pushed into it down a channel, one entry **per delivery** — `count=3` is three. Inbound
-entries carry no bodies, and every entry has a `seq`, which is what a reader should dedupe on.
+entries carry no bodies — with one exception, [a schema-framed delivery](#finding-out-before-you-send),
+whose bytes nobody could read back — and every entry has a `seq`, which is what a reader should dedupe
+on.
 
 An inbound entry is written **as the delivery leaves here**, with `status` filled in when the app
 answers, so `"status": null` means it is still in there. Written the other way round, every call the

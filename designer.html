@@ -1391,6 +1391,10 @@
     <div class="tree" id="tree-transports"></div>
     <button class="quiet tiny" id="btn-add-transport" style="margin-top:6px">+ transport</button>
 
+    <h2 class="section">schemas</h2>
+    <div class="tree" id="tree-schemas"></div>
+    <button class="quiet tiny" id="btn-add-schema" style="margin-top:6px">+ schema</button>
+
     <h2 class="section">settings</h2>
     <div class="tree" id="tree-settings">
       <button data-select="core"><i class="dot core"></i><span class="name">Your service</span></button>
@@ -2729,6 +2733,7 @@
     const { kind, key } = state.selection ?? {};
     if (kind === 'core' || kind === 'server') return true;
     if (kind === 'transport') return state.config.transports.some((transport) => transport.key === key);
+    if (kind === 'schema') return (state.config.schemas ?? []).some((schema) => schema.key === key);
     if (kind === 'service' || kind === 'channel') return !!find(kind, key);
     return false;
   };
@@ -2777,6 +2782,20 @@
       ),
     );
 
+    const schemas = clear($('tree-schemas'));
+    if (!(state.config.schemas ?? []).length) schemas.append(h('div', { class: 'empty' }, 'None declared'));
+    (state.config.schemas ?? []).forEach((schema) =>
+      schemas.append(
+        h(
+          'button',
+          { 'aria-current': selected('schema', schema.key) ? 'true' : null, onclick: () => select('schema', schema.key) },
+          h('i', { class: 'dot plain' }),
+          h('span', { class: 'name' }, schema.key),
+          h('small', {}, schema.kind),
+        ),
+      ),
+    );
+
     // The two settings rows are written in the markup rather than built here, so this is where they
     // are told whether they are the thing on screen.
     document.querySelectorAll('#tree-settings button').forEach((button) =>
@@ -2821,6 +2840,7 @@
     if (kind === 'core') return draw(coreInspector());
     if (kind === 'server') return draw(serverInspector());
     if (kind === 'transport') return draw(transportInspector(state.config.transports.find((entry) => entry.key === key)));
+    if (kind === 'schema') return draw(schemaInspector((state.config.schemas ?? []).find((entry) => entry.key === key)));
     const entry = find(kind, key);
     if (!entry) return draw({ body: [nothingSelected()] });
     return draw(kind === 'service' ? serviceInspector(entry) : channelInspector(entry));
@@ -3045,6 +3065,103 @@
           },
         },
         'Remove transport',
+      ),
+    };
+  }
+
+  /**
+   * One schema in the catalogue — what a destination or an `emit` means when it says
+   * `"schema": "account-operation"`.
+   *
+   * The definition is either inline or a file in `config/schemas/`, never both, and the panel makes
+   * that an either/or rather than two boxes to be careful with: naming a file hides the inline
+   * editor, and clearing it brings it back. A config holding both is refused at save, which is the
+   * backstop rather than the rule anybody should have to remember.
+   */
+  function schemaInspector(schema) {
+    if (!schema) return { body: [nothingSelected()] };
+    const kinds = state.schema.schemaKinds ?? ['json-schema'];
+    const files = state.schema.schemaFiles ?? [];
+    const text = schema.kind === 'protobuf';
+    const used = state.config.channels
+      .filter((channel) => channel.destination?.schema === schema.key)
+      .map((channel) => channel.name);
+
+    const definition = schema.file
+      ? h(
+          'p',
+          { class: 'muted', style: { fontSize: '12px' } },
+          'Read from ',
+          h('code', {}, 'config/schemas/' + schema.file),
+          '. Clear the file above to write it inline instead \u2014 a schema cannot be both, since one of the two would be quietly ignored.',
+        )
+      : text
+        ? area('Definition', typeof schema.definition === 'string' ? schema.definition : '', (value) => { schema.definition = value || null; commit(false); }, {
+            rows: 14,
+            placeholder: 'syntax = "proto3";\npackage com.bank;\n\nmessage Payment {\n  string reference = 1;\n}',
+            hint: 'proto3. Nested message and enum, repeated, optional, oneof, map and every scalar; import, option, reserved and service are read and ignored.',
+          })
+        : jsonArea('Definition', schema.definition, (value) => { schema.definition = value; commit(false); }, {
+            rows: 14,
+            placeholder: schema.kind === 'avro'
+              ? '{\n  "type": "record",\n  "name": "AccountOperation",\n  "fields": []\n}'
+              : '{\n  "type": "object",\n  "properties": {}\n}',
+          });
+
+    return {
+      head: panelHead({
+        eyebrow: 'schema',
+        tint: 'plain',
+        name: schema.key,
+        mono: true,
+        onName: (value) => { schema.key = slug(value, schema.key); state.selection.key = schema.key; commit(false); },
+        sub: 'what a destination or an emit names it by',
+        keys: [keyChip(schema.kind), ...(used.length ? [keyChip(used.length + ' user' + (used.length === 1 ? '' : 's'), used.join(', '))] : [])],
+      }),
+      body: [
+        fixedBox('Kind', [
+          picker('', schema.kind, kinds, (value) => { schema.kind = value; commit(true); }, {
+            hint: 'what this build can encode against. A kind it cannot read is refused at save with the kind quoted.',
+          }),
+          schema.kind === 'protobuf'
+            ? field('Message', schema.message ?? '', (value) => { schema.message = value || null; commit(false); }, {
+                mono: true,
+                hint: 'which message in the .proto this stands for \u2014 blank takes the first one, which is a choice worth making on purpose',
+              })
+            : null,
+          field('Subject', schema.subject ?? '', (value) => { schema.subject = value || null; commit(false); }, {
+            mono: true,
+            hint: 'the name it is registered under. A deserializer resolves by id and never asks, so this is for humans and for a client that browses.',
+          }),
+        ].filter(Boolean)),
+        fixedBox('The definition', [
+          picker(
+            'File',
+            schema.file,
+            [{ value: null, label: 'inline, in this document' }, ...files],
+            (value) => { schema.file = value; if (value) schema.definition = null; commit(true); },
+            {
+              mono: true,
+              hint: files.length
+                ? 'a file in config/schemas/ \u2014 for the definitions too big to read inside a JSON string'
+                : 'nothing in config/schemas/ yet. Drop a .avsc or a .proto in there and it appears here.',
+            },
+          ),
+          definition,
+        ]),
+      ],
+      foot: h(
+        'button',
+        {
+          class: 'danger tiny',
+          type: 'button',
+          onclick: () => {
+            state.config.schemas = state.config.schemas.filter((entry) => entry !== schema);
+            state.selection = null;
+            commit(true);
+          },
+        },
+        'Remove schema',
       ),
     };
   }
@@ -3288,6 +3405,19 @@
       ]),
     );
     parts.push(fixedBox('Where it sends', destination));
+    // A separate group from the address, because they are separate questions: *where* it goes and
+    // *what* it is. Only for the async kinds — an HTTP channel names its own content type and headers
+    // on `request` and never reaches `destination` at all.
+    if (channel.kind === 'kafka' || channel.kind === 'amqp') {
+      parts.push(
+        fixedBox(
+          'What the message is',
+          serdeControls(channel.destination, (structural) => commit(structural), {
+            tombstoneHint: channel.kind === 'kafka' ? 'json is the default; tombstone sends no value at all, which deletes the key on a compacted topic' : undefined,
+          }),
+        ),
+      );
+    }
 
     if (channel.kind === 'http' && String(channel.request.contentType).startsWith('multipart/')) {
       parts.push(multipartBox(channel));
@@ -6429,6 +6559,79 @@
     );
   }
 
+  /**
+   * What the message *is*, on a destination or on an `emit` — one control set, used by both.
+   *
+   * They are the same object in the config (`format`, `keyFormat`, `framing`, `schema`,
+   * `contentType`, `headers`) and were the same question long before they were the same fields, so
+   * they are one function here. Every list comes from `/__admin/config/schema`: a designer holding
+   * its own copy would offer a format this build cannot encode, and the refusal would arrive at send
+   * time from lib/serde.mjs rather than while somebody was writing it down.
+   *
+   * Progressive on purpose. Most worlds are JSON and should see two pickers; a schema and a framing
+   * appear only once the format calls for them, or once somebody has already set one.
+   */
+  function serdeControls(spec, commitBoth, options = {}) {
+    const commit = (structural) => commitBoth(structural);
+    const formats = state.schema.messageFormats ?? ['json'];
+    const keyFormats = state.schema.messageKeyFormats ?? ['string'];
+    const framings = state.schema.messageFramings ?? ['none'];
+    const schemaFormats = state.schema.schemaFormats ?? [];
+    const implied = (state.schema.impliedFramings ?? {})[spec.format] ?? 'none';
+    const schemas = state.config.schemas ?? [];
+    // A schema is needed for two independent reasons — the format may encode against one, or the
+    // framing may point at one — which is the same rule `validate` applies. See lib/config.mjs.
+    const wantsSchema = schemaFormats.includes(spec.format) || (spec.framing ?? implied) !== 'none';
+    const rows = [
+      h(
+        'div',
+        { class: 'grid2' },
+        picker('Body', spec.format, formats, (value) => { spec.format = value; commit(true); }, {
+          hint: options.tombstoneHint ?? 'json is what every message was before this existed',
+        }),
+        picker('Key', spec.keyFormat, keyFormats, (value) => { spec.keyFormat = value; commit(true); }),
+      ),
+    ];
+
+    if (wantsSchema || spec.schema) {
+      rows.push(
+        h(
+          'div',
+          { class: 'grid2' },
+          picker(
+            'Schema',
+            spec.schema,
+            [{ value: null, label: schemas.length ? 'none' : 'none declared \u2014 add one in the rail' }, ...schemas.map((entry) => entry.key)],
+            (value) => { spec.schema = value; commit(true); },
+            { mono: true, hint: wantsSchema ? 'required: it is what turns the payload into bytes' : 'nothing reads it unless the message is framed' },
+          ),
+          picker(
+            'Framing',
+            spec.framing,
+            [{ value: null, label: 'default for this body (' + implied + ')' }, ...framings],
+            (value) => { spec.framing = value; commit(true); },
+            { hint: 'what goes in front of the body' },
+          ),
+        ),
+      );
+    }
+
+    rows.push(
+      field('Content type', spec.contentType ?? '', (value) => { spec.contentType = value || null; commit(false); }, {
+        mono: true,
+        suggest: CONTENT_TYPES.send,
+        hint: 'optional \u2014 blank means whatever the body format implies. Carried on a queue; a topic has no such field.',
+      }),
+      jsonArea('Message headers', spec.headers, (value) => { spec.headers = value ?? {}; commit(false); }, {
+        rows: 3,
+        emptyAs: {},
+        placeholder: '{\n  "traceId": "{{ uuid() }}",\n  "__TypeId__": "com.bank.AccountOperation"\n}',
+        hint: 'templates, rendered per delivery. Kafka carries them as record headers, AMQP as message properties.',
+      }),
+    );
+    return rows;
+  }
+
   function emitList(service, endpoint, respond, title) {
     const transports = [{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
     return listBox(
@@ -6453,6 +6656,9 @@
               field('Topic or queue', emit.target, (value) => { emit.target = value; commit(false); }, { mono: true }),
               field('Message key', emit.key ?? '', (value) => { emit.key = value || null; commit(false); }, { mono: true, hint: 'optional' }),
               jsonArea('Payload', emit.payload, (value) => { emit.payload = value; commit(false); }, { rows: 5 }),
+              // The same controls a channel's destination gets, because it is the same object and the
+              // same encoder behind it — see `serdeControls`.
+              ...serdeControls(emit, () => { renderDrawer(service, endpoint); commit(false); }),
               expression('Only when', emit.when ?? '', (value) => { emit.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
             ),
           )
@@ -6464,7 +6670,12 @@
             ),
           ],
       () => {
-        respond.emit.push({ transport: state.config.transports[0]?.key ?? null, target: '', key: null, afterMs: 0, payload: {}, when: null });
+        respond.emit.push({
+          transport: state.config.transports[0]?.key ?? null, target: '', key: null, afterMs: 0, payload: {}, when: null,
+          // Spelled out rather than left to `normalise`, so the controls above have something to read
+          // before the first save comes back.
+          format: 'json', keyFormat: 'string', framing: null, schema: null, contentType: null, headers: {},
+        });
         renderDrawer(service, endpoint);
         commit(false);
       },
@@ -6555,6 +6766,7 @@
     const parts = String(where ?? '').split('.');
     if (parts[0] === 'core' || parts[0] === 'server') return () => select(parts[0]);
     if (parts[0] === 'transports' && parts[1]) return () => select('transport', parts[1]);
+    if (parts[0] === 'schemas' && parts[1]) return () => select('schema', parts[1]);
     if (parts[0] === 'channels' && parts[1] && find('channel', parts[1])) return () => select('channel', parts[1]);
     if (parts[0] === 'services' && parts[1]) {
       const service = find('service', parts[1]);
@@ -6584,7 +6796,7 @@
    * and is worth seeing anyway. Flattening them into one list would make the first two look alike.
    */
   function showProblems(report) {
-    const { errors = [], warnings = [], expressions = [] } = report;
+    const { errors = [], warnings = [], expressions = [], encoding = [] } = report;
     const list = h('div', { class: 'problems' });
 
     if (errors.length) {
@@ -6595,17 +6807,26 @@
       list.append(h('h3', {}, 'saves, then fails when it runs'));
       expressions.forEach((problem) => list.append(problemRow(problem, undefined, problem.source)));
     }
+    // Its own heading rather than folded into the one above, because it is a different kind of
+    // claim: the server rendered this channel with invented answers and the schema refused what came
+    // out. Worth acting on, and worth being told it was a rehearsal.
+    if (encoding.length) {
+      list.append(h('h3', {}, 'the schema would refuse it'));
+      encoding.forEach((problem) => list.append(problemRow(problem, undefined, problem.source)));
+    }
     if (warnings.length) {
       list.append(h('h3', {}, 'worth a look'));
       warnings.forEach((problem) => list.append(problemRow(problem, 'warning')));
     }
-    if (!errors.length && !warnings.length && !expressions.length) {
+    if (!errors.length && !warnings.length && !expressions.length && !encoding.length) {
       list.append(h('div', { style: { borderLeftColor: 'var(--ok)' } }, 'Nothing wrong with it.'));
     }
 
-    openDialog(errors.length ? 'This config would not be served' : expressions.length ? 'It would save, but not run' : 'Checked', list, [
-      h('button', { type: 'button', onclick: closeDialog }, 'Close'),
-    ]);
+    openDialog(
+      errors.length ? 'This config would not be served' : expressions.length || encoding.length ? 'It would save, but not run' : 'Checked',
+      list,
+      [h('button', { type: 'button', onclick: closeDialog }, 'Close')],
+    );
   }
 
   /**
@@ -6632,7 +6853,7 @@
     let next;
     try {
       const result = await api('POST', '/__admin/config/validate', state.config);
-      next = { errors: result.errors ?? [], warnings: result.warnings ?? [], expressions: result.expressions ?? [] };
+      next = { errors: result.errors ?? [], warnings: result.warnings ?? [], expressions: result.expressions ?? [], encoding: result.encoding ?? [] };
     } catch {
       next = null; // the server is not answering; the chip says so rather than claiming a verdict
     }
@@ -6648,8 +6869,8 @@
       chip.className = 'chip';
       return;
     }
-    const { errors, warnings, expressions } = report;
-    const stopping = errors.length + expressions.length;
+    const { errors, warnings, expressions, encoding = [] } = report;
+    const stopping = errors.length + expressions.length + encoding.length;
     const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
     if (stopping) {
       chip.textContent = count(stopping, 'problem');
@@ -6808,7 +7029,7 @@
           // The chip works the verdict out again a moment from now, and `save` refuses on the same
           // grounds. What the count is for here is that a paste with problems in it says so at the
           // moment it lands, rather than being noticed later somewhere else on the page.
-          const problems = (result.errors?.length ?? 0) + (result.expressions?.length ?? 0);
+          const problems = (result.errors?.length ?? 0) + (result.expressions?.length ?? 0) + (result.encoding?.length ?? 0);
           toast(problems ? `loaded — ${problems} problem${problems === 1 ? '' : 's'} to fix, nothing saved` : 'loaded into the page, not saved yet');
         },
       }, 'Load'),
@@ -6975,6 +7196,11 @@
   $('btn-discard').addEventListener('click', async () => {
     if (!(await confirmDialog('Throw away the changes on this page?', 'The server\'s copy is loaded back in. Anything already saved is untouched — this only drops what has not been.', 'Discard'))) return;
     await load('reloaded from the server');
+  });
+  $('btn-add-schema').addEventListener('click', () => {
+    const key = freeKey(state.config.schemas ?? [], 'schema');
+    (state.config.schemas ??= []).push({ key, kind: 'json-schema', subject: key, definition: null, file: null, message: null });
+    select('schema', key);
   });
   $('btn-add-transport').addEventListener('click', () => {
     // `kafka` is the kind it starts as, not what it is called: a key named after the kind reads as
