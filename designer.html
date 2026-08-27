@@ -3362,12 +3362,15 @@
       return { head, body: parts, foot: removeChannelButton(channel) };
     }
 
+    // The way in first, because it is the first thing decided about a channel and the thing the
+    // card on the map is already showing: a `kafka` badge and a topic. Then the form, because it is
+    // the one part anybody comes back to. Then what it carries, then — rarely — what runs first.
     parts.push(
+      channelWayInBox(channel),
       channelFormBox(channel),
-      channelSendBox(channel),
       channelPayloadBox(channel),
       // A generator writes the whole document its own way and `runSteps` is never reached, so there
-      // is nothing to put in order. The section goes with the tab — see `channelTabs`.
+      // is nothing to put in order. The section goes with the pane — see `renderChannelDrawer`.
       channel.generator ? null : channelStepsBox(channel),
     );
 
@@ -3435,7 +3438,7 @@
     const assumed = Object.keys(channel.defaults ?? {});
 
     return listBox(
-      FORM_TITLE,
+      CHANNEL_PANES.form,
       channel.fields.length || assumed.length
         ? [
             h(
@@ -3471,9 +3474,15 @@
    * the panel had been dragged to, which takes the half of a topic name that tells you least and
    * throws away the half that identifies it. Four short lines fit where one long one did not, and
    * each of them is a thing you might have got wrong.
+   *
+   * `The way in` rather than `Where it sends`, which named the direction and nothing else. The
+   * palette teaches the phrase on the same screen — an inbound channel is *a way in: a call, a
+   * topic, a queue* — and those three are exactly the three kinds this section chooses between. It
+   * also covers what the other name did not: the wire, the address on it, and the shape a message
+   * has to be in to go down it are one question, and this is the one place it is asked.
    */
-  function channelSendBox(channel) {
-    const open = () => openChannel(channel, 'send');
+  function channelWayInBox(channel) {
+    const open = () => openChannel(channel, 'way');
     const spec = channel.destination;
     const facts = channel.kind === 'http'
       ? [
@@ -3490,7 +3499,7 @@
           ...(spec.framing ? [['framed', spec.framing]] : []),
         ];
 
-    return listBox('Where it sends', [h('div', { class: 'fieldsum' }, ...facts.map(([name, said]) => sumItem(name, said, open)))], null, null, channel.kind);
+    return listBox(CHANNEL_PANES.way, [h('div', { class: 'fieldsum' }, ...facts.map(([name, said]) => sumItem(name, said, open)))], null, null, channel.kind);
   }
 
   /** What a part carries: the file it names, or the template in its value. */
@@ -3509,7 +3518,7 @@
    */
   function channelPayloadBox(channel) {
     const open = () => openChannel(channel, 'payload');
-    const box = (children, add, addLabel, count) => listBox('The payload', children, add, addLabel, count);
+    const box = (children, add, addLabel, count) => listBox(CHANNEL_PANES.payload, children, add, addLabel, count);
 
     if (channel.generator) {
       return box([h('div', { class: 'fieldsum' }, sumItem('made by code', channel.generator, open))], null, null, 'code');
@@ -3581,7 +3590,7 @@
   function channelStepsBox(channel) {
     const steps = channel.request.steps ?? [];
     return listBox(
-      'Steps before the delivery',
+      CHANNEL_PANES.steps,
       steps.length
         ? [h('div', { class: 'rowlist' }, ...steps.map((step, index) => stepSummaryRow(channel, step, index)))]
         : [
@@ -3683,71 +3692,78 @@
    * resized itself every time you changed tab would be worse than one that is sometimes too tall.
    */
   let channelTarget = null;
-  let channelTab = 'form';
+  let channelPane = 'way';
   let channelFocus = null;
 
-  /** `focus` is which step the panel was pointing at, and it is spent on the next render: an edit
-   *  three rows further down redraws the tab, and being dragged back to where you came in would be
-   *  the drawer undoing what you had just done to reach the thing you were doing. */
-  function openChannel(channel, tab = 'form', focus = null) {
+  /**
+   * The four, and what each is called in the panel that names it and the drawer that edits it.
+   *
+   * One string per section rather than two, because the two used to disagree: the panel said
+   * `Steps before the delivery` and the tab above it said `Steps (2)`, which is the same list twice
+   * under two names and a reader's job to notice they are one thing.
+   *
+   * The form has moved twice and kept its name through both. It was one tall card per field in the
+   * panel — four stacked labelled inputs each, in a 400px column, so six fields was a page of
+   * scrolling to compare two names, which is the one thing you are always doing when you write a
+   * form. Then it was a drawer opened from a summary. It is one of four now, beside the wire and
+   * the payload, because a form is one of the things a channel *is* rather than an errand you go
+   * off on.
+   */
+  const CHANNEL_PANES = {
+    way: 'The way in',
+    form: 'The form the console asks',
+    payload: 'The payload',
+    steps: 'Steps before the delivery',
+  };
+
+  /**
+   * `focus` is which step the panel was pointing at, and it is spent on the next render: an edit
+   * three rows further down redraws the pane, and being dragged back to where you came in would be
+   * the drawer undoing what you had just done to reach the thing you were doing.
+   */
+  function openChannel(channel, pane = 'way', focus = null) {
     collectionTarget = null;
     seedTarget = null;
     channelTarget = channel.key;
-    channelTab = tab;
+    channelPane = pane;
     channelFocus = focus;
-    $('drawer').classList.remove('wide');
+    // Tall enough for what is in it, which a drawer holding one subject can be. The endpoint editor
+    // keeps a fixed height because its *tabs* hold different amounts and a sheet that resized itself
+    // on every tab would be worse than one that is too tall; there are no tabs here to resize for.
+    $('drawer').classList.add('wide');
     // Shown before it is filled, rather than after: a `scrollIntoView` inside a `hidden` element
     // measures nothing and scrolls nowhere, and putting a step in view is the whole of `focus`.
     $('scrim').hidden = false;
     $('drawer').hidden = false;
     renderChannelDrawer();
+    fitDrawerOnOpen();
   }
-
-  /** A generator writes the whole document its own way, so nothing runs before the delivery and
-   *  there is no order to put it in — `runSteps` is never reached. The tab goes with them. */
-  const channelTabs = (channel) => [
-    ['form', 'The form' + (channel.fields.length ? ' (' + channel.fields.length + ')' : '')],
-    ['send', 'Where it sends'],
-    ['payload', 'The payload'],
-    ...(channel.generator ? [] : [['steps', 'Steps (' + (channel.request.steps ?? []).length + ')']]),
-  ];
 
   function renderChannelDrawer() {
     const channel = find('channel', channelTarget);
     // Renamed or removed under the drawer — a discard, a template, another tab's save.
     if (!channel) return closeDrawer();
+    // A generator writes the whole document its own way and `runSteps` is never reached, so there is
+    // nothing before the delivery to put in order. Naming one from the payload is the only way to
+    // reach this, and the payload is where the sentence explaining it is.
+    if (channelPane === 'steps' && channel.generator) channelPane = 'payload';
 
-    const tabs = channelTabs(channel);
-    // Naming a generator takes the steps away while you are standing on them, and the tab that
-    // explains why is the one you were on when you did it.
-    if (!tabs.some(([key]) => key === channelTab)) channelTab = 'payload';
-
-    $('drawer-title').textContent = channel.name;
+    $('drawer-title').textContent = channel.name + ' - ' + CHANNEL_PANES[channelPane];
     const chip = $('drawer-chip');
     chip.hidden = false;
     chip.textContent = 'POST /__admin/channels/' + channel.key;
 
     const redraw = (deep) => { commit(deep); renderChannelDrawer(); };
 
-    const body = clear($('drawer-body'));
-    body.append(
-      h(
-        'div',
-        { class: 'tabs' },
-        ...tabs.map(([key, label]) =>
-          h('button', { type: 'button', 'aria-selected': channelTab === key ? 'true' : 'false', onclick: () => { channelTab = key; renderChannelDrawer(); } }, label),
-        ),
-      ),
-    );
-
-    // `.filter(Boolean)` because a tab is allowed to answer "nothing here": `codeBox` is null when
+    // `.filter(Boolean)` because a pane is allowed to answer "nothing here": `codeBox` is null when
     // no pack is mounted and none is named, which is every fresh clone. `h()` drops a null child;
     // `append` turns it into the text `null`.
+    const body = clear($('drawer-body'));
     const shown =
-      channelTab === 'form' ? channelFormTab(channel, redraw)
-      : channelTab === 'send' ? channelSendTab(channel, redraw)
-      : channelTab === 'payload' ? channelPayloadTab(channel, redraw)
-      : channelStepsTab(channel, redraw);
+      channelPane === 'way' ? channelWayInPane(channel, redraw)
+      : channelPane === 'form' ? channelFormPane(channel, redraw)
+      : channelPane === 'payload' ? channelPayloadPane(channel, redraw)
+      : channelStepsPane(channel, redraw);
     body.append(...shown.filter(Boolean));
 
     if (channelFocus !== null) {
@@ -3767,7 +3783,7 @@
    * sender. They were a group of their own in the panel, above the wire and below the form, which
    * is a strange place for the ceiling on a run.
    */
-  function channelFormTab(channel, redraw) {
+  function channelFormPane(channel, redraw) {
     return [
       h(
         'p',
@@ -3805,7 +3821,7 @@
    * the payload from a document to a list of parts, and that shows up on the payload tab, which is
    * built afresh when you go to it.
    */
-  function channelSendTab(channel, redraw) {
+  function channelWayInPane(channel, redraw) {
     const transports = [{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
     const out = [
       picker('Kind', channel.kind, state.schema.channelKinds, (value) => { channel.kind = value; redraw(true); }, { hint: 'the wire it goes down' }),
@@ -3866,7 +3882,7 @@
    * rather than over them as the first question — and when it *is* named it is the only thing on
    * the tab, because there is then nothing else here that means anything.
    */
-  function channelPayloadTab(channel, redraw) {
+  function channelPayloadPane(channel, redraw) {
     const code = codeBox('generators', channel.generator, (value) => { channel.generator = value; redraw(true); }, {
       title: 'Backed by code',
       pick: 'Generator',
@@ -4290,6 +4306,7 @@
       () => {
         channel.request.parts.push(blankPart());
         redraw(true);
+        fitDrawer();
       },
       '+ Part',
       channel.request.parts.length,
@@ -4325,7 +4342,7 @@
     via: null,
   });
 
-  function channelStepsTab(channel, redraw) {
+  function channelStepsPane(channel, redraw) {
     const steps = (channel.request.steps ??= []);
     const move = (index, to) => { steps.splice(to, 0, steps.splice(index, 1)[0]); redraw(true); };
     // Every transport, not the sendable ones: `via` *dials* a transport rather than publishing down
@@ -4367,6 +4384,7 @@
           onclick: () => {
             steps.push(blankStep(steps.length + 1));
             redraw(true);
+            fitDrawer();
             revealStep(steps.length - 1);
           },
         }, '+ Step'),
@@ -5772,18 +5790,6 @@
       }),
     );
   }
-
-  const FORM_TITLE = 'The form the console asks';
-
-  /**
-   * The title the panel gives a channel's form, and the drawer gives the tab that edits it.
-   *
-   * The editor used to be one tall card per field — four stacked labelled inputs each, in a 400px
-   * column. Six fields was a page of scrolling to compare two names, which is the one thing you are
-   * always doing when you write a form. Then it was a drawer of its own, opened from a summary in
-   * the panel. It is a tab now, beside the wire and the payload, because a form is one of the four
-   * things a channel is rather than an errand you go off on: see `channelTabs`.
-   */
 
   /**
    * The table itself, given whatever is holding the fields and whatever redraws it.
