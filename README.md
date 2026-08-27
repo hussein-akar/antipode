@@ -71,8 +71,14 @@ node server.mjs                  # or: ANTIPODE_PORT=8091 node server.mjs
 Or the image, which is the same server with the source already in it:
 
 ```bash
-docker run -p 8090:8090 -v "$PWD/antipode:/app/config" husseinakar/antipode
+docker run -p 8090:8090 \
+  -v "$PWD/antipode:/app/config" \
+  --add-host host.docker.internal:host-gateway \
+  husseinakar/antipode
 ```
+
+`--add-host` is how it reaches your app on the host to deliver into it. Docker Desktop provides that
+name already and does not mind being told; Linux needs telling.
 
 Then open <http://localhost:8090/> for **the console**, and
 <http://localhost:8090/__admin/designer> to change what it is playing.
@@ -87,13 +93,46 @@ It runs as uid 1000. On Linux a bind mount keeps the host's ownership, so a `con
 has to save into must be writable by that uid — or run the container as yourself with
 `--user "$(id -u):$(id -g)"`.
 
+### The four addresses
+
+Connecting Antipode to anything is deciding what to write in four addresses, two in each direction.
+**They are the only thing that changes** between the three ways of running it:
+
+| | `node server.mjs` on the host | the image, on your machine | a service in your compose project |
+|---|---|---|---|
+| your app's base URLs for the systems it plays | `http://localhost:8090` | `http://localhost:8090` | `http://antipode:8090` |
+| `core.baseUrl`, where channels deliver into your app | `http://localhost:8080` | `http://host.docker.internal:8080` ᵈ | `http://your-app:8080` |
+| a `kafka` transport's `brokers` | `localhost:9092` | `host.docker.internal:9092` | `kafka:9092` ᵈ |
+| an `amqp` transport's `url` | `http://localhost:15672` | `http://host.docker.internal:15672` | `http://rabbitmq:15672` ᵈ |
+
+ᵈ the built-in default, so a config that agrees with it says nothing at all. The transports are a lane
+of their own in the document — [the transports, in full](#the-transports-in-full) — and
+`ANTIPODE_KAFKA_BROKER`, `ANTIPODE_RABBIT_URL`, `ANTIPODE_RABBIT_USER` and `ANTIPODE_RABBIT_PASS` are
+the fallback for a value you would rather not commit: a transport field left as `""` falls through to
+them, one left out does not, because normalisation fills it in first.
+
+**RabbitMQ is reached over its HTTP management API** — port 15672, not the 5672 your app is bound to.
+Antipode publishes with `fetch` and opens no AMQP connection at all, which is what keeps the callback
+half of a flow free of a dependency (`lib/amqp.mjs`). Run the `rabbitmq:management` image or enable
+the plugin, publish that port, and give the transport the user your own compose creates —
+`guest`/`guest` is the built-in default and a user RabbitMQ admits only from loopback, which a
+published port is not. `presets/reference.json` names `myuser`/`secret` for exactly that reason.
+
+**Kafka is the wire protocol, on 9092** — spoken directly in ~200 lines of `node:net`
+(`lib/kafka.mjs`), so there is nothing to expose over HTTP and no REST proxy to put in front of it.
+A single-node broker advertising `PLAINTEXT://localhost:9092` — which is what a local one is usually
+told to advertise, for the app on the host — is reachable from inside a container as it stands:
+Antipode produces on the connection it opened and never follows the leader out of the metadata
+response, so it is never handed that address to dial. Against a real multi-broker cluster it would
+answer `NOT_LEADER_OR_FOLLOWER`, surfaced rather than retried; that is not what this is for.
+
 ### Alongside your service
 
 **There is no `compose.yaml` in this repository**, on purpose. A `kafka` or `amqp` transport names
 the broker the *service under test* already runs — its compose starts it, its topics are declared
 against it, its consumers are bound to it — and a second Kafka started next to it would be an empty
-one competing for the same port. So Antipode is a service in **your** compose project, not a project
-of its own:
+one competing for the same port. So when you want it on that network, Antipode is a service in
+**your** compose project rather than a project of its own:
 
 ```yaml
   antipode:
@@ -105,10 +144,10 @@ of its own:
     extra_hosts: ['host.docker.internal:host-gateway']
 ```
 
-That is the whole integration. On your network `kafka:9092` and `http://rabbitmq:15672` resolve to
-the brokers you already have, which is exactly what the defaults in `lib/` assume, so a config naming
-a transport needs telling nothing. `extra_hosts` because `core.baseUrl` defaults to
-`http://host.docker.internal:8080` — the app, on the host — and Linux needs telling.
+That is the whole integration: the third column above is what the defaults in `lib/` already assume,
+so a config naming a transport needs telling nothing. `extra_hosts` earns its place even here, for the
+common case of an app you start yourself — `./gradlew bootRun` rather than that compose file — which
+is on the host and not on that network.
 
 A **behaviour pack** belongs in your repository too, beside the service it stands in for, and mounts
 at `/app/behaviors/<key>` — the commented line above. It imports the server's own toolkit from inside
@@ -119,17 +158,10 @@ To run a *checkout* beside your service instead — while you are working on Ant
 image for `image: 'node:22-alpine'` with `working_dir: /app`, `command: ['node', 'server.mjs']` and
 `- '${ANTIPODE_PATH:-../antipode}:/app'`. Nothing else changes.
 
-**Or on its own, if nothing it plays needs your network.** A world whose transports are all HTTP —
-services answering calls your app makes, channels delivering over REST — needs no compose project at
-all. `docker run` it, publish 8090, point your base URLs at `localhost:8090`, done.
-
-What you give up is the free part above. A `kafka` or `amqp` transport then has to name a
-host-published port rather than a service, and *that* is where it gets sharp: a single-node broker
-started by a compose file usually advertises `localhost:9092`, which resolves for a client on the
-host and for nothing inside a container — so a container reaching it bootstraps, is handed
-`localhost:9092` as the address to use, and connects to its own loopback. The fix is on your side, a
-second advertised listener the containers can reach; there is nothing Antipode can do about it from
-here.
+**Or on its own, which is the `docker run` at the top of *Running*.** Nothing about it is limited to
+HTTP: a `kafka` or `amqp` transport works from there too, naming a host-published port instead of a
+service — the middle column of the table. What you give up is that the addresses stop being the
+defaults and have to be written down once.
 
 What you get is a lifetime of its own. Antipode is stateful — that is the whole argument for it over
 canned stubs — and in your compose project the world goes down when the project does, which for
