@@ -72,7 +72,7 @@ describe('encodeValue', () => {
   });
 
   it('refuses a format it cannot encode rather than quietly sending json', () => {
-    throws(() => encodeValue({ format: 'protobuf' }, { a: 1 }), /Unknown message format 'protobuf'/);
+    throws(() => encodeValue({ format: 'thrift' }, { a: 1 }), /Unknown message format 'thrift'/);
   });
 });
 
@@ -112,7 +112,7 @@ describe('contentTypeOf', () => {
 
 describe('the declared lists', () => {
   it('are what validate() and the designer read, so they stay the source', () => {
-    deepStrictEqual(FORMATS, ['json', 'string', 'bytes', 'tombstone', 'json-schema', 'avro']);
+    deepStrictEqual(FORMATS, ['json', 'string', 'bytes', 'tombstone', 'json-schema', 'avro', 'protobuf']);
     deepStrictEqual(KEY_FORMATS, ['string', 'json', 'bytes']);
     deepStrictEqual(FRAMINGS, ['none', 'confluent', 'avro-single-object']);
   });
@@ -131,6 +131,7 @@ describe('framingOf', () => {
   it('is confluent for the schema formats without anybody writing it down twice', () => {
     strictEqual(framingOf({ format: 'json-schema' }), 'confluent');
     strictEqual(framingOf({ format: 'avro' }), 'confluent');
+    strictEqual(framingOf({ format: 'protobuf' }), 'confluent');
   });
 
   it('lets the config say otherwise, since the framing and the body are separate questions', () => {
@@ -157,6 +158,15 @@ describe('confluent framing', () => {
 
   it('frames a plain json body when the config asks for it', () => {
     strictEqual(encodeValue({ format: 'json', framing: 'confluent', schemaId: 2 }, { a: 1 }).subarray(0, 5).toString('hex'), '0000000002');
+  });
+
+  it('puts protobuf\'s message index between the id and the body, and nothing else\'s', () => {
+    // A .proto holds many messages, so the id alone does not say which one this is. `indexBytes` is
+    // set by `resolveCodec` for protobuf and by nothing else — see lib/proto.mjs.
+    const indexBytes = Buffer.from([0x04, 0x02, 0x06]);
+    const framed = encodeValue({ format: 'string', framing: 'confluent', schemaId: 3, indexBytes }, 'x');
+    strictEqual(framed.toString('hex'), '00' + '00000003' + '040206' + '78');
+    strictEqual(encodeValue({ format: 'string', framing: 'confluent', schemaId: 3 }, 'x').toString('hex'), '00' + '00000003' + '78');
   });
 
   it('refuses to frame with no id rather than writing five bytes that mean nothing', () => {

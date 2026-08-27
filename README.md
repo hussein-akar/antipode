@@ -868,6 +868,7 @@ a JSON value and a string key.
 | `tombstone` | no value at all, which on a compacted topic deletes the key. Kafka only |
 | `json-schema` | the same document, behind the five bytes a Confluent deserializer reads first — see [Schemas and the registry](#schemas-and-the-registry) |
 | `avro` | Avro binary against a declared schema, written here rather than by a library |
+| `protobuf` | proto3 against a `.proto` this server parses itself — no `protoc`, no generated code |
 
 `keyFormat` is `string` (the default), `json` or `bytes`, and applies to the `key` template. A
 destination with no `key` sends an unkeyed record, which is not the same as an empty one.
@@ -894,13 +895,15 @@ spring.kafka.properties.schema.registry.url=http://localhost:8090/__registry
 ```
 
 A schema is a fourth kind of thing in the config, beside transports, services and channels — named
-from several places, so written down once. `kind` is `json-schema` or `avro`:
+from several places, so written down once. `kind` is `json-schema`, `avro` or `protobuf`:
 
 ```json
 "schemas": [
   { "key": "account-operation", "kind": "avro", "subject": "account-operations-value",
     "file": "account-operation.avsc" },
-  { "key": "payment", "kind": "json-schema",
+  { "key": "payment", "kind": "protobuf", "subject": "payments-value",
+    "file": "payment.proto", "message": "com.bank.Payment" },
+  { "key": "receipt", "kind": "json-schema",
     "definition": { "type": "object", "properties": { "amount": { "type": "string" } } } }
 ],
 "transports": [
@@ -930,6 +933,11 @@ A destination or an `emit` then names one:
 | `confluent` | `0x00` and the registry id as a big-endian int32. The default for both schema formats |
 | `avro-single-object` | `0xC3 0x01` and the schema's 8-byte CRC-64-AVRO fingerprint, little-endian — Avro's own framing from the specification, which needs **no registry running at all**. `avro` bodies only |
 
+A `protobuf` body carries one thing more inside `confluent` framing: a `.proto` holds many messages,
+so between the id and the body goes the **message index** — the path to the message through the
+file's nested declarations, as zigzag varints, with the common `[0]` shortened to a single zero byte.
+It is added automatically from the schema's `message`.
+
 #### Avro, without a library
 
 `lib/avro.mjs` writes Avro binary directly, for the reason `lib/kafka.mjs` speaks the Kafka protocol
@@ -957,6 +965,28 @@ It is not a dependency and never was — what is checked in is the hex. One vect
 where fastavro and Java disagree about whether a decimal's two's-complement run has to be minimal;
 this matches Java, which is what a JVM producer writes, and fastavro was asked to read the shorter
 form back before the vector was recorded.
+
+#### Protobuf, without protoc
+
+`lib/proto.mjs` parses proto3 and encodes against it. The usual Protobuf answer is not "install a
+library" — it is *run a compiler over a file and check the generated code in*, and a server whose
+whole premise is that a world is **configured** cannot have a build step between editing a `.proto`
+and sending a message. So the `.proto` is read and compiled in memory at save time, and editing it is
+editing it.
+
+The parser takes proto3 as people write it: nested `message` and `enum`, `repeated`, `optional`,
+`oneof`, `map<K,V>`, every scalar, and C++-style name resolution walking outward from the enclosing
+scope. `import`, `option`, `reserved`, `extend` and `service` are parsed and ignored — they say
+nothing about the bytes. proto2 is **refused** rather than attempted, because the two differ in
+exactly the way that is invisible: proto2 gives every field explicit presence, so a proto3 encoder
+would drop each one holding a default and the reader would never know.
+
+`test/proto-vectors.json` holds the golden bytes from `protoc` and the official Python runtime, plus
+the message-index prefixes from **Confluent's own serializer** — that framing is a convention rather
+than a format, so there is nothing to derive it from. Two of those vectors exist because they caught
+something: a map entry writes its key *and* value even when both hold the default, and `protoc`
+synthesises a nested `<Field>Entry` type for every `map` field at the source position of the field,
+which takes up a slot in the message index.
 
 The `registry` transport is an **address, not a destination**: nothing publishes down one. It is
 where the URL the app has to be given is written down, beside the world it belongs to, so the console
@@ -1339,7 +1369,8 @@ lib/serde.mjs         what a message is made of, and what goes in front of it
 lib/schemas.mjs       the schemas a world declares, and where each one's text comes from
 lib/registry.mjs      a schema registry, served at /__registry
 lib/avro.mjs          Avro binary, the canonical form and the CRC-64-AVRO fingerprint
-lib/varint.mjs        zigzag varints, which Kafka records and Avro both write
+lib/proto.mjs         a proto3 parser and wire encoder, and Confluent's message index
+lib/varint.mjs        varints — zigzag for Kafka and Avro, plain for Protobuf
 lib/behaviors.mjs     finding, loading and naming the packs
 lib/                  the store, HTTP, the request log, money, Kafka, AMQP
 test/                 the vectors for the wire formats — `npm test`, no dependencies
@@ -1350,7 +1381,8 @@ data/                 live state — gitignored, created from each service's see
 formats are held honest: a v2 record batch is built by hand in `lib/kafka.mjs`, and a length one byte
 out comes back from a broker as a checksum failure that names no field, so the batch is taken back
 apart by a decoder written from the protocol description rather than from the encoder; Avro is checked
-against golden hex from an implementation that shares no code with this one. The registry gets the
+against golden hex from implementations that share no code with this one — fastavro for Avro, protoc
+for Protobuf. The registry gets the
 test that matters most for it — the module is thrown away, re-imported against the same directory,
 and asked again, because an id is only correct if it means the same thing after a restart.
 

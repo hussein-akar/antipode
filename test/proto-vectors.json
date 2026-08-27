@@ -1,0 +1,357 @@
+{
+  "proto": "\nsyntax = \"proto3\";\npackage com.bank;\n\n// A payment, with one of most things in it. The comment styles are here on purpose: the parser has\n// to survive them.\n/* block comment */\noption java_package = \"com.bank.gen\";\n\nenum Currency {\n  CURRENCY_UNSPECIFIED = 0;\n  EUR = 1;\n  GBP = 2;\n}\n\nmessage Money {\n  string units = 1;      // \"500.00\"\n  Currency currency = 2;\n}\n\nmessage Payment {\n  reserved 90, 91 to 95;\n  reserved \"old_field\";\n\n  string reference     = 1;\n  Money amount         = 2;\n  Currency currency    = 3;\n  bool urgent          = 4;\n  int32 attempts       = 5;\n  int64 booked_at      = 6;\n  sint32 adjustment    = 7;\n  uint64 sequence      = 8;\n  double rate          = 9;\n  float ratio          = 10;\n  fixed32 checksum     = 11;\n  sfixed64 offset      = 12;\n  bytes blob           = 13;\n  optional string note = 14;\n\n  repeated string tags        = 20;\n  repeated int32 buckets      = 21;\n  repeated Money instalments  = 22;\n  repeated int32 unpacked     = 23 [packed = false];\n\n  map<string, string> labels  = 30;\n  map<string, Money>  splits  = 31;\n  map<int32, string>  codes   = 32;\n\n  oneof route {\n    string sepa   = 40;\n    string swift  = 41;\n    int32  legacy = 42;\n  }\n\n  message Nested {\n    string inner = 1;\n  }\n  Nested nested = 50;\n\n  enum Status {\n    STATUS_UNSPECIFIED = 0;\n    SETTLED = 1;\n  }\n  Status status = 51;\n}\n\nmessage Envelope {\n  Payment payment = 1;\n}\n\nmessage Tree {\n  string label = 1;\n  repeated Tree children = 2;\n}\n",
+  "cases": [
+    {
+      "what": "a single string field",
+      "message": "com.bank.Payment",
+      "given": {
+        "reference": "PAY-1"
+      },
+      "hex": "0a055041592d31"
+    },
+    {
+      "what": "an empty message",
+      "message": "com.bank.Payment",
+      "given": {},
+      "hex": ""
+    },
+    {
+      "what": "defaults are written by not writing them",
+      "message": "com.bank.Payment",
+      "given": {
+        "reference": "",
+        "urgent": false,
+        "attempts": 0,
+        "rate": 0,
+        "tags": [],
+        "labels": {}
+      },
+      "hex": ""
+    },
+    {
+      "what": "every scalar width",
+      "message": "com.bank.Payment",
+      "given": {
+        "reference": "PAY-1",
+        "urgent": true,
+        "attempts": 3,
+        "booked_at": 1787823000000,
+        "adjustment": -7,
+        "sequence": "18446744073709551615",
+        "rate": 1.5,
+        "ratio": 0.25,
+        "checksum": 4026531840,
+        "offset": "-9007199254740993",
+        "blob": "JVBERgD/"
+      },
+      "hex": "0a055041592d312001280330c093b8948434380d40ffffffffffffffffff0149000000000000f83f550000803e5d000000f061ffffffffffffdfff6a062550444600ff"
+    },
+    {
+      "what": "a negative int32, which costs ten bytes",
+      "message": "com.bank.Payment",
+      "given": {
+        "attempts": -1
+      },
+      "hex": "28ffffffffffffffffff01"
+    },
+    {
+      "what": "a negative sint32, which is the reason sint32 exists",
+      "message": "com.bank.Payment",
+      "given": {
+        "adjustment": -1
+      },
+      "hex": "3801"
+    },
+    {
+      "what": "an enum by name",
+      "message": "com.bank.Payment",
+      "given": {
+        "currency": "EUR"
+      },
+      "hex": "1801"
+    },
+    {
+      "what": "an enum at zero is a default and is left off",
+      "message": "com.bank.Payment",
+      "given": {
+        "currency": "CURRENCY_UNSPECIFIED"
+      },
+      "hex": ""
+    },
+    {
+      "what": "a nested message field",
+      "message": "com.bank.Payment",
+      "given": {
+        "amount": {
+          "units": "500.00",
+          "currency": "EUR"
+        }
+      },
+      "hex": "120a0a063530302e30301001"
+    },
+    {
+      "what": "an empty submessage still has its tag, because a message has explicit presence",
+      "message": "com.bank.Payment",
+      "given": {
+        "amount": {}
+      },
+      "hex": "1200"
+    },
+    {
+      "what": "an optional string set to empty, which explicit presence keeps",
+      "message": "com.bank.Payment",
+      "given": {
+        "note": ""
+      },
+      "hex": "7200"
+    },
+    {
+      "what": "repeated strings repeat their tag",
+      "message": "com.bank.Payment",
+      "given": {
+        "tags": [
+          "urgent",
+          "eu"
+        ]
+      },
+      "hex": "a20106757267656e74a201026575"
+    },
+    {
+      "what": "repeated numbers are packed into one field",
+      "message": "com.bank.Payment",
+      "given": {
+        "buckets": [
+          1,
+          300,
+          -2
+        ]
+      },
+      "hex": "aa010d01ac02feffffffffffffffff01"
+    },
+    {
+      "what": "unless the field says packed = false",
+      "message": "com.bank.Payment",
+      "given": {
+        "unpacked": [
+          1,
+          300
+        ]
+      },
+      "hex": "b80101b801ac02"
+    },
+    {
+      "what": "repeated messages",
+      "message": "com.bank.Payment",
+      "given": {
+        "instalments": [
+          {
+            "units": "100.00",
+            "currency": "EUR"
+          },
+          {
+            "units": "400.00"
+          }
+        ]
+      },
+      "hex": "b2010a0a063130302e30301001b201080a063430302e3030"
+    },
+    {
+      "what": "a map of strings",
+      "message": "com.bank.Payment",
+      "given": {
+        "labels": {
+          "market": "DE"
+        }
+      },
+      "hex": "f2010c0a066d61726b657412024445"
+    },
+    {
+      "what": "a map of messages",
+      "message": "com.bank.Payment",
+      "given": {
+        "splits": {
+          "fees": {
+            "units": "1.50"
+          }
+        }
+      },
+      "hex": "fa010e0a046665657312060a04312e3530"
+    },
+    {
+      "what": "a map with a non-string key",
+      "message": "com.bank.Payment",
+      "given": {
+        "codes": {
+          "7": "SEVEN"
+        }
+      },
+      "hex": "82020908071205534556454e"
+    },
+    {
+      "what": "a map entry whose value is the default keeps only its key",
+      "message": "com.bank.Payment",
+      "given": {
+        "labels": {
+          "market": ""
+        }
+      },
+      "hex": "f2010a0a066d61726b65741200"
+    },
+    {
+      "what": "a map entry whose key is zero still writes the key",
+      "message": "com.bank.Payment",
+      "given": {
+        "codes": {
+          "0": "ZERO"
+        }
+      },
+      "hex": "820208080012045a45524f"
+    },
+    {
+      "what": "a map entry that is default on both sides still writes both",
+      "message": "com.bank.Payment",
+      "given": {
+        "codes": {
+          "0": ""
+        }
+      },
+      "hex": "82020408001200"
+    },
+    {
+      "what": "a map entry whose message value is empty",
+      "message": "com.bank.Payment",
+      "given": {
+        "splits": {
+          "fees": {}
+        }
+      },
+      "hex": "fa01080a04666565731200"
+    },
+    {
+      "what": "a oneof member",
+      "message": "com.bank.Payment",
+      "given": {
+        "swift": "SWIFTREF"
+      },
+      "hex": "ca02085357494654524546"
+    },
+    {
+      "what": "a oneof member set to its default is still written",
+      "message": "com.bank.Payment",
+      "given": {
+        "sepa": ""
+      },
+      "hex": "c20200"
+    },
+    {
+      "what": "a message nested inside a message",
+      "message": "com.bank.Payment",
+      "given": {
+        "nested": {
+          "inner": "in"
+        }
+      },
+      "hex": "9203040a02696e"
+    },
+    {
+      "what": "an enum nested inside a message",
+      "message": "com.bank.Payment",
+      "given": {
+        "status": "SETTLED"
+      },
+      "hex": "980301"
+    },
+    {
+      "what": "a payment with most of it filled in",
+      "message": "com.bank.Payment",
+      "given": {
+        "reference": "PAY-9",
+        "amount": {
+          "units": "500.00",
+          "currency": "EUR"
+        },
+        "currency": "GBP",
+        "urgent": true,
+        "attempts": 2,
+        "tags": [
+          "a",
+          "b"
+        ],
+        "buckets": [
+          10,
+          20
+        ],
+        "labels": {
+          "k": "v"
+        },
+        "swift": "SW",
+        "nested": {
+          "inner": "deep"
+        },
+        "status": "SETTLED"
+      },
+      "hex": "0a055041592d39120a0a063530302e30301001180220012802a2010161a2010162aa01020a14f201060a016b120176ca020253579203060a0464656570980301"
+    },
+    {
+      "what": "a message that wraps another",
+      "message": "com.bank.Envelope",
+      "given": {
+        "payment": {
+          "reference": "PAY-1"
+        }
+      },
+      "hex": "0a070a055041592d31"
+    },
+    {
+      "what": "a message that contains itself",
+      "message": "com.bank.Tree",
+      "given": {
+        "label": "root",
+        "children": [
+          {
+            "label": "leaf"
+          }
+        ]
+      },
+      "hex": "0a04726f6f7412060a046c656166"
+    }
+  ],
+  "indexes": [
+    {
+      "message": "com.bank.Money",
+      "indexes": [
+        0
+      ],
+      "prefixHex": "000000000100"
+    },
+    {
+      "message": "com.bank.Payment",
+      "indexes": [
+        1
+      ],
+      "prefixHex": "00000000010202"
+    },
+    {
+      "message": "com.bank.Envelope",
+      "indexes": [
+        2
+      ],
+      "prefixHex": "00000000010204"
+    },
+    {
+      "message": "com.bank.Tree",
+      "indexes": [
+        3
+      ],
+      "prefixHex": "00000000010206"
+    },
+    {
+      "message": "com.bank.Payment.Nested",
+      "indexes": [
+        1,
+        3
+      ],
+      "prefixHex": "0000000001040206"
+    }
+  ]
+}

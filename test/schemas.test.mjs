@@ -83,8 +83,8 @@ describe('where a definition comes from', () => {
   });
 
   it('refuses a kind this build cannot read, quoting it', () => {
-    ok(!SCHEMA_KINDS.includes('protobuf'), 'protobuf arrives with its encoder, not before it');
-    ok(schemaProblem({ key: 's', kind: 'protobuf', definition: 'message M {}' }).includes("has kind 'protobuf'"));
+    ok(!SCHEMA_KINDS.includes('thrift'), 'a kind arrives with its encoder, not before it');
+    ok(schemaProblem({ key: 's', kind: 'thrift', definition: 'struct M {}' }).includes("has kind 'thrift'"));
   });
 });
 
@@ -96,7 +96,7 @@ describe('normalise', () => {
   });
 
   it('leaves an unrecognised kind alone so validate() can name it', () => {
-    strictEqual(normalise({ schemas: [{ key: 's', kind: 'protobuf' }] }).schemas[0].kind, 'protobuf');
+    strictEqual(normalise({ schemas: [{ key: 's', kind: 'thrift' }] }).schemas[0].kind, 'thrift');
   });
 
   it('gives every config a schemas array, and an old one an empty one', () => {
