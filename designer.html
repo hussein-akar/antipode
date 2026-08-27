@@ -54,6 +54,9 @@
     --bad: #c5342f;
     --warn: #96660d;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    /* Only the alpha of this is ever used — it is worn as a mask, and the button under it supplies
+       the colour — so there is one of it rather than one per palette. */
+    --pencil: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 14 2.9 10.6 10.9 2.6 13.4 5.1 5.4 13.1z M9.4 4.1 11.9 6.6' fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/></svg>");
     --r-xs: 5px;
     --r-sm: 7px;
     --r: 9px;
@@ -289,6 +292,20 @@
   button.danger { background: var(--card); color: var(--bad); border-color: var(--line); }
   button.danger:hover { background: color-mix(in srgb, var(--bad) 9%, var(--card)); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); color: var(--bad); }
   button.tiny { padding: 4px 9px; font-size: 11.5px; }
+  /* A button whose whole label is a drawn glyph, for the one action a section header repeats on
+     every card: `Edit` written out eight times down a panel is eight words that all say the same
+     thing, and the word was wider than the count beside it.
+
+     Masked rather than set as a background, so the glyph is whatever colour the button already is —
+     `--ink-2`, `--ink` on hover, `--faint` disabled — instead of a data URI written once per state
+     and again for the dark palette. Same reasoning as the caret two hundred lines down: drawn,
+     because `✎` renders at three different weights on the three platforms this is opened on. */
+  button.icon { padding: 0; width: 26px; height: 24px; display: inline-grid; place-items: center; flex: none; }
+  button.icon > i { width: 13px; height: 13px; background: currentColor; }
+  button.icon > i.pencil {
+    -webkit-mask: var(--pencil) no-repeat center / contain;
+    mask: var(--pencil) no-repeat center / contain;
+  }
   button.ghost:disabled, button.quiet:disabled, button.danger:disabled {
     color: var(--faint);
     background: var(--sunk);
@@ -973,6 +990,9 @@
   .sect[open] > summary .count { background: var(--card); }
   .sect > .sect-body { padding: 11px; display: grid; gap: 9px; }
   .sect > .sect-body.end { justify-items: end; }
+  /* The grid's own `gap` is already the 9px this row asks for on its own, and both together read as
+     a break in the section rather than the last line of it. */
+  .sect > .sect-body > .addrow { margin-top: 0; }
   /* The one group that is about undoing rather than doing, wearing the colour of the button in it —
      enough to be recognisable while scrolling past, and not so much that a panel you opened to
      rename something is shouting at you. */
@@ -2652,24 +2672,40 @@
         h('i', { class: 'caret' }),
         h('span', { class: 'grow' }, title),
         count === undefined || count === null ? null : h('span', { class: 'count' }, count),
-        // Two buttons at most, and the head is where they go when the rows below are not targets
-        // themselves. Inside a `summary`, a click is the fold gesture until something says otherwise.
+        // One button, and only the one that acts on the whole section. Inside a `summary`, a click
+        // is the fold gesture until something says otherwise — which is what the two `stopPropagation`
+        // calls are for, here and on the add below.
         onOpen
           ? h('button', {
-              class: 'quiet tiny',
+              class: 'quiet tiny icon',
               type: 'button',
+              title: 'Edit',
+              'aria-label': 'Edit',
               onclick: (event) => { event.preventDefault(); event.stopPropagation(); onOpen(); },
-            }, 'Edit')
-          : null,
-        onAdd
-          ? h('button', {
-              class: 'quiet tiny',
-              type: 'button',
-              onclick: (event) => { event.preventDefault(); event.stopPropagation(); onAdd(); },
-            }, addLabel ?? '+ Add')
+            }, h('i', { class: 'pencil' }))
           : null,
       ),
-      h('div', { class: 'sect-body' }, ...children),
+      h(
+        'div',
+        { class: 'sect-body' },
+        ...children,
+        // Under the list rather than up in the head, because it is the end of the list: `+ Field`
+        // makes a row that appears at the bottom of the rows above it, and a button that made it
+        // from the header was pointing at the wrong end of the thing it was adding to. It also frees
+        // the head of a second button — the count, the pencil and two words of label were four
+        // things competing for a 12px strip on every card in the panel.
+        onAdd
+          ? h(
+              'div',
+              { class: 'addrow' },
+              h('button', {
+                class: 'quiet tiny',
+                type: 'button',
+                onclick: (event) => { event.preventDefault(); event.stopPropagation(); onAdd(); },
+              }, addLabel ?? '+ Add'),
+            )
+          : null,
+      ),
     );
   };
 
@@ -3723,7 +3759,6 @@
   }
 
   /**
-   * In the panel: the calls made before the delivery, one row each and in order.  /**
    * In the panel: the calls made before the delivery, one row each and in order.
    *
    * A row reading `2 calls` was the wrong shape for a *sequence*. The order is the whole point of
@@ -3748,6 +3783,10 @@
       () => addChannelStep(channel),
       '+ Step',
       steps.length || null,
+      // The pencil the other three sections wear, which this one went without for as long as `+ Step`
+      // was the only way in from here. A step row opens the drawer at that step; this opens it at the
+      // top of the list, which is the only way to reach the tab when there are no steps to click.
+      () => openChannel(channel, 'steps'),
     );
   }
 
@@ -4813,6 +4852,11 @@
       open,
       '+ Key',
       keys.length || null,
+      // The same `open` as the add beside it, which is honest rather than lazy: this box has no
+      // add of its own — the seed is one JSON document and a key is added by typing one into it —
+      // so `+ Key` has always been `openSeed` wearing the name of the thing you go there to do.
+      // The pencil is the other half of that sentence, and every other section in the panel has one.
+      open,
     );
   }
 
