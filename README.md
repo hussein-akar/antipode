@@ -119,6 +119,24 @@ To run a *checkout* beside your service instead — while you are working on Ant
 image for `image: 'node:22-alpine'` with `working_dir: /app`, `command: ['node', 'server.mjs']` and
 `- '${ANTIPODE_PATH:-../antipode}:/app'`. Nothing else changes.
 
+**Or on its own, if nothing it plays needs your network.** A world whose transports are all HTTP —
+services answering calls your app makes, channels delivering over REST — needs no compose project at
+all. `docker run` it, publish 8090, point your base URLs at `localhost:8090`, done.
+
+What you give up is the free part above. A `kafka` or `amqp` transport then has to name a
+host-published port rather than a service, and *that* is where it gets sharp: a single-node broker
+started by a compose file usually advertises `localhost:9092`, which resolves for a client on the
+host and for nothing inside a container — so a container reaching it bootstraps, is handed
+`localhost:9092` as the address to use, and connects to its own loopback. The fix is on your side, a
+second advertised listener the containers can reach; there is nothing Antipode can do about it from
+here.
+
+What you get is a lifetime of its own. Antipode is stateful — that is the whole argument for it over
+canned stubs — and in your compose project the world goes down when the project does, which for
+Spring Boot's docker-compose support means every restart of the app. Standalone, it is still holding
+what it held. There is also no path to a checkout in your compose file, which is one fewer thing to
+be wrong on somebody else's machine.
+
 **The first thing to do is decide what world you want.** A fresh checkout has none: there is no
 `config/antipode.json` until the first boot writes an empty one, so the map opens with your service
 in the middle and nothing around it. Load a world, or start naming things:

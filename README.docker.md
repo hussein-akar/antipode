@@ -51,6 +51,11 @@ On your network `kafka:9092` and `http://rabbitmq:15672` resolve to the brokers 
 which is what the defaults assume — a config naming a transport needs telling nothing. `extra_hosts`
 because `core.baseUrl` defaults to `http://host.docker.internal:8080`, the app on the host.
 
+**Or on its own**, if every transport in your world is HTTP: `docker run` it and point your base URLs
+at `localhost:8090`. You lose service names — a `kafka` transport has to name a host-published port,
+and your broker has to advertise an address a container can reach — and you gain a world that is not
+torn down with your compose project every time the app restarts.
+
 ## What to mount
 
 | | |
@@ -68,8 +73,9 @@ the designer saves into has to be writable by that uid — or run it as yourself
 
 ## Tags
 
-`latest` follows the default branch; `1.2.3` and `1.2` come from release tags. Built for
-`linux/amd64` and `linux/arm64`.
+`latest` follows the default branch. `1.2.3` and `1.2` are published when a push to it carries a
+commit that asks for a release — see the repository's README, *Releases*. Built for `linux/amd64`
+and `linux/arm64`.
 
 ## Everything else
 
