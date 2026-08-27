@@ -64,6 +64,7 @@ perfectly and changes nothing.
   "server": { "port": 8090, "requestLogLimit": 1000 },
   "core": { "name": "orders-service", "baseUrl": "http://host.docker.internal:8080", "openApi": "/v3/api-docs" },
   "transports": [],
+  "schemas": [],
   "services": [
     {
       "key": "ledger",
@@ -106,7 +107,7 @@ perfectly and changes nothing.
 }
 ```
 
-Four things in there are load-bearing and easy to get wrong:
+Six things in there are load-bearing and easy to get wrong:
 
 - **`let`, `mutate` and `emit` live inside `respond`**, not beside it on the endpoint. The full set is
   `respond: { let, status, contentType, headers, body, delayMs, mutate, emit }`.
@@ -120,8 +121,12 @@ Four things in there are load-bearing and easy to get wrong:
   are which of those fields the console shows as table columns, in order — a display choice, not a
   schema; leaving it out shows the first five, so a collection with more than five fields has to name
   the rest here to see them.
+- **`schemas` is top-level**, beside `transports` — not inside the channel or the destination that
+  names one. A destination says `"schema": "consignment"`; what that key stands for is written down
+  once, up here, because several destinations and emits can name the same one. Most configs leave the
+  array empty: it is needed only when a message is something other than a JSON document. Phase 2.6.
 - **A channel's prep calls are `request.steps`**, beside `body` inside `request` — not on the channel.
-  A delivery carrying something the service minted needs them; most channels have none. Phase 2.3 has
+  A delivery carrying something the service minted needs them; most channels have none. Phase 2.4 has
   the shape.
 
 ### Configs that already run
@@ -153,11 +158,14 @@ Two keys this file does not otherwise cover, so you recognise them rather than i
   That is the escape hatch for logic no config should hold, and it is *not* something to generate: an
   endpoint naming a handler no mounted pack publishes answers 501, and `validate` warns about it. Leave
   it unset. Mention it only if the repo already has a pack and you are extending it.
-- **`transports`** names the brokers and buckets a channel reaches. Deployment detail rather than
-  anything readable from the source, so it is configured by hand. Leave it `[]` unless you are
-  generating a `kafka`/`amqp` channel, which names one to publish down, or a step with `via`, which
-  names one to *connect to* — see `request.steps` in Phase 2. An `s3` transport is only ever the
-  second kind: nothing publishes down it.
+- **`transports`** names the brokers, buckets and registries a channel reaches. Deployment detail
+  rather than anything readable from a call site, so the *values* are hand-configured — but which
+  entries have to exist is decided by what you generate, and there are three kinds of entry:
+  one to **publish down** (a `kafka`/`amqp` channel names it — Phase 2.5), one to **connect to**
+  (a step with `via` — see `request.steps` in Phase 2.4), and one that is only an **address written
+  down** for the app to be given. `s3` and `registry` are the third kind: nothing publishes down
+  either, and pointing a channel at one is a mistake `validate` catches. Leave the array `[]` when
+  you generate none of those.
 
 ---
 
@@ -290,7 +298,7 @@ and `mutate` when a refusal does need to record something.
 
 ---
 
-## Phase 2 — the operations that call the service
+## Phase 2 — what calls the service
 
 ### 2.1 Get the spec
 
@@ -298,14 +306,39 @@ In order of preference: a running app (`curl localhost:8080/v3/api-docs`), a com
 `openapi.json`, or the springdoc gradle task (`./gradlew generateOpenApiDocs`). If none is available,
 read the `@RestController` classes directly — the controller *is* the spec.
 
-### 2.2 Let the user choose
+### 2.2 Find the listeners
 
-**Do not import everything.** List the operations grouped by tag, as `METHOD /path — summary`, and ask
-which to build channels for. A service with sixty operations needs four channels; the rest are noise
-on the map. Use the adhoc card (`POST /__admin/call`) for one-offs — it already offers every path in
-the spec.
+A REST call is not the only way into a service, and on the kind of service this stands in for it is
+often not the main one. Read the consumer side too:
 
-### 2.3 Build a channel per chosen operation
+- `@KafkaListener`, `@RabbitListener`, and the functional style — a `Consumer<…>` or `Function<…, …>`
+  bean wired up by `spring.cloud.stream.bindings.<name>.destination`.
+- **The topic or queue each one reads.** It is usually a placeholder — `@KafkaListener(topics =
+  "${app.topics.orders}")` — and it resolves exactly the way a base URL does in 1.2: against
+  `application.yml`, `application.properties` and every profile variant. The same warning applies,
+  and applies harder here: it is normal for a repository to contain no resolved topic name at all,
+  and a topic you invented is a delivery that lands somewhere nothing is listening.
+- **The payload type in the listener's signature.** That is the single most useful thing on this
+  page for 2.6: a method taking a generated `SpecificRecord` is an Avro topic, one taking a
+  hand-written POJO is almost always plain JSON.
+
+Two addresses come out of the same files and are worth reading while you are in them:
+`spring.kafka.bootstrap-servers` and `spring.kafka.properties.schema.registry.url`. They are what
+the `kafka` and `registry` transports get filled with. Where they resolve to nothing — and in a
+repository that fills them per environment they will — **say so and leave the default**, rather than
+inventing a broker that will look configured and connect to nothing.
+
+### 2.3 Let the user choose
+
+**Do not import everything.** List the operations grouped by tag, as `METHOD /path — summary`, and
+the topics beneath them as `topic — the type it carries`, and ask which to build channels for. A
+service with sixty operations and nine topics needs four channels; the rest are noise on the map. Use
+the adhoc card (`POST /__admin/call`) for one-offs — it already offers every path in the spec.
+
+A topic is usually the more valuable half of that list, because a REST call can be made by hand with
+curl and a message on a topic cannot.
+
+### 2.4 Build a channel per chosen operation
 
 ```json
 {
@@ -426,6 +459,112 @@ it did not ask. Operators only, no functions.
   which is the bug this replaced. Fields are for what the *sender* decides — market, document type,
   the filename on their machine.
 
+### 2.5 Build a channel per chosen topic
+
+A topic channel is the same object as an HTTP one with the `request.url` unused and a
+`destination` naming where the message goes:
+
+```json
+{
+  "key": "queue-orders",
+  "name": "Order feed",
+  "sub": "Kafka · orders",
+  "kind": "kafka",
+  "request": {
+    "body": { "orderReference": "{{ values.orderReference }}", "placedAt": "{{ now() }}" }
+  },
+  "destination": {
+    "transport": "kafka",
+    "target": "myservice.intake.orders",
+    "key": "{{ values.orderReference }}"
+  },
+  "fields": [
+    { "name": "orderReference", "type": "text", "width": "lg", "invent": "reference", "prefix": "PO" }
+  ]
+}
+```
+
+`kind` is `kafka` or `amqp`, and `transport` names an entry in the top-level `transports` — the
+broker, not the topic. `target` is the topic or the queue.
+
+**`key` is the record key, and it matters more than it looks.** A destination with no `key` sends an
+unkeyed record, which is not the same as one with an empty key, and on a compacted topic it is not
+the same as anything useful. Key it with whatever the app partitions or dedupes on — usually the same
+identifier the body's own reference field carries.
+
+Everything 2.4 says about `fields` applies unchanged: the form is what turns "a topic you can publish
+to" into a control somebody can use, and `count` renders the body once per delivery with `i` in
+scope, so a run of two hundred is two hundred different messages rather than one message sent two
+hundred times.
+
+### 2.6 What the message is
+
+Skip this whole step when the topic carries JSON, which is most of them and the default. It matters
+when the consumer is deserializing something else, because then a message this server can send and a
+message the app can *read* are two different things.
+
+**Decide from the deserializer, not from the payload.** `spring.kafka.consumer.value-deserializer`,
+or the binder's `spring.cloud.stream.kafka.binder.configuration.value.deserializer`, is the fact:
+`KafkaAvroDeserializer` → `avro`, `KafkaProtobufDeserializer` → `protobuf`,
+`KafkaJsonSchemaDeserializer` → `json-schema`, anything else → leave `format` out. A listener typed
+to a plain POJO with a `JsonDeserializer` is plain JSON: say so and stop here.
+
+**Then find the schema text.** `src/main/avro/*.avsc`, `src/main/proto/*.proto`, or the source
+directory named by an `avro-maven-plugin` / `protobuf-gradle-plugin` block. The generated class in
+the listener's signature tells you which file: a `com.acme.orders.OrderPlaced` is the `.avsc`
+declaring that `namespace` and `name`.
+
+Write it down once, top-level, and point the destination at it:
+
+```json
+"schemas": [
+  { "key": "order-placed", "kind": "avro", "subject": "myservice.intake.orders-value",
+    "definition": { "type": "record", "name": "OrderPlaced", "namespace": "com.acme.orders", "fields": [] } }
+],
+"transports": [
+  { "key": "registry", "kind": "registry", "url": "http://localhost:8090/__registry" }
+]
+```
+
+```json
+"destination": { "transport": "kafka", "target": "myservice.intake.orders",
+                 "format": "avro", "schema": "order-placed" }
+```
+
+Six things to get right. The first four are refused at save rather than at send, which is the whole
+point of declaring a schema here — a framed record is five bytes and a body, and the broker reads
+neither, so every one of these would otherwise be a successful delivery and an exception in somebody
+else's consumer:
+
+- **`definition` inline, or `file`, and never both.** `file` reads out of `config/schemas/`, which is
+  the answer for a `.proto` of four hundred lines. You are writing **one JSON document** and cannot
+  put a second file anywhere, so if you choose `file`, **say in your report that the schema has to be
+  copied into `config/schemas/`** — the same honesty an asset needs. Inline is the safer default
+  precisely because it travels with the document.
+- **`kind` has to agree with the `format` naming it.** An `avro` schema under a `protobuf` format is
+  refused, not coerced.
+- **Leave `framing` out.** `avro` and `json-schema` both imply `confluent`, which is the five bytes
+  the deserializer reads first. Set it only for `avro-single-object`, which carries the schema's own
+  fingerprint instead of a registry id and so needs no registry at all.
+- **Name the `message` on a `protobuf` schema whenever the `.proto` declares more than one.** It is
+  optional and falls back to the first top-level message, which is a *valid* encode of the wrong
+  shape when the file holds several — and the message index that goes on the wire is derived from
+  which one it picked. **proto2 is refused rather than attempted**, because the two differ in exactly
+  the way that is invisible on the wire; if the file says `syntax = "proto2"`, report it instead of
+  editing it.
+- **`subject` defaults to the key and is a name for humans.** A deserializer resolves by **id**. Match
+  the app's convention anyway — `<topic>-value` is the usual one — so a browsing client sees what it
+  expects.
+- **Add the `registry` transport** whenever anything is confluent-framed. Its absence is a warning
+  rather than an error, because the bytes are right either way; what is missing is the URL this server
+  cannot tell the app. That URL is also the one thing here you should expect to be wrong: it has to be
+  what the *app* can reach, so a containerised app and an app on the host do not write the same value.
+
+**Do not copy the vocabulary out of this file.** The same rule the inventors and functions follow:
+`GET /__admin/config/schema` serves `messageFormats`, `messageFramings`, `schemaFormats`,
+`impliedFramings` and `schemaKinds` from the build you are talking to, so a format that arrived after
+this page was written is one you find rather than one nobody told you about.
+
 ---
 
 ## Phase 3 — write it, prove it, hand it over
@@ -459,7 +598,29 @@ it did not ask. Operators only, no functions.
 
    What is left after that — a key that vanished and did not reappear anywhere — is a key Antipode does
    not have. That is the whole point of the check, and on a correct config there are none.
-4. **Exercise the arithmetic** — on an instance you were told to use, and only once step 2 has been
+
+   **The same answer carries `encoding`, and it is a list of problems rather than a report.** Empty is
+   the good outcome: nothing in the document would fail to encode. An entry names a channel whose body
+   the schema would refuse, and the field it stopped on. Two limits worth knowing before you lean on
+   it — it renders with *invented* answers, so it can be wrong in a way the document checks cannot and
+   is deliberately unable to block a save; and it rehearses only `kafka` and `amqp` channels, skipping
+   `adhoc` ones, ones with a `generator` and ones with `steps`, so an `emit` inside a service is never
+   rehearsed at all.
+
+4. **Rehearse a schema-framed channel before you believe it.** For anything you gave a `format` in 2.6,
+   `POST /__admin/channels/{key}` with `{"count": 3, "dryRun": true}` renders the payloads, encodes
+   them and sends nothing. What comes back is the proof:
+
+   ```json
+   "encoded": [{ "index": 0, "format": "avro", "framing": "confluent",
+                 "schema": "order-placed", "schemaId": 1, "bytes": 74, "keyBytes": 13 }]
+   ```
+
+   A schema id and a byte count mean the registry resolved it and the body satisfied the schema. A
+   payload the schema refuses comes back in `problems`, per delivery, naming the field. This needs no
+   broker, which is the point: it is the one check that closes the gap between "the document is
+   well-formed" and "the app could read what this sends".
+5. **Exercise the arithmetic** — on an instance you were told to use, and only once step 2 has been
    answered. For any endpoint that moves a number, actually make the calls: read the
    balance, take the hold, read it again. A config that validates can still be wrong in a way only a
    second request shows. `POST /__admin/config/services/{key}/endpoints/{id}/try` runs one endpoint
@@ -467,9 +628,9 @@ it did not ask. Operators only, no functions.
    and persists them like any other call, so a `try` on a hold really does move the balance. Give it a
    `path`, not a `params` object; parameters are matched out of the path, and a `params` key is
    ignored, which silently tries the endpoint's sample path instead of yours.
-5. **Reset before handing over**: `POST /__admin/reset` puts every service back to its seed, so the
+6. **Reset before handing over**: `POST /__admin/reset` puts every service back to its seed, so the
    team starts from the world you described rather than the wreckage of your testing.
-6. Report what you could not resolve — a base URL built at runtime, a path from a variable you could
+7. Report what you could not resolve — a base URL built at runtime, a path from a variable you could
    not follow — rather than inventing a plausible endpoint. A missing endpoint is a `404` the developer
    will notice; a wrong one is a bug they will chase.
 
@@ -486,6 +647,12 @@ generate. So a second run **merges**:
 - Add endpoints that are new in the code.
 - For endpoints in the config but no longer in the code, **say so and leave them**. Deleting somebody's
   work because a call site moved is worse than a stale card on the map.
+- **Keep the existing `schemas` and every `destination`.** A subject renamed to match a convention, a
+  `message` picked out of a `.proto` that holds six, and above all a `registry` `url` corrected to an
+  address the app can actually reach are exactly the edits somebody made *because* a generated guess
+  was wrong. Refresh a schema's `definition` when the `.avsc` or `.proto` in the repository has
+  genuinely changed, and say that you did — a schema that changes gets a new registry id, and records
+  already on a topic still carry the old one.
 
 ---
 

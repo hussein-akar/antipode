@@ -1,4 +1,4 @@
-# Six configs that already work
+# Seven configs that already work
 
 Every file here is lifted verbatim out of a world that runs — the `reference` preset — rather than
 written to illustrate a point. That matters more than it sounds: config that has never been loaded
@@ -23,6 +23,7 @@ curl -X POST localhost:8090/__admin/config/presets/reference/apply   # and then 
 | `service-with-collections.json` | somebody needs to see and edit a system's world in the console |
 | `channel-presigned-upload.json` | a delivery carries something the service itself minted |
 | `channel-drawn-from-state.json` | a delivery has to name somebody who genuinely exists |
+| `channel-on-a-schema.json` | the consumer does not read JSON — Avro or Protobuf behind a registry id |
 | `channel-carries-a-file.json` | a delivery has to carry an actual file, not a description of one |
 
 ---
@@ -120,6 +121,41 @@ What to take from it:
 - **`i` is in scope per delivery.** Walking a list by `i % len(list)` gives a run of five deliveries
   five *different* records; `pick()` gives five draws, which collide about as often as you would
   expect and produce duplicates the service is right to refuse.
+
+## `channel-on-a-schema.json` — a message the consumer can actually read
+
+Every example above puts a JSON document on the wire. This one puts Avro on it, framed the way a
+Confluent deserializer expects: five bytes in front of the body — a zero, then a schema **id** —
+which the consumer resolves against its own registry. Bytes stamped with an id nobody can look
+up fail at the deserializer, with a message about the registry rather than about the message, so
+the world that sends them has to serve one too.
+
+What to take from it:
+
+- **A schema is a fourth kind of thing**, beside transports, services and channels, because it is
+  named from several places and written down once. The destination then names it:
+  `format: avro, schema: consignment`.
+- **`framing` is a separate axis and is usually left out.** `avro` and `json-schema` both imply
+  `confluent`. The one worth knowing is `avro-single-object`, which carries the schema's own
+  fingerprint instead of an id and so needs no registry running at all.
+- **`definition` inline, or `file` out of `config/schemas/` — never both.** This one is inline
+  because it is small and because a preset is a single JSON document that cannot carry a second file,
+  the same constraint `channel-carries-a-file.json` runs into. A `.proto` of four hundred lines is
+  the other case, and then the file has to be put there separately.
+- **The `registry` transport is an address, not a destination.** Nothing publishes down it; it is
+  where the URL the app needs — its `schema.registry.url` — is written down beside the world it
+  belongs to. Leave it out and the bytes are still right, which is why its absence is a warning and
+  not an error: what is missing is something this server cannot tell the app.
+- **`subject` is a name for humans.** A deserializer resolves by id and never asks about a subject.
+- **The schema is what refuses, and it refuses rather than guesses.** An enum symbol spelled any other
+  way, a decimal with a third place at scale 2, a field left out with no default — each is an error
+  naming the field, before anything is sent. That is why this channel's selects offer exactly the
+  symbols the schema declares, and why its amount goes through `amount(cents(…))` rather than a float.
+- **Blank in the carrier reference sends `null`**, the other branch of the union, which is not the
+  same as an empty string.
+- **Rehearse it without a broker**: `POST /__admin/channels/queue-dispatch` with
+  `{"count": 3, "dryRun": true}` renders, encodes and reports the format, the framing, the id and the
+  byte count per delivery — and names the field in `problems` when one will not encode.
 
 ---
 
