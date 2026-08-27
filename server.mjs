@@ -43,6 +43,7 @@ import { collectionRoutes, sow } from './lib/collections.mjs';
 import { config, configFile, onChange } from './lib/config.mjs';
 import { armPending, buildBehaviorAdmin, buildServices, forgetPending } from './lib/engine.mjs';
 import { empty, html, json, passthrough, readBody, readBytes, text, writeResult } from './lib/http.mjs';
+import { EMPTY_REGISTRY, REGISTRY_PATH, registryAdminRoutes, registryRoutes, syncSchemas } from './lib/registry.mjs';
 import { clear, entries, push, setWindow, stats } from './lib/log.mjs';
 import { dataDir, forgetStore, knownStores, setSeedProvider, storeFor } from './lib/store.mjs';
 
@@ -93,12 +94,19 @@ function rebuild(live = config()) {
   // How far back the request log can see is derived from the config like everything else here, so a
   // document that asks for a bigger window gets one without a restart.
   setWindow(live.server.requestLogLimit);
-  adminRoutes = [...coreAdmin, ...assetRoutes, ...channelRoutes(config), ...collectionRoutes(config), ...configRoutes, ...buildBehaviorAdmin(live)];
+  adminRoutes = [...coreAdmin, ...assetRoutes, ...channelRoutes(config), ...collectionRoutes(config), ...configRoutes, ...registryAdminRoutes, ...buildBehaviorAdmin(live)];
+  // Every schema the document declares gets its id now rather than at the first delivery, so the ids
+  // follow the order they are written in and a world's first schema is 1. Registration is idempotent
+  // on identical text, so a save that moved a card re-registers nothing. See lib/registry.mjs.
+  syncSchemas(live.schemas);
   // A service that has left the config keeps its file but loses its cached state object, so a later
   // service reusing the key does not inherit a world it never asked for.
+  //
+  // `registry` is excluded beside `faults` and `pending` for a stronger reason than either: it is the
+  // one store that must outlive the config, because the ids in it are already on somebody's topic.
   const configured = new Set(live.services.map((service) => service.key));
   knownStores()
-    .filter((name) => name !== 'faults' && name !== 'pending' && !configured.has(name))
+    .filter((name) => !['faults', 'pending', 'registry'].includes(name) && !configured.has(name))
     .forEach(forgetStore);
   return live;
 }
@@ -307,6 +315,12 @@ function index() {
       ? live.channels.map((channel) => `  POST   /__admin/channels/${channel.key.padEnd(18)} ${channel.kind}`)
       : ['  (none configured)']),
     '',
+    'Schema registry:',
+    `  GET    ${REGISTRY_PATH}/schemas/ids/{id}   (point schema.registry.url here)`,
+    ...(live.schemas.length
+      ? live.schemas.map((schema) => `  ${schema.key.padEnd(24)} ${schema.kind} as subject '${schema.subject}'`)
+      : ['  (no schemas declared — nothing is framed for a registry)']),
+    '',
     'Admin:',
     ...adminRoutes.map((route) => `  ${route.method.padEnd(6)} ${String(route.pattern).slice(1, -1).replace(/\\/g, '')}`),
     '',
@@ -381,6 +395,19 @@ async function handle(req, res) {
 
   if (pathname === '/') return writeResult(res, html(200, readFileSync(pages.console, 'utf8')));
   if (pathname === '/designer') return writeResult(res, html(200, readFileSync(pages.designer, 'utf8')));
+
+  // The schema registry, on its own mount rather than under `/__admin` — it is an API a *client*
+  // speaks, not an operator one, and the app's `schema.registry.url` has to be able to point at it.
+  // Logged like a call to any other system, because watching a deserializer resolve an id is exactly
+  // what the request log is for: `GET /__registry/schemas/ids/1` next to the record that carried it.
+  if (pathname.startsWith(REGISTRY_PATH)) {
+    const matched = resolve(registryRoutes, method, pathname);
+    if (!matched) return writeResult(res, text(404, `No registry route for ${method} ${pathname}`));
+    const result = await matched.route.handler({ ...ctx, params: matched.params });
+    const responseBody = writeResult(res, result);
+    record({ service: 'registry', method, pathname, idempotencyKey, body, result, responseBody, fault: null, started });
+    return undefined;
+  }
 
   if (pathname.startsWith('/__admin')) {
     const matched = resolve(adminRoutes, method, pathname);
@@ -497,6 +524,9 @@ function announce() {
   console.log(`  core:    ${live.core.name} at ${live.core.baseUrl}`);
   console.log(`  systems: ${live.services.map((service) => service.key).join(', ') || 'none configured'}`);
   console.log(`  channels:${live.channels.length ? ` ${live.channels.map((channel) => channel.key).join(', ')}` : ' none configured'}`);
+  if (live.schemas.length) {
+    console.log(`  schemas: ${live.schemas.map((schema) => schema.key).join(', ')}  ·  registry: http://localhost:${bound}${REGISTRY_PATH}`);
+  }
   console.log(`  state:   ${dataDir}${existsSync(dataDir) ? '' : ' (creating)'}  · stores: ${knownStores().join(', ') || 'none yet'}`);
   console.log(`  config:  ${configFile}`);
   console.log(`  admin:   GET /__admin  ·  console: http://localhost:${bound}/  ·  designer: http://localhost:${bound}/__admin/designer`);
@@ -509,6 +539,9 @@ setSeedProvider((name) => {
   if (name === 'faults') return NO_FAULTS;
   // What the engine still owes: delayed changes that outlived the process that promised them.
   if (name === 'pending') return { changes: [] };
+  // Not a service either — the schema registry this server serves. Empty rather than seeded from the
+  // config, because ids are handed out in order and `syncSchemas` is what does the handing.
+  if (name === 'registry') return EMPTY_REGISTRY;
   const live = config();
   const service = live.services.find((candidate) => candidate.key === name);
   // Sown rather than copied: a seed is a world with the blanks still in it until the fields it

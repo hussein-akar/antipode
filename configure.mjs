@@ -24,7 +24,8 @@ import { inventorCatalogue } from './lib/invent.mjs';
 import { lazyFunctions, render, run } from './lib/expr.mjs';
 import { standardFunctions } from './lib/functions.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
-import { FORMATS, KEY_FORMATS } from './lib/serde.mjs';
+import { FORMATS, FRAMINGS, KEY_FORMATS } from './lib/serde.mjs';
+import { SCHEMA_KINDS, schemaFiles } from './lib/schemas.mjs';
 import {
   HTTP_METHODS,
   TRANSPORT_KINDS,
@@ -103,6 +104,15 @@ const schema = () =>
     // send time from lib/serde.mjs rather than while somebody was writing it down.
     messageFormats: FORMATS,
     messageKeyFormats: KEY_FORMATS,
+    // What goes in *front* of the body, which is a separate question from what the body is — see
+    // FRAMINGS in lib/serde.mjs. Served rather than inferred, so a designer offering "confluent" and
+    // a server that does not frame cannot happen.
+    messageFramings: FRAMINGS,
+    // What a `config.schemas` entry may be, and what is already sitting in `config/schemas/` for one
+    // to point at. The file list is read per request, like the asset library is: a `.avsc` dropped in
+    // with `cp` should be nameable without a restart.
+    schemaKinds: SCHEMA_KINDS,
+    schemaFiles: schemaFiles(),
     mutationOps: [
       { op: 'set', hint: 'write this value at this path' },
       { op: 'merge', hint: 'fold these fields into the object there' },
@@ -424,6 +434,30 @@ export const adminRoutes = [
       }, `transport ${params[0]} removed`),
   },
 
+  // -- schemas ----------------------------------------------------------------------------------
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/schemas$/,
+    handler: ({ body }) => edit((draft) => void draft.schemas.push({ kind: 'json-schema', ...(body ?? {}) }), 'schema added'),
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/__admin\/config\/schemas\/([\w-]+)$/,
+    handler: ({ params, body }) =>
+      edit((draft) => {
+        const schema = draft.schemas.find((candidate) => candidate.key === params[0]) ?? missing(`No schema '${params[0]}'`);
+        Object.assign(schema, body ?? {});
+      }, `schema ${params[0]} updated`),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/__admin\/config\/schemas\/([\w-]+)$/,
+    handler: ({ params }) =>
+      edit((draft) => {
+        draft.schemas = draft.schemas.filter((schema) => schema.key !== params[0]);
+      }, `schema ${params[0]} removed`),
+  },
+
   // -- presets and history ----------------------------------------------------------------------
   { method: 'GET', pattern: /^\/__admin\/config\/presets$/, handler: () => json(200, { presets: presets() }) },
   {
@@ -456,9 +490,14 @@ export const adminRoutes = [
         const services = taken(next.services);
         const channels = taken(next.channels);
         const transports = taken(next.transports);
+        const schemas = taken(next.schemas);
         next.services.push(...(preset.services ?? []).filter((service) => !services.has(service.key)));
         next.channels.push(...(preset.channels ?? []).filter((channel) => !channels.has(channel.key)));
         next.transports.push(...(preset.transports ?? []).filter((transport) => !transports.has(transport.key)));
+        // Merged for the reason transports are: a preset's channel that names a schema arrives with
+        // its destination pointing at an entry that would otherwise be left behind, and the merged
+        // config would not save.
+        next.schemas.push(...(preset.schemas ?? []).filter((schema) => !schemas.has(schema.key)));
       }
 
       const result = save(next, { reason: `preset ${params[0]} applied` });

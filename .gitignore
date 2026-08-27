@@ -29,6 +29,11 @@ config/history/
 # example PDF inline as text.
 config/assets/
 
+# The same argument, for the schema definitions too big to read inside a JSON string: a `.avsc` or a
+# `.proto` describes the messages of the product this world stands in for, and that is theirs. Small
+# ones live inline in the config, where they are diffed and shared with it — see lib/schemas.mjs.
+config/schemas/
+
 # Behaviour packs belong to the products that own them and are mounted in here, so this repository is
 # their mount point and never their home — see README.md § Behaviour packs. A directory Docker created
 # to hang a bind mount on is not something to commit, nor is somebody's checkout of their own pack,

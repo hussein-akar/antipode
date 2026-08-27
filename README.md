@@ -866,6 +866,7 @@ a JSON value and a string key.
 | `string` | text as text — a csv row, an xml document, a bare reference |
 | `bytes` | base64 in, raw bytes out: `"{{ assetBase64('order.pdf') }}"` puts a real file on a topic |
 | `tombstone` | no value at all, which on a compacted topic deletes the key. Kafka only |
+| `json-schema` | the same document, behind the five bytes a Confluent deserializer reads first — see [Schemas and the registry](#schemas-and-the-registry) |
 
 `keyFormat` is `string` (the default), `json` or `bytes`, and applies to the `key` template. A
 destination with no `key` sends an unkeyed record, which is not the same as an empty one.
@@ -877,6 +878,85 @@ cannot read is worse than a delivery that failed and said so.
 `headers` are templates like everything else, rendered per delivery. Kafka carries them as record
 headers, AMQP as message properties. A `contentType` may be set beside them for the wires that have
 one; without it the format decides.
+
+#### Schemas and the registry
+
+Some consumers do not read a bare document. A Confluent deserializer reads **five bytes first** — a
+zero, then a schema **id** as a big-endian int32 — and resolves that id against its own
+`schema.registry.url`. Bytes stamped with an id nobody can look up fail at the deserializer, with a
+message about the registry rather than about the message.
+
+So this server serves a registry, at `/__registry`, in no dependencies. Point the app at it:
+
+```properties
+spring.kafka.properties.schema.registry.url=http://localhost:8090/__registry
+```
+
+A schema is a fourth kind of thing in the config, beside transports, services and channels — named
+from several places, so written down once:
+
+```json
+"schemas": [
+  { "key": "account-operation", "kind": "json-schema", "subject": "account-operations-value",
+    "definition": { "type": "object", "properties": { "operation": { "type": "string" } } } },
+  { "key": "payment", "kind": "json-schema", "file": "payment.json" }
+],
+"transports": [
+  { "key": "registry", "kind": "registry", "url": "http://localhost:8090/__registry" }
+]
+```
+
+`definition` is inline; `file` reads it out of `config/schemas/` instead, for the ones too big to sit
+in a JSON string — the same split `config/assets/` makes for the bytes a delivery carries, and the
+directory is gitignored for the same reason. One of the two, never both. `subject` defaults to the
+key: a deserializer resolves by **id** and never asks about a subject, so the subject is a name for
+humans and for a client that browses.
+
+A destination or an `emit` then names one:
+
+```json
+"destination": { "transport": "kafka", "target": "account-operations",
+                 "format": "json-schema", "schema": "account-operation" }
+```
+
+`framing` is the second axis and is usually left out — `json-schema` implies `confluent`, and
+`"framing": "confluent"` on a plain `json` body frames a document the consumer validates loosely.
+`"framing": "none"` sends it bare.
+
+The `registry` transport is an **address, not a destination**: nothing publishes down one. It is
+where the URL the app has to be given is written down, beside the world it belongs to, so the console
+can show it and `validate` can say when a framed message has nowhere to point.
+
+Six things are refused at save rather than at send, because a framed record is five bytes and a body
+and **the broker reads neither** — every one of these is a successful delivery here and an exception
+in somebody else's consumer:
+
+- a `format` this build cannot encode
+- a framed message that names no `schema`
+- a `schema` key nothing in `config.schemas` defines — the message lists what is there
+- a schema whose `kind` disagrees with the format using it
+- a `framing` this build cannot write
+- a definition that will not parse, reported once at the schema rather than at every user
+
+A framed message with no `registry` transport anywhere is a **warning**, not an error: the bytes are
+right either way, and what is missing is an address this server cannot tell the app.
+
+**Ids survive a restart, and that is the point of them.** They are sequential int32s assigned in
+declaration order, persisted under `data/registry.json`, and `POST /__admin/reset` deliberately does
+not touch them — resetting the world does not un-send what is already on a topic, and those records
+still carry the ids they were framed with. `GET /__admin/registry` shows what is held;
+`DELETE /__admin/registry` is the door that renumbers from 1, and its answer says what that just made
+unreadable.
+
+The registry API itself is Confluent's, enough of it for a client to work against:
+`POST /subjects/{s}/versions`, `GET /schemas/ids/{id}`, `GET /subjects`,
+`GET /subjects/{s}/versions[/{v}|/latest]`, `POST /subjects/{s}` for a lookup by body, and
+`GET`·`PUT /config`. Compatibility answers `NONE` and means it — a mock world is not where evolution
+rules get enforced. Registration is idempotent on identical schema text, and the text is
+canonicalised first, so a save that only moved the indentation strands nothing.
+
+Calls to it appear in the request log like any other system, which is worth having: `GET
+/__registry/schemas/ids/1` next to the record that carried it is the whole handshake, visible.
 
 An `http` channel with a `multipart/…` content type declares its `parts`, where `"value": "$body"`
 means "this part is the rendered document" — the common shape, one JSON part plus one file part. A
@@ -1120,9 +1200,11 @@ fields it takes:
 | `http` | `timeoutMs` | an emit that posts somewhere; a channel names its URL directly |
 | `postgres` | `host`, `port`, `username`, `password`, `database` | a behaviour pack that reads a real database |
 | `s3` | `connect` — `host:port`, when the signed URL names one this container cannot reach | a behaviour pack that uploads |
+| `registry` | `url` — where [the schema registry](#schemas-and-the-registry) this server serves is reachable from the app's side | the address that goes into `schema.registry.url` |
 
-`postgres` and `s3` are connection details for a pack to read, not wires this server publishes down;
-pointing a channel at one is the mistake `validate` catches.
+`postgres`, `s3` and `registry` are **addresses rather than destinations**: something reads them to
+know where to dial, and nothing publishes down them. Pointing a channel at one is the mistake
+`validate` catches.
 
 ### The fields a form can ask for
 
@@ -1214,7 +1296,9 @@ lib/invent.mjs        the inventors a field names, and the seed that makes them 
 lib/channels.mjs      deliveries *into* the core, and the raw call
 lib/collections.mjs   the records inside a service's state, and the routes over them
 lib/transports.mjs    one way to send down a configured Kafka, AMQP or HTTP transport
-lib/serde.mjs         what a message is made of: json, string, bytes, tombstone
+lib/serde.mjs         what a message is made of: json, string, bytes, tombstone, json-schema
+lib/schemas.mjs       the schemas a world declares, and where each one's text comes from
+lib/registry.mjs      a schema registry, served at /__registry
 lib/behaviors.mjs     finding, loading and naming the packs
 lib/                  the store, HTTP, the request log, money, Kafka, AMQP
 test/                 the vectors for the wire formats — `npm test`, no dependencies
@@ -1224,7 +1308,9 @@ data/                 live state — gitignored, created from each service's see
 `npm test` runs `node --test` over `test/`, which needs nothing installed. It is where the wire
 formats are held honest: a v2 record batch is built by hand in `lib/kafka.mjs`, and a length one byte
 out comes back from a broker as a checksum failure that names no field, so the batch is taken back
-apart by a decoder written from the protocol description rather than from the encoder.
+apart by a decoder written from the protocol description rather than from the encoder. The registry
+gets the test that matters most for it — the module is thrown away, re-imported against the same
+directory, and asked again, because an id is only correct if it means the same thing after a restart.
 
 `data/*.json` is re-read whenever it changes on disk, so **editing a file takes effect on the next
 request** — no restart, no admin call. Broken JSON is logged and the last good state keeps serving.
@@ -1256,6 +1342,7 @@ and the console hides the cards that post to them. See the pack's own README for
 | `POST /__admin/assets` | add one as `{ "name": "order.pdf", "base64": "…" }` — what the designer sends, JSON like the rest of this API |
 | `PUT /__admin/assets/{name}` | add one as the bytes themselves: `curl -T order.pdf …`. The only body here that is not a document |
 | `GET · DELETE /__admin/assets/{name}` | the file as this server would send it, and removing it. A name a config still points at is a delivery that fails saying so |
+| `GET · DELETE /__admin/registry` | what the [schema registry](#schemas-and-the-registry) holds, and the one door that renumbers it. `POST /__admin/reset` deliberately leaves it alone: resetting the world does not un-send the records already carrying its ids |
 | `GET /__admin/designer` | [the topology, with hands on it](#configuring-a-world) |
 | `GET /__admin/skill` | [the skill that writes a config from a service's source](#a-config-from-your-service), to save into that service's repository |
 | `GET /__admin/skill/examples` · `GET /__admin/skill/examples/{name}.json` | the excerpts that skill reads before it writes — the index says what each is for. Served rather than shipped with it, because the install copies one file into a repository that is not this one |
@@ -1265,6 +1352,10 @@ and the console hides the cards that post to them. See the pack's own README for
 | `GET /__admin/call` | every path the app publishes, read live from its own `/v3/api-docs` |
 | `GET /` · `GET /__admin/console` | the console — every endpoint here as a form |
 | `GET /__admin/expr.mjs` | `lib/expr.mjs` itself, which the console imports to judge a field's `showWhen` in the browser rather than keeping a second parser there |
+
+The registry itself is **not** under `/__admin` — it is an API a client speaks, not an operator one,
+so the app's `schema.registry.url` can point at `/__registry` directly. Its calls are logged like any
+other system's.
 
 **The request log runs both ways.** An entry carries `direction`: `"out"` is a call the service under
 test made to a configured system (with its `request`, `response` and `idempotencyKey`), `"in"` is

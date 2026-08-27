@@ -8,8 +8,20 @@
  */
 
 import { deepStrictEqual, strictEqual, throws } from 'node:assert/strict';
-import { describe, it } from 'node:test';
-import { contentTypeOf, encodeKey, encodeValue, FORMATS, KEY_FORMATS } from '../lib/serde.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+
+// Set before the import, not after: `resolveCodec` reaches the registry, which reaches lib/store.mjs,
+// which reads this variable once at module load. A static import at the top of the file would bind
+// the real `data/` and these tests would hand out ids in somebody's world.
+const dataDir = mkdtempSync(join(tmpdir(), 'antipode-serde-'));
+process.env.ANTIPODE_DATA_DIR = dataDir;
+
+const { contentTypeOf, encodeKey, encodeValue, framingOf, FORMATS, FRAMINGS, KEY_FORMATS, resolveCodec } = await import('../lib/serde.mjs');
+
+after(() => rmSync(dataDir, { recursive: true, force: true }));
 
 const utf8 = (bytes) => bytes.toString('utf8');
 
@@ -100,7 +112,89 @@ describe('contentTypeOf', () => {
 
 describe('the declared lists', () => {
   it('are what validate() and the designer read, so they stay the source', () => {
-    deepStrictEqual(FORMATS, ['json', 'string', 'bytes', 'tombstone']);
+    deepStrictEqual(FORMATS, ['json', 'string', 'bytes', 'tombstone', 'json-schema']);
     deepStrictEqual(KEY_FORMATS, ['string', 'json', 'bytes']);
+    deepStrictEqual(FRAMINGS, ['none', 'confluent']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Framing: what goes in front of the body
+// ---------------------------------------------------------------------------------------------
+
+describe('framingOf', () => {
+  it('is none for everything that was here before framing was', () => {
+    for (const format of ['json', 'string', 'bytes', 'tombstone']) strictEqual(framingOf({ format }), 'none');
+    strictEqual(framingOf(undefined), 'none');
+  });
+
+  it('is confluent for json-schema without anybody writing it down twice', () => {
+    strictEqual(framingOf({ format: 'json-schema' }), 'confluent');
+  });
+
+  it('lets the config say otherwise, since the framing and the body are separate questions', () => {
+    strictEqual(framingOf({ format: 'json-schema', framing: 'none' }), 'none');
+    strictEqual(framingOf({ format: 'json', framing: 'confluent' }), 'confluent');
+  });
+});
+
+describe('confluent framing', () => {
+  it('is a zero byte and a big-endian int32 in front of the body it would otherwise send', () => {
+    const framed = encodeValue({ format: 'json-schema', schemaId: 1 }, { operation: 'DEBIT' });
+    strictEqual(framed.subarray(0, 5).toString('hex'), '0000000001');
+    strictEqual(framed.subarray(5).toString('utf8'), '{"operation":"DEBIT"}');
+  });
+
+  it('writes an id past a byte correctly, which a naive writeUInt8 would not', () => {
+    strictEqual(encodeValue({ format: 'json-schema', schemaId: 300 }, {}).subarray(0, 5).toString('hex'), '000000012c');
+  });
+
+  it('encodes the body exactly as json does, decimals and all — it is the same encoder', () => {
+    const framed = encodeValue({ format: 'json-schema', schemaId: 7 }, { amount: '@@dec:500.00@@' });
+    strictEqual(framed.subarray(5).toString('utf8'), '{"amount":500.00}');
+  });
+
+  it('frames a plain json body when the config asks for it', () => {
+    strictEqual(encodeValue({ format: 'json', framing: 'confluent', schemaId: 2 }, { a: 1 }).subarray(0, 5).toString('hex'), '0000000002');
+  });
+
+  it('refuses to frame with no id rather than writing five bytes that mean nothing', () => {
+    // Id 0 is one no registry ever assigns, so a zero here is a record the broker accepts and the
+    // consumer rejects with a message about the registry, describing a bug that is here.
+    throws(() => encodeValue({ format: 'json-schema' }, { a: 1 }), /carries no schema id/);
+    throws(() => encodeValue({ format: 'json-schema', schemaId: 0 }, { a: 1 }), /carries no schema id/);
+  });
+
+  it('leaves a tombstone alone, because there is no body to put anything in front of', () => {
+    strictEqual(encodeValue({ format: 'tombstone', framing: 'confluent', schemaId: 1 }, null), null);
+  });
+
+  it('refuses a framing it does not have', () => {
+    throws(() => encodeValue({ format: 'json', framing: 'protobuf-index' }, {}), /Unknown message framing 'protobuf-index'/);
+  });
+});
+
+describe('resolveCodec', () => {
+  const world = {
+    schemas: [{ key: 'account-operation', kind: 'json-schema', subject: 'account-operations-value', definition: { type: 'object' } }],
+  };
+
+  it('hands an unframed message straight back without touching the registry', () => {
+    const spec = { format: 'json', keyFormat: 'string' };
+    strictEqual(resolveCodec(world, spec), spec, 'the same object, so every existing config costs nothing');
+  });
+
+  it('resolves a named schema to the id the registry gave it', () => {
+    const codec = resolveCodec(world, { format: 'json-schema', schema: 'account-operation' });
+    strictEqual(Number.isInteger(codec.schemaId) && codec.schemaId > 0, true);
+    strictEqual(encodeValue(codec, { a: 1 }).readInt32BE(1), codec.schemaId);
+  });
+
+  it('names what the world does have when a message points at a schema it does not', () => {
+    throws(() => resolveCodec(world, { format: 'json-schema', schema: 'payment' }), /does not define.*account-operation/s);
+  });
+
+  it('says a framed message has to name a schema, since that is where the id comes from', () => {
+    throws(() => resolveCodec(world, { format: 'json-schema' }), /has to name a 'schema'/);
   });
 });
