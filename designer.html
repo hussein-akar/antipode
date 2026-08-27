@@ -3960,12 +3960,18 @@
   }
 
   /**
-   * What the console asks, and the two answers it does not ask for.
+   * What the console asks, the answers it never asks for, and the most it will send at once.
    *
-   * `maxCount` and `defaults` are the same question as the table above them — what is in `values`
-   * when the payload is rendered, and how many times — asked of the config rather than of the
-   * sender. They were a group of their own in the panel, above the wire and below the form, which
-   * is a strange place for the ceiling on a run.
+   * Three boxes, because the one called `Every send` was covering two unlike things by naming
+   * neither. `defaults` is the tail of the table above it: every name in it lands in the same
+   * `values` the fields fill, its whole content is a precedence rule against those rows, and the
+   * panel already draws it as the last lines of the same list marked `assumed`. `maxCount` is not
+   * an answer at all — `count` is the one name in the server's `RESERVED` that the form is
+   * guaranteed never to ask — so it is a ceiling on the run rather than a thing in the document.
+   *
+   * It sits here anyway rather than in a fifth section, and that is a size argument rather than a
+   * tidy one: a section of its own would cost the panel a fifth box whose entire content is the
+   * number `5000`, which is more of the screen than a ceiling nobody changes has earned.
    */
   function channelFormPane(channel, redraw) {
     return [
@@ -3980,16 +3986,18 @@
         ? fieldsTable(channel, redraw)
         : h('div', { class: 'empty' }, 'No form. The console sends this channel with one press, and every delivery is the payload exactly as written.'),
       h('div', { class: 'addrow' }, addFieldButton(channel, redraw)),
-      fixedBox('Every send', [
-        field('At most, per press', channel.maxCount, (value) => { channel.maxCount = Number(value) || 5000; commit(false); }, {
-          type: 'number',
-          hint: 'the ceiling the console clamps its count to \u2014 a run asking for more sends this many',
-        }),
-        jsonArea('Answers nobody is asked for', channel.defaults, (value) => { channel.defaults = value ?? {}; commit(false); }, {
+      fixedBox('Answers nobody is asked for', [
+        jsonArea('', channel.defaults, (value) => { channel.defaults = value ?? {}; commit(false); }, {
           rows: 3,
           emptyAs: {},
           placeholder: '{\n  "channelName": "the one the form has no field for"\n}',
-          hint: 'in scope as values.\u2026 beside the answered ones. A field the sender answers wins over a name held here, and a name held here wins over that field\u2019s own default.',
+          hint: 'in scope as values.\u2026 beside the answered ones \u2014 a name the payload, a step or a message key reads and the console never puts a box on screen for. The sender\u2019s answer wins over a name held here, and a name held here wins over that field\u2019s own default.',
+        }),
+      ]),
+      fixedBox('The most one press sends', [
+        field('', channel.maxCount, (value) => { channel.maxCount = Number(value) || 5000; commit(false); }, {
+          type: 'number',
+          hint: 'the ceiling the console clamps its count to \u2014 a run asking for more sends this many',
         }),
       ]),
     ];
