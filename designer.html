@@ -1266,6 +1266,10 @@
   .drawer > .body > .switch + .sect,
   .drawer > .body > .sect + .grid2,
   .drawer > .body > .sect + .grid3 { margin-top: 12px; }
+  /* And the case those left out, which appeared the moment the form tab grew a box under its table:
+     `+ Field` is the end of the list above it, so a band starting 9px under the button read as the
+     row of a section it has nothing to do with. */
+  .drawer > .body > .addrow + .sect { margin-top: 12px; }
   .drawer > .foot { display: flex; gap: 8px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--sunk); border-radius: 0; }
   /* A sentence is still a sentence at 1500px, and nobody reads one that wide. */
   .drawer > .body p { max-width: 92ch; }
