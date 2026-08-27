@@ -27,6 +27,7 @@ import { standardFunctions } from './lib/functions.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
 import { FORMATS, FRAMINGS, IMPLIED_FRAMINGS, KEY_FORMATS, SCHEMA_FORMATS } from './lib/serde.mjs';
 import { SCHEMA_KINDS, schemaFiles } from './lib/schemas.mjs';
+import { DATABASE_ENGINES, SSL_MODES } from './lib/database.mjs';
 import {
   HTTP_METHODS,
   TRANSPORT_KINDS,
@@ -99,6 +100,16 @@ const schema = () =>
     // a behaviour pack — see TRANSPORT_KINDS in lib/config.mjs for why both lists exist.
     sendableKinds: SENDABLE_KINDS,
     channelKinds: ['http', 'kafka', 'amqp'],
+    // Which databases a `database` transport may name, the port each one listens on so the designer
+    // can move it when the engine changes, and the five things "encrypted" can mean. All three come
+    // from lib/database.mjs, which is also the file the designer imports to show what a pack will
+    // read — the vocabulary and the thing that uses it stay one file, and the designer holds neither.
+    databaseEngines: DATABASE_ENGINES,
+    sslModes: SSL_MODES,
+    // What each kind starts as, so the designer can fill in the settings of a kind somebody has just
+    // switched to without holding its own idea of what those are. `blankTransport` is where a fresh
+    // transport of every kind is already decided — this is that function, answered over HTTP.
+    transportDefaults: Object.fromEntries(TRANSPORT_KINDS.map((kind) => [kind, blankTransport(kind, '')])),
     // How a message is encoded, and how its key is — the lists `validate` judges a destination and an
     // emit against, served here for the same reason the rest of this object is: a designer holding
     // its own copy would offer a format this build cannot encode, and the refusal would arrive at

@@ -163,9 +163,9 @@ Two keys this file does not otherwise cover, so you recognise them rather than i
   entries have to exist is decided by what you generate, and there are three kinds of entry:
   one to **publish down** (a `kafka`/`amqp` channel names it — Phase 2.5), one to **connect to**
   (a step with `via` — see `request.steps` in Phase 2.4), and one that is only an **address written
-  down** for the app to be given. `s3` and `registry` are the third kind: nothing publishes down
-  either, and pointing a channel at one is a mistake `validate` catches. Leave the array `[]` when
-  you generate none of those.
+  down** for the app to be given. `database`, `s3` and `registry` are the third kind: nothing
+  publishes down any of them, and pointing a channel at one is a mistake `validate` catches. Leave
+  the array `[]` when you generate none of those.
 
 ---
 
