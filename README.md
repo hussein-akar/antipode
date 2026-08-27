@@ -72,6 +72,7 @@ Or the image, which is the same server with the source already in it:
 
 ```bash
 docker run -p 8090:8090 \
+  --name antipode \
   -v "$PWD/antipode:/app/config" \
   --add-host host.docker.internal:host-gateway \
   husseinakar/antipode
@@ -125,6 +126,35 @@ told to advertise, for the app on the host — is reachable from inside a contai
 Antipode produces on the connection it opened and never follows the leader out of the metadata
 response, so it is never handed that address to dial. Against a real multi-broker cluster it would
 answer `NOT_LEADER_OR_FOLLOWER`, surfaced rather than retried; that is not what this is for.
+
+### Joining your project's network
+
+Staying out of your compose *file* does not mean staying off its network. One command, on the
+container you already have:
+
+```bash
+docker network connect your-project_default antipode
+```
+
+Compose registers every service under its plain name there, so `kafka:9092` and
+`http://rabbitmq:15672` — the built-in defaults — resolve from inside Antipode. Those two rows of the
+table flip to the right-hand column; the other two do not, because your app is still where it was.
+`ANTIPODE_KAFKA_BROKER` and `ANTIPODE_RABBIT_URL` name those same two hosts, so a transport field
+left as `""` needs no value at all.
+
+An `s3` transport's `connect` moves the same way, and it is the one that most wants to: that field
+changes the address dialled and nothing else, which is precisely what a presigned URL needs. SigV4
+signs the `Host` header, so rewriting the URL breaks the signature while naming a service to dial
+does not.
+
+It is additive. The container keeps the network it started on, so the published 8090 and
+`host.docker.internal` both go on working, and `--add-host` is still doing its job.
+
+This is convenience rather than repair — a published broker port works without it — and what it buys
+is that the defaults become correct, so the config names nothing. Two things to know: the network is
+named after the compose project, which is its directory unless `COMPOSE_PROJECT_NAME` says otherwise,
+and `docker compose down` will end on `Network your-project_default  Resource is still in use`. Its
+own containers stop and are removed regardless; the network survives, and the next `up` reuses it.
 
 ### Alongside your service
 

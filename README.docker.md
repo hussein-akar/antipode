@@ -17,6 +17,7 @@ JavaScript in it.
 
 ```bash
 docker run -p 8090:8090 \
+  --name antipode \
   -v "$PWD/antipode:/app/config" \
   --add-host host.docker.internal:host-gateway \
   husseinakar/antipode
@@ -109,6 +110,29 @@ user RabbitMQ admits only from loopback, which a published port is not.
 no REST proxy to run. A single-node broker advertising `PLAINTEXT://localhost:9092` is reachable from
 inside a container as it stands: Antipode produces on the connection it opened and never follows the
 leader out of the metadata response, so it is never handed that address to dial.
+
+### Joining your project's network
+
+Staying out of your compose *file* does not mean staying off its network. One command, on the
+container you already have:
+
+```bash
+docker network connect your-project_default antipode
+```
+
+Compose registers every service under its plain name there, so `kafka:9092` and
+`http://rabbitmq:15672` — the built-in defaults — resolve from inside Antipode, and an `s3`
+transport's `connect` can name the object store's service instead of a published port. Those rows of
+the table flip to the right-hand column. The other two do not: your app is still where it was.
+
+It is additive. The container keeps the network it started on, so the published 8090 and
+`host.docker.internal` both go on working, and `--add-host` is still doing its job.
+
+This is convenience rather than repair — a published broker port works without it — and what it buys
+is that the defaults become correct, so the config names nothing. Two things to know: the network is
+named after the compose project, which is its directory unless `COMPOSE_PROJECT_NAME` says otherwise,
+and `docker compose down` will end on `Network your-project_default  Resource is still in use`. Its
+own containers stop and are removed regardless; the network survives, and the next `up` reuses it.
 
 ### Inside your compose project
 
