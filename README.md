@@ -1597,7 +1597,7 @@ and the console hides the cards that post to them. See the pack's own README for
 | `GET|POST /__admin/state/{system}/{collection}` | [the records in one part of it](#the-records-inside-a-service), and adding one |
 | `PUT|DELETE /__admin/state/{system}/{collection}/{id}` | one record |
 | `POST /__admin/reset` · `POST /__admin/reset/{system}` | back to the seed that service carries in the config |
-| `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, the last 1000 — `server.requestLogLimit`, which takes effect on save and trims the log to it there and then; both shipped presets ask for 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery goes in, not when it comes back, so what the app does answering it can never be logged first; until it answers the row reads `"status": null`, which is a delivery still inside the app |
+| `GET /__admin/requests?service=&limit=&since=` | every call over the wire in either direction (in memory, the last 1000 — `server.requestLogLimit`, which takes effect on save and trims the log to it there and then; both shipped presets ask for 500). `since=<seq>` is for *following* it — everything after the one you last saw, which is what the map polls with. An **inbound** row is written when the delivery *starts*, not when it comes back, so nothing done because of it can be logged first; until it ends the row reads `"status": null`, and a delivery that never arrived ends with `noAnswer` instead of a status |
 | `GET /__admin/stats` | the numbers alone: `in`, `out`, and both per system, from counters the log's window cannot roll past |
 | `DELETE /__admin/requests` | clear the log **and** zero those counters — the reset behind the console's `Reset counts` |
 | `GET|POST|DELETE /__admin/faults` · `DELETE /__admin/faults/{id}` | fault injection, below — all the rules, or one by id |
@@ -1628,10 +1628,16 @@ entries carry no bodies — with one exception, [a schema-framed delivery](#find
 whose bytes nobody could read back — and every entry has a `seq`, which is what a reader should dedupe
 on.
 
-An inbound entry is written **as the delivery leaves here**, with `status` filled in when the app
-answers, so `"status": null` means it is still in there. Written the other way round, every call the
-app made *answering* a delivery would carry a lower `seq` than the delivery itself. One the app
-refused is still logged — a 409 from the idempotency guard means the document arrived.
+An inbound entry is written **as the delivery starts here** — before its `request.steps`, not after
+them — with `status` filled in when the app answers, so `"status": null` means it is still going on.
+Written the other way round, every call made *because of* a delivery would carry a lower `seq` than
+the delivery itself: the app's calls answering it, and, for [a walk](#a-walk-with-no-app-behind-it),
+its own steps. One the app refused is still logged — a 409 from the idempotency guard means the
+document arrived. A run that never got as far as sending — one that stops at a step, or on a
+template that will not render — delivered nothing, and its entry says so with `noAnswer` naming what
+stopped it; nothing counts it, and its `path` is the URL template, since there is no address it
+actually went to. `tookMs` is the app's own time over the delivery, not the run's: a channel's steps
+are not part of what the app was asked.
 
 ### Fault injection
 

@@ -545,7 +545,11 @@
   .topo .core .ttl { font-size: 15px; font-weight: 700; letter-spacing: 0.14em; fill: #dceafd; }
   .topo .bar-tick { fill: rgba(92, 184, 255, 0.55); }
   .topo .pulse { fill: var(--beam); filter: url(#topo-glow); }
-  .topo .pulse.bad { fill: var(--down); }
+  /* Red for both endings a failure has, amber for time alone. Neither is a colour chosen here: they
+     are the two lamps a card can wear — what the power button does to one, and what the clock does
+     to one — so a system broken with a 404 and a system held for eight seconds cannot be read for
+     each other. Which failure it was is where the dot stops, not what colour it is: see `outcomeOf`. */
+  .topo .pulse.bad, .topo .pulse.refused { fill: var(--down); }
   .topo .pulse.warn { fill: var(--slow); }
   /* A combined dot carries its own size, punched out of the disc rather than written beside it, so
      a wire with a lot going down it is still one thing to follow.
@@ -556,13 +560,18 @@
      the ink on it is nearly black, so the brighter the ground the further apart the two are. */
   .topo .pulse.many { filter: none; }
   .topo .pulse.many circle { filter: url(#topo-glow); fill: #a6dcff; stroke: rgba(3, 12, 21, 0.5); stroke-width: 0.9; }
-  .topo .pulse.many.bad circle { fill: #ff98a4; }
+  .topo .pulse.many.bad circle, .topo .pulse.many.refused circle { fill: #ff98a4; }
   .topo .pulse.many.warn circle { fill: #ffd68f; }
   .topo .pulse.many text { font-family: var(--mono); font-size: 9px; font-weight: 700; fill: #04101b; filter: none; }
-  .topo .pulse.many.bad text, .topo .pulse.many.warn text { fill: #1a0b0e; }
-  /* A delivery still inside the app: hollow, because its outcome has not happened yet. It is drawn
-     as it goes in rather than held back — the calls the app makes answering it are already on their
-     way to the systems, and a wire with nothing on it would say nothing went in. */
+  .topo .pulse.many.bad text, .topo .pulse.many.refused text, .topo .pulse.many.warn text { fill: #1a0b0e; }
+  /* A delivery with no outcome yet: hollow, because there is nothing to colour it with. It is drawn
+     as it goes in rather than held back — the calls made because of it are already on their way to
+     the systems, and a wire with nothing on it would say nothing went in.
+
+     It is the first of two, and the only one that is hollow. The second is the same delivery once
+     there is an answer, in the colour that answer deserves, and it is the one that moves the number
+     on the card — a count that went up while the only thing drawn was a dot of unknown outcome was
+     the picture crediting a delivery it could not yet vouch for. See `inFlight`. */
   .topo .pulse.pending { fill: none; stroke: var(--beam); stroke-width: 1.4; filter: none; }
   /* Hollow is right for one of them and wrong for forty: a number with the grid showing through it
      is the same unreadable label by another route, so a combined one keeps the ring and fills it. */
@@ -592,6 +601,7 @@
   /* The call landing, on the card it was for — the beam's last stretch, once a system is open. */
   .topo .kid.hit .card { stroke: var(--beam); fill: rgba(92, 184, 255, 0.16); }
   .topo .kid.hit.warn .card { stroke: var(--slow); fill: rgba(255, 194, 92, 0.14); }
+  .topo .kid.hit.refused .card { stroke: var(--down); fill: rgba(255, 93, 110, 0.14); }
   .topo .kid-wire { stroke: rgba(92, 184, 255, 0.3); }
 
   /* In and out, on the core. Two questions, so two numbers — a single rate could not say which of
@@ -1745,6 +1755,35 @@
   const totals = { in: 0, out: 0 };
 
   /**
+   * The `seq` of every delivery the map has drawn going in and has no ending for yet.
+   *
+   * A row is written the moment a delivery starts and settled when the app answers (lib/log.mjs), so
+   * a slow one — or one whose channel has steps to make first — is read here while it is still
+   * `status: null`. The watermark then moves past it and it is never offered again: the hollow dot
+   * flew, the answer arrived on the server, and this page never heard about it. The counters did,
+   * which is how it showed — a call the server counted that no row explained came out the other end
+   * as a dot of unknown outcome from the burst arithmetic below, so a delivery the app refused was
+   * drawn arriving cleanly.
+   *
+   * So a tick reaches back as far as the oldest one of these and reads it again. Everything at or
+   * under the watermark is an *update*, never a new call: only a row that has since ended is worth
+   * anything, and it is worth the ending it now has.
+   */
+  const inFlight = new Set();
+
+  /**
+   * Which picture the reads belong to.
+   *
+   * A read is three fetches deep and the timer fires every 1.2s, so pressing **Reset counts** while
+   * one is in the air used to empty everything and then have the answer to a question asked *before*
+   * the emptying land on top of it: the counters of a log that no longer exists, a watermark past
+   * rows that have been deleted, and a set of in-flight sequence numbers for deliveries nobody can
+   * read any more. So the reset moves the era on, and a read that comes back into a later one is
+   * dropped where it stands.
+   */
+  let era = 0;
+
+  /**
    * The same two numbers as the picture has them, which is not as the server has them.
    *
    * `totals` and `counts` are true the instant a tick lands — the server answered those calls and
@@ -1784,18 +1823,45 @@
   }
 
   /**
-   * A 5xx never arrived; a 4xx arrived and said no, which is not the same thing.
+   * A call that took longer than this is drawn as a slow one, whatever it answered.
    *
-   * Read from the status alone and never from `fault` — an injected outage *is* its status, and a
-   * rule with only `delayMs` is latency: that call does land, and calling it a failure here would
-   * contradict the one thing the fault card is most careful to say.
+   * The lowest hold the clock offers is a second (see `SLOW_DELAYS`), so anything at or over it is
+   * either a rule somebody made or a system genuinely labouring — and both are the thing amber is
+   * for. Under it is ordinary: a configured `latencyMs` of 200ms is a system's normal speed, not a
+   * complaint about it.
+   */
+  const SLOW_MS = 1000;
+
+  /**
+   * What a call looked like — and, where it was not ordinary, in the colour the bar already gives it.
+   *
+   * A call with nothing wrong with it is the beam's own blue, which is not a lamp and is not trying
+   * to be one. The other two are: **amber** is what the clock does to a card, **red** is what the
+   * power button does to one. A 4xx used to be amber — and amber is *held* — so a system broken with
+   * `404 Not found` and a system held for eight seconds were the same picture, which is the one
+   * thing this map exists to tell apart. Amber is time now and nothing else; red is failure and
+   * nothing else.
+   *
+   * Failure is still two different endings, and they are told apart by where the dot *stops* rather
+   * than by its colour: a 5xx (or no answer at all) never arrived and bursts partway down the wire,
+   * a 4xx arrived and said no and goes the whole way. Both are red, because from the app's side both
+   * are a call that did not do what it asked.
+   *
+   * Read from the status and the time alone, never from `fault` — an injected outage *is* its
+   * status, and a rule with only `delayMs` is latency: that call does land, and calling it a failure
+   * here would contradict the one thing the fault card is most careful to say.
    */
   const outcomeOf = (entry) =>
     // A delivery that got no answer is the one row with no status to read: nothing came back, so it
     // is drawn as the failure it is rather than left grey as though it were still in the air. No
-    // status *and* no complaint is that — a delivery the app has not answered yet. See lib/log.mjs.
-    entry.noAnswer ? 'bad' : entry.status === null ? 'pending' : entry.status >= 500 ? 'bad' : entry.status >= 400 ? 'warn' : 'ok';
-  const INK = { bad: 'var(--down)', warn: 'var(--slow)', pending: 'var(--muted)' };
+    // status *and* no complaint is that — a delivery that has not finished. See lib/log.mjs.
+    entry.noAnswer ? 'bad'
+      : entry.status === null ? 'pending'
+        : entry.status >= 500 ? 'bad'
+          : entry.status >= 400 ? 'refused'
+            : (entry.tookMs ?? 0) >= SLOW_MS ? 'warn'
+              : 'ok';
+  const INK = { bad: 'var(--down)', refused: 'var(--down)', warn: 'var(--slow)', pending: 'var(--muted)' };
   const inkFor = (outcome) => INK[outcome] ?? '';
 
   /** How long the dot takes: the call's own latency, floored so an instant one is still watchable. */
@@ -1818,7 +1884,9 @@
 
   // `pending` sits under `ok`: it is the least a group can be, and the value a group starts at, so
   // any member with an outcome of its own replaces it and a group of only in-flight ones keeps it.
-  const worse = { pending: 0, ok: 1, warn: 2, bad: 3 };
+  // `bad` is over `refused` at the top because the two differ in where the dot stops, and a group
+  // carrying one call that never arrived is a group whose dot has to say so.
+  const worse = { pending: 0, ok: 1, warn: 2, refused: 3, bad: 4 };
   const edgeIdFor = (service, inbound) => (inbound ? 'edge-in-' : 'edge-out-') + service;
 
   /** The same read backwards, because a dot in flight knows only which wire it is on. A kid wire is
@@ -1857,6 +1925,26 @@
 
   /** What each wire has waiting and what it already has in the air. */
   const wires = new Map();
+
+  /**
+   * Empty every wire, for a picture that is being started again.
+   *
+   * A wire holds a queue and beats it out one dot per `STEP`, so a burst is still leaving several
+   * seconds after the tick that brought it. **Reset counts** used to leave all of that running: the
+   * queues went on emptying into a picture whose numbers had just been set to nothing, and every one
+   * of those dots credited a call that had been deleted. What was drawn afterwards was the new run
+   * plus the tail of the old one, which is the one thing the counts on this map are for.
+   */
+  const forgetWires = () => {
+    for (const wire of wires.values()) {
+      clearInterval(wire.timer);
+      wire.timer = null;
+      wire.queue.length = 0;
+      wire.waiting = 0;
+      wire.solo = 0;
+    }
+  };
+
   const wireFor = (edgeId) => {
     const wire = wires.get(edgeId) ?? { queue: [], waiting: 0, solo: 0, timer: null };
     wires.set(edgeId, wire);
@@ -1940,7 +2028,12 @@
       }, flight);
     }
     topoPulse(edgeId, load.outcome, load.took, load.n);
-    setTimeout(() => land(edgeId, load.lands), flight);
+    // The era it left in: a dot still travelling when the counts were emptied belongs to the picture
+    // that was emptied, and crediting the new one with it is where `Reset counts` used to go wrong.
+    const asked = era;
+    setTimeout(() => {
+      if (asked === era) land(edgeId, load.lands);
+    }, flight);
   }
 
   /** A dot arriving is a number moving. Whatever it was carrying is on the picture from here — bar
@@ -1979,9 +2072,24 @@
       watermark = 0;
       primed = false;
       seen = {};
+      inFlight.clear();
     }
-    if (entries.length) watermark = entries[entries.length - 1].seq;
-    if (!entries.length && stats.seq === lastSeq) return;
+    // Where the mark stood when this tick was asked for: everything at or under it is a row this
+    // page has already seen, however far back the read reached for a delivery still in the air.
+    const watermarkAt = watermark;
+    // `Math.max` for the same reason — the newest row of a tick that reached back can be older than
+    // the mark itself.
+    if (entries.length) watermark = Math.max(watermark, entries[entries.length - 1].seq);
+    // Deliveries whose row is no longer readable. The read reaches back to the oldest of these, so
+    // the only way one is missing from what came back is that the log has rolled past it — waiting
+    // any longer is waiting for a row nobody can fetch. Not a clock: a delivery is allowed to take
+    // as long as it takes, and giving up on one because it was slow is the one reason that would be
+    // wrong. The counters still have it, and the arithmetic below draws what they know.
+    if (entries.length) for (const seq of inFlight) if (seq < entries[0].seq) inFlight.delete(seq);
+    // Nothing new *and* nothing counted. A delivery settles in place — it writes no row, so `seq`
+    // does not move — and returning on the sequence number alone would leave the totals a call short
+    // until something unrelated happened to write one.
+    if (!entries.length && stats.seq === lastSeq && stats.in === totals.in && stats.out === totals.out) return;
     lastSeq = stats.seq;
 
     totals.in = stats.in;
@@ -2001,11 +2109,27 @@
     };
 
     for (const entry of entries) {
+      // A row this page has already drawn. The only thing it can be worth is an ending it did not
+      // have then — and if it still has none, it is the same hollow dot we have already flown.
+      const known = entry.seq <= watermarkAt;
+      if (known) {
+        if (!inFlight.has(entry.seq)) continue;
+        if (entry.status === null && !entry.noAnswer) continue;
+        inFlight.delete(entry.seq);
+      }
       const outcome = outcomeOf(entry);
       const inbound = entry.direction === 'in';
+      const settled = entry.status !== null;
+      if (!known && inbound && !settled && !entry.noAnswer) inFlight.add(entry.seq);
       const bucket = entry.service + '|' + entry.direction;
-      rows.set(bucket, (rows.get(bucket) ?? 0) + 1);
-      beats.push(Date.parse(entry.at) || Date.now());
+      // Only what the *counters* have. A delivery still in the app is a row the server has not
+      // counted either (see `count` in lib/log.mjs), and one that got no answer it never will — so
+      // counting them here would make the burst arithmetic below think it had already drawn calls
+      // that nothing on the server ever added up.
+      if (settled) rows.set(bucket, (rows.get(bucket) ?? 0) + 1);
+      // The spark is calls that *happened*, one beat each: the same row read twice — going in, and
+      // again with its answer — is one call, and a delivery that never landed is none.
+      if (settled) beats.push(Date.parse(entry.at) || Date.now());
       if (!inbound) lastCall.set(entry.service, entry);
       const endpoint = inbound ? null : endpointFor(entry);
       if (endpoint) {
@@ -2017,17 +2141,26 @@
       const group = add(edgeIdFor(entry.service, inbound), outcome, entry.tookMs, 1, {
         outcome,
         took: entry.tookMs,
-        // A delivery that got no answer is on the picture but not in the counters, so its dot must
-        // not move the number either — see `land`.
-        lands: !entry.noAnswer,
+        // A dot moves the number when the server has counted what it carries, and no sooner. A
+        // delivery still in the app is not counted yet — its answer will be, and that is the dot
+        // that credits it — and one that got no answer never is. See `land`, and `count` in
+        // lib/log.mjs, which draws the same line in the same place.
+        lands: settled,
       });
       group.inbound = inbound;
       group.service = entry.service;
+      // A delivery this tick watched *go in*, as opposed to one it watched end. Only the first kind
+      // is something the app's calls can follow from — see the hand-off below.
+      if (!known) group.fresh = true;
       // Kept per endpoint, not one per group: two calls on one system in one tick share a beam but
-      // are still two different questions once that system is open.
+      // are still two different questions once that system is open — and they are asked of different
+      // calls, so each keeps its *own* worst outcome. Taking the group's would paint a call that
+      // answered 200 with the colour of the 404 beside it, which is the confusion this map is
+      // supposed to be against.
       if (endpoint && outcome !== 'bad') {
-        const kid = group.endpoints.get(endpoint.id) ?? { endpoint, n: 0 };
+        const kid = group.endpoints.get(endpoint.id) ?? { endpoint, n: 0, outcome: 'pending' };
         kid.n += 1;
+        if (worse[outcome] > worse[kid.outcome]) kid.outcome = outcome;
         group.endpoints.set(endpoint.id, kid);
       }
     }
@@ -2041,6 +2174,9 @@
         const group = add(edgeIdFor(service, inbound), 'ok', 0, missed);
         group.inbound = inbound;
         group.service = service;
+        // These are calls that have just happened — the window could only not carry them. A batch big
+        // enough to outrun it is exactly the run whose deliveries most need the hand-off below.
+        group.fresh = true;
         for (let i = 0; i < missed; i += 1) beats.push(Date.now());
       }
     }
@@ -2057,16 +2193,18 @@
        * own wire — the right two events in an impossible order.
        *
        * The log has the answer and the picture was not asking: an inbound row is opened as the
-       * delivery leaves and settled when the app answers, so it sits *before* every call it caused.
+       * delivery starts and settled when the app answers, so it sits *before* every call it caused.
        * Here that becomes a hand-off — the outbound beams leave on the same beat the core lights up
-       * on, which is the moment the delivery lands. It is an assumption, not a fact: a service with
+       * on, which is the moment the delivery lands. A group built from a delivery this tick watched
+       * *end* is not one of those: its calls have already been and gone, so only a `fresh` one is
+       * something to wait for. It is an assumption, not a fact: a service with
        * its own timers calls out for reasons that have nothing to do with what just came in. It
        * costs those calls up to a second of lateness, and buys every channel-driven world a picture
        * that runs in the order it happened.
        *
        * A tick with nothing inbound in it hands off nothing and leaves as it always did.
        */
-      const arrivals = [...groups.values()].filter((group) => group.inbound).map((group) => flightMs(group.took) * 0.9);
+      const arrivals = [...groups.values()].filter((group) => group.inbound && group.fresh).map((group) => flightMs(group.took) * 0.9);
       const handoff = arrivals.length ? Math.min(HANDOFF, Math.max(...arrivals)) : 0;
       let i = 0;
       for (const [edgeId, group] of groups) {
@@ -2079,8 +2217,8 @@
           if (openKeys.has(group.service)) {
             for (const kid of group.endpoints.values()) {
               setTimeout(() => {
-                spray(kidWire(kid.endpoint), group.outcome, 120, kid.n);
-                setTimeout(() => flashKid(kid.endpoint, group.outcome), flightMs(120) * 0.9);
+                spray(kidWire(kid.endpoint), kid.outcome, 120, kid.n);
+                setTimeout(() => flashKid(kid.endpoint, kid.outcome), flightMs(120) * 0.9);
               }, flight * 0.95);
             }
           }
@@ -2424,7 +2562,9 @@
     const stat = endpointStats.get(endpoint.id);
     reqEl.textContent = endpoint.method + ' ' + endpoint.path + '  ·  ' + endpoint.caller;
     statusEl.textContent = stat ? stat.last.status + ' · ' + stat.last.tookMs + 'ms' : '';
-    statusEl.className = stat ? (outcomeOf(stat.last) === 'ok' ? 'ok' : 'bad') : '';
+    // The status, not the dot's word for it: a 200 that took six seconds is amber on the map because
+    // amber is time there, and a green line over a call that answered fine is the right thing here.
+    statusEl.className = stat ? (stat.last.status !== null && stat.last.status < 400 ? 'ok' : 'bad') : '';
     show(stat
       ? JSON.stringify(stat.last, null, 2)
       : 'No call to ' + endpoint.method + ' ' + endpoint.path + ' in the log yet.\n\n' + endpoint.note + '\nCalled by ' + endpoint.caller + '.');
@@ -3985,6 +4125,8 @@
   // Counting from now: the server's log is the count, so emptying it is the reset — and then the
   // numbers on the picture and the numbers in `GET /__admin/requests` still agree.
   document.getElementById('topo-reset').addEventListener('click', async () => {
+    era += 1;
+    forgetWires();
     await send('DELETE', '/__admin/requests');
     totals.in = 0;
     totals.out = 0;
@@ -3992,6 +4134,7 @@
     seen = {};
     lastSeq = -1;
     watermark = 0;
+    inFlight.clear();
     lastCall.clear();
     endpointStats.clear();
     beats.length = 0;
@@ -4014,14 +4157,24 @@
   // ---- the tick ------------------------------------------------------------------------------
 
   async function readTopo() {
+    const asked = era;
     try {
       // `since` rather than a window: everything that has happened since the last tick, however
       // much that is, capped by what the server still holds. The counters cover the rest.
+      //
+      // Back as far as the oldest delivery still in the air, though, because a row is settled where
+      // it lies (lib/log.mjs) and the mark has long since moved past it: without this the map never
+      // learns how a slow delivery ended. Everything the reach brings back with it is a row already
+      // adopted, and `applyLog` drops it — see `inFlight`.
+      const since = inFlight.size ? Math.min(watermark, Math.min(...inFlight) - 1) : watermark;
       const [faultsResponse, logResponse, statsResponse] = await Promise.all([
         fetch('/__admin/faults'),
-        fetch('/__admin/requests?since=' + watermark + '&limit=400'),
+        fetch('/__admin/requests?since=' + since + '&limit=400'),
         fetch('/__admin/stats'),
       ]);
+      // The answer to a question about a picture that has since been thrown away. Nothing in it is
+      // safe to apply — not even the rules, which the reset's own tick is about to read again.
+      if (asked !== era) return;
       if (faultsResponse.ok) applyRules((await faultsResponse.json()).rules ?? []);
       if (logResponse.ok && statsResponse.ok) applyLog(await logResponse.json(), await statsResponse.json());
       drawSpark();
