@@ -547,7 +547,25 @@
     color: var(--muted);
     margin-bottom: 10px;
   }
-  label.field > span.hint { font-size: 11px; font-weight: 400; line-height: 1.45; color: var(--muted); }
+  label.field > .hint { font-size: 11px; font-weight: 400; line-height: 1.45; color: var(--muted); }
+  /* The vocabulary of an expression bar, opened on press. Chips rather than a picker, because the
+     question is usually two names held against each other — `service` and `services` — and a picker
+     shows one at a time. See `nameList` for why none of it is remembered. */
+  .names {
+    display: grid;
+    gap: 8px;
+    margin-top: 4px;
+    padding: 8px 9px 9px;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--sunk);
+  }
+  .names > div { display: flex; flex-wrap: wrap; gap: 4px; }
+  .names .what { width: 100%; font: 650 10px system-ui; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .names button { font: 400 11.5px var(--mono); padding: 2px 8px; border-radius: 20px; }
+  /* Ninety functions is a reference, not a menu: the one group that can be that long is the only one
+     that scrolls, so the two that answer "then what is it called" stay whole above it. */
+  .names > div.long { max-height: 104px; overflow-y: auto; align-content: start; }
   input, select, textarea {
     font: inherit;
     font-size: 12.5px;
@@ -1319,6 +1337,17 @@
      is a handle that stops working half way down. */
   .payloadbox { height: 300px; resize: vertical; }
   pre.out.payloadbox { max-height: none; }
+  /* The expression bar's answer is JSON, so it is laid out as JSON: `Result:` on the hint line and
+     the value in a box under it. Run on after a verb it was one wrapped grey line, which is a fine
+     shape for `true` and no shape at all for the object a lookup actually returns. The box keeps the
+     ink colour rather than the ok green — the green says the expression ran, and the label says it. */
+  .reading > pre.out { margin-top: 4px; color: var(--ink); }
+  .reading > .why { display: block; margin-top: 4px; font-weight: 400; color: var(--muted); }
+  /* The one reading that is not an answer: a name this scope does not have. `Result:` and the line
+     under the box both take the warn colour, and the value keeps the ink — `null` is a perfectly good
+     answer to a great many expressions, so the colour is the whole of what separates the two. */
+  .reading.warn > .why { color: var(--warn); }
+
   .problems { display: grid; gap: 5px; margin-bottom: 10px; }
   .problems div, .problems button { font-size: 12px; border-left: 2px solid var(--bad); padding-left: 9px; }
   .problems div.warning, .problems button.warning { border-left-color: var(--warn); }
@@ -2269,9 +2298,66 @@
     return h('label', { class: 'field' }, label, textarea, note);
   }
 
-  /** A single expression, with a button that runs it against the live world. */
+  /**
+   * What a name in this bar can be — the scope it runs in, the state it can reach, the vocabulary.
+   *
+   * `service.directory.customers` — singular — now says why it read null (see the route), and the
+   * next question anybody has is the one this answers: then what *is* it called. Every piece of it
+   * was already on the wire. `/__admin/config/schema` has served `scope`, `channelScope` and all
+   * ninety `functions` since before this bar existed and no page drew a line of any of it, and the
+   * reachable paths are in the config this page is already holding. So this composes nothing and
+   * guesses nothing: it is the list, and clicking a name puts it at the cursor.
+   *
+   * Opened on press, closed the same way, remembered nowhere. A list you read once and click once is
+   * not a state worth keeping — and keeping it would park a reference panel between every later bar
+   * and its answer, which is the cost the sections upstairs were just relieved of.
+   */
+  function nameList(options, insert) {
+    const schema = state.schema ?? {};
+    const chip = (label, hint, text) =>
+      h('button', { class: 'quiet tiny', type: 'button', title: hint || '', onclick: () => insert(text ?? label) }, label);
+    const group = (what, chips) =>
+      (chips.length ? h('div', { class: chips.length > 20 ? 'long' : null }, h('span', { class: 'what' }, what), ...chips) : null);
+
+    // Where a lookup can actually land, read off the config in memory: a service's collections, then
+    // whatever else its seed holds — `defaultBalance` and `provisionUnknownAccounts` are as readable
+    // as the rosters, and are the settings a document most often bends around. A key some run has
+    // added since is not offered, because the document is what this page knows.
+    const paths = [];
+    const put = (path, hint) => { if (!paths.some((entry) => entry.path === path)) paths.push({ path, hint }); };
+    for (const service of state.config.services ?? []) {
+      const mine = options.service === service.key;
+      for (const collection of service.collections ?? []) {
+        const at = collection.at ?? collection.key;
+        if (!at) continue;
+        // A service's own state has two names, and inside its own endpoints the short one is the one
+        // to write: `state.customers` names no service, so it keeps meaning this one after the card is
+        // renamed. That lane is offered the short form and not the long form of the same thing.
+        if (mine) put(`state.${at}`, `${collection.label ?? collection.key} — this service's own`);
+        else put(`services.${service.key}.${at}`, `${service.name} — ${collection.label ?? collection.key}`);
+      }
+      for (const key of Object.keys(service.seed ?? {})) {
+        if (mine) put(`state.${key}`, 'from this service’s seed');
+        else put(`services.${service.key}.${key}`, `${service.name} — from the seed`);
+      }
+    }
+
+    return h(
+      'div',
+      { class: 'names' },
+      group('in scope', ((options.channel ? schema.channelScope : schema.scope) ?? []).map((entry) => chip(entry.name, entry.hint))),
+      group('the world', paths.map((entry) => chip(entry.path, entry.hint))),
+      // With their parens, and the cursor left between them: what you type next is the argument.
+      group('functions', (schema.functions ?? []).map((name) => chip(name, '', name + '()'))),
+    );
+  }
+
+  /** A single expression, with a button that runs it against the live world, and a list of the names
+   *  it knows. */
   function expression(label, value, onChange, options = {}) {
-    const out = h('span', { class: 'hint' }, options.hint ?? '');
+    // A `div`, not a `span`: what it holds when the bar has been run is a `pre`, and a block inside
+    // phrasing content is a nesting the parser is entitled to undo.
+    const out = h('div', { class: 'hint' }, options.hint ?? '');
     // A function or a value, so a caller whose scope fills in later can hand over the reading of it.
     const answersNow = () => (typeof options.values === 'function' ? options.values() : options.values);
     const input = h('input', {
@@ -2280,6 +2366,20 @@
       placeholder: options.placeholder ?? 'body.something == "value"',
       oninput: (event) => onChange(event.target.value),
     });
+
+    /** A name from the list, at the cursor — over the selection if there is one, the way typing is. */
+    const insert = (text) => {
+      const at = input.selectionStart ?? input.value.length;
+      const to = input.selectionEnd ?? at;
+      input.value = input.value.slice(0, at) + text + input.value.slice(to);
+      const caret = at + text.length - (text.endsWith('()') ? 1 : 0);
+      input.focus();
+      input.setSelectionRange(caret, caret);
+      // Last, and after the focus: a caller that redraws on this would otherwise do it around a box
+      // that had not been given the cursor yet.
+      onChange(input.value);
+    };
+
     const run = h(
       'button',
       {
@@ -2304,11 +2404,17 @@
               ...(options.channel ? { channel: options.channel } : {}),
             });
             // `text` rather than the parsed value: see the route. A marked decimal has already lost
-            // its scale by the time `result.value` is a number in this page.
-            out.textContent = result.ok
-              ? 'gives ' + (result.text ?? JSON.stringify(result.value)) + (result.note ? '  \u2014 ' + result.note : '')
-              : 'error: ' + result.error;
-            out.className = result.ok ? 'hint ok' : 'hint bad';
+            // its scale by the time `result.value` is a number in this page — and the indenting is
+            // the route's too, for the same reason, so the fallback here indents to match.
+            if (result.ok) {
+              clear(out).append('Result:', h('pre', { class: 'out' }, result.text ?? JSON.stringify(result.value, null, 2)));
+              if (result.note) out.append(h('span', { class: 'why' }, result.note));
+            } else {
+              out.textContent = 'error: ' + result.error;
+            }
+            // An unknown name is not an answer: `null` in the ok green, for an expression whose
+            // leading name does not exist, is the page agreeing with a typo. See the route.
+            out.className = result.ok ? (result.unknown?.length ? 'hint reading warn' : 'hint reading ok') : 'hint bad';
           } catch (e) {
             out.textContent = e.message;
             out.className = 'hint bad';
@@ -2317,7 +2423,27 @@
       },
       'Run',
     );
-    return h('label', { class: 'field' }, label, h('div', { style: { display: 'flex', gap: '6px' } }, input, run), out);
+
+    // Built on the first press rather than with the bar: a rules card is five of these bars, and
+    // ninety function chips apiece is DOM nobody has asked to see.
+    let panel = null;
+    const names = h(
+      'button',
+      {
+        class: 'quiet tiny',
+        type: 'button',
+        title: 'the names this expression can read',
+        onclick: () => {
+          if (!panel) field.append((panel = nameList(options, insert)));
+          else panel.hidden = !panel.hidden;
+          names.classList.toggle('on', !panel.hidden);
+        },
+      },
+      'Names',
+    );
+
+    const field = h('label', { class: 'field' }, label, h('div', { style: { display: 'flex', gap: '6px' } }, input, run, names), out);
+    return field;
   }
 
   /**

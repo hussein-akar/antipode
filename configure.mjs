@@ -22,7 +22,7 @@ import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
 import { checkEncoding, deliver } from './lib/channels.mjs';
 import { catalogue } from './lib/behaviors.mjs';
 import { inventorCatalogue } from './lib/invent.mjs';
-import { lazyFunctions, render, run } from './lib/expr.mjs';
+import { lazyFunctions, render, roots, run } from './lib/expr.mjs';
 import { standardFunctions } from './lib/functions.mjs';
 import { encodeJson, marked } from './lib/money.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
@@ -638,6 +638,12 @@ export const adminRoutes = [
    * Writing `filter(state.customers, it.lastName == body.lastName)` into a form field and finding out
    * whether it means anything on the next real request is the slow way to learn this language. This
    * is the fast way, and it reads the *live* state, so what it prints is what the endpoint would see.
+   *
+   * It also says when a name is not a name. `run` answers undefined for a lookup that finds nothing
+   * and that renders as null, which is right on a live request and useless here: the failure this bar
+   * exists to catch — `service.directory.customers`, singular — is indistinguishable from a lookup
+   * that legitimately came up empty. So the roots an expression reads are held against the scope this
+   * built, and one that is in neither is said out loud, with what *is* in scope beside it.
    */
   {
     method: 'POST',
@@ -647,46 +653,99 @@ export const adminRoutes = [
       if (!source.trim()) return text(400, 'POST /__admin/config/expression expects {"expression": "..."}');
       const live = config();
       const services = Object.fromEntries(live.services.map((service) => [service.key, storeFor(service.key).read()]));
+      const channelKey = body?.channel ? String(body.channel) : null;
+      // Ordered the way it is read back: the lane's own names first, the world both lanes share last.
+      // `Object.keys` is what answers "what is in scope" below, so the order this is written in is the
+      // order somebody who mistyped one gets read to them.
       const scope = {
         ...standardFunctions,
-        body: body?.body ?? {},
-        params: body?.params ?? {},
-        query: body?.query ?? {},
-        headers: body?.headers ?? {},
-        key: body?.key ?? null,
-        state: body?.service ? (services[body.service] ?? {}) : {},
-        services,
-        core: live.core,
-        // Only when you are testing a channel. `values` is *also* a standard function — values({a:1})
-        // is [1] — and a scope key spread after the functions shadows it for good. An endpoint scope
-        // has no `values` key, so the function works there and used to fail here, which made the one
-        // tool for checking an expression the one place that expression could not be checked. Nothing
-        // regresses for a channel: unpassed, `values.amount` reads undefined off the function, which
-        // is the same undefined the old empty object gave.
+        // A request's names, and only when this *is* a request. A delivery has no body, no params and
+        // no path — `base` in lib/channels.mjs is the whole of what a channel renders in — so leaving
+        // these in scope for a channel would make this bar the one place `body.orderId` in a channel
+        // document looks fine, when on the wire it is a silent null. Which is the exact failure the
+        // answer below exists to name.
+        ...(channelKey
+          ? {}
+          : {
+              body: body?.body ?? {},
+              params: body?.params ?? {},
+              query: body?.query ?? {},
+              headers: body?.headers ?? {},
+              key: body?.key ?? null,
+              state: body?.service ? (services[body.service] ?? {}) : {},
+              // Advertised by `/__admin/config/schema` since there were rules to write, and never
+              // actually here — which nothing noticed while an absent name was indistinguishable
+              // from one that read null. First sighting, the way the engine counts it.
+              attempt: Number(body?.attempt ?? 1),
+            }),
+        // `values` is *also* a standard function — values({a:1}) is [1] — and a scope key spread
+        // after the functions shadows it for good. An endpoint scope has no `values` key, so the
+        // function works there and used to fail here, which made the one tool for checking an
+        // expression the one place that expression could not be checked. Nothing regresses for a
+        // channel: unpassed, `values.amount` reads undefined off the function, which is the same
+        // undefined the old empty object gave.
         ...(body?.values ? { values: body.values } : {}),
         // The names a *delivery* has and nothing else does. `service` above puts one system's state
         // in scope; this is the same courtesy for the other lane, and without it half the expressions
         // in a channel body — `pad(1000 + i, 6)`, `n`, `seed` — fail in the one tool for checking an
         // expression, for a reason that has nothing to do with the expression. Delivery zero of a run
         // of one: a bar that claimed a run of two hundred would still only be showing you the first.
-        ...(body?.channel ? deliveryScope(live, String(body.channel)) : {}),
+        ...(channelKey ? deliveryScope(live, channelKey) : {}),
+        // Both lanes, and last: every configured world is reachable from a delivery and from a
+        // request, and neither is the name somebody came here to check.
+        services,
+        core: live.core,
       };
+
+      // What this scope offers, read off the scope rather than written down again: a list typed here
+      // would be the same drift `/__admin/config/schema` exists to stop one level up, and the ninety
+      // functions in front of the names are not what somebody who mistyped `services` needs read back.
+      const offers = Object.keys(scope).filter((name) => typeof scope[name] !== 'function');
+      // A root name that is not in scope reads as undefined, which renders as null — right on a live
+      // request, and the whole problem here: `service.directory.customers`, singular, every letter of
+      // it plausible, answers `gives null` in the one tool built to catch that. See `roots`.
+      const unknown = roots(source).filter((name) => !(name in scope));
+      // Except the ones a step would have bound. A channel with `request.steps` renders its body with
+      // each step's answer under its `as`, so `slot.body.storageKey` is a name the document is right
+      // to read and this bar — which sends nothing and runs no step — has nothing to put there. That
+      // is a different sentence from "no such name", and saying the wrong one would send somebody
+      // looking for a typo in a name that is correct.
+      const steps = channelKey
+        ? (live.channels.find((candidate) => candidate.key === channelKey)?.request?.steps ?? []).map((step) => step.as).filter(Boolean)
+        : [];
+      const pending = unknown.filter((name) => steps.includes(name));
+      const nowhere = unknown.filter((name) => !steps.includes(name));
+      const quoted = (names) => names.map((name) => `'${name}'`).join(' or ');
       try {
         const value = source.includes('{{') ? render(source, scope) : run(source, scope);
-        const text = encodeJson(value === undefined ? null : value);
+        // Indented, and `encodeJson` takes `space` for exactly this kind of caller — see lib/money.mjs.
+        // The only reader of this field is a person looking at the designer's expression bar, and an
+        // object of nine fields on one line is not a reading of anything. What has to match a
+        // delivery is the unquoting below, not the whitespace.
+        const text = encodeJson(value === undefined ? null : value, 2);
+        const notes = [
+          nowhere.length ? `nothing here is called ${quoted(nowhere)}; in scope: ${offers.join(', ')}` : null,
+          pending.length ? `${quoted(pending)} is a step's answer — the bar runs no steps, so it has nothing there` : null,
+          // The one way that text can still be unreadable, said where somebody is looking at it: a
+          // decimal concatenated into a string keeps its marker, because a marker is only unquoted
+          // when it is the whole value. See `marked` in lib/money.mjs.
+          marked(text) ? 'a decimal joined onto a string keeps its marker — the wire gets this text as it stands' : null,
+        ].filter(Boolean);
         return json(200, {
           ok: true,
           value: value === undefined ? null : value,
           // The same value as the **text a delivery would carry**, and the reason is the one the
           // channel preview's `documents` exists for: `decimal(amount(cents('1250.00')))` is a marked
           // string that this server's JSON writer unquotes into `1250.00`, which a reader then parses
-          // into `1250` and prints back. A bar that answered `gives 1250` for the sandwich the whole
+          // into `1250` and prints back. A bar that answered `1250` for the sandwich the whole
           // money vocabulary is built around would be teaching the trap it exists to catch.
           text,
-          // The one way that text can still be unreadable, said where somebody is looking at it: a
-          // decimal concatenated into a string keeps its marker, because a marker is only unquoted
-          // when it is the whole value. See `marked` in lib/money.mjs.
-          ...(marked(text) ? { note: 'a decimal joined onto a string keeps its marker — the wire gets this text as it stands' } : {}),
+          // Everything worth saying about an answer that parsed and ran. One line rather than a
+          // field per case, because it is read in a six-inch strip under an input.
+          ...(notes.length ? { note: notes.join('; ') } : {}),
+          // The names, as names, so a reader can say it differently — and so the designer can colour
+          // the reading as the mistake it is rather than as an answer.
+          ...(unknown.length ? { unknown } : {}),
           type: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value,
         });
       } catch (e) {
