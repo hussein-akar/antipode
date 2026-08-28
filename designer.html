@@ -298,8 +298,8 @@
 
      Masked rather than set as a background, so the glyph is whatever colour the button already is —
      `--ink-2`, `--ink` on hover, `--faint` disabled — instead of a data URI written once per state
-     and again for the dark palette. Same reasoning as the caret two hundred lines down: drawn,
-     because `✎` renders at three different weights on the three platforms this is opened on. */
+     and again for the dark palette. Drawn rather than typed, because `✎` renders at three different
+     weights on the three platforms this is opened on. */
   button.icon { padding: 0; width: 26px; height: 24px; display: inline-grid; place-items: center; flex: none; }
   button.icon > i { width: 13px; height: 13px; background: currentColor; }
   button.icon > i.pencil {
@@ -910,8 +910,6 @@
     border-radius: var(--r-xl);
     box-shadow: none;
   }
-  .panel-body > .sect > summary { border-radius: var(--r-xl); padding-inline: 16px; }
-  .panel-body > .sect[open] > summary,
   .panel-body > .sect > .head { border-radius: var(--r-xl) var(--r-xl) 0 0; padding-inline: 16px; }
   .panel-body > .sect > .sect-body { padding-inline: 16px; }
   /* The two things that are cards in their own right — a toggle and a codebox — are a band's width
@@ -939,23 +937,17 @@
   }
   .blank-mark::after { content: ''; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--faint); }
 
-  /* A named group of the panel, foldable — a seed state is ten rows of JSON and the reason you
-     opened the service is usually not that. What is folded is remembered per card, so a redraw on
-     the next keystroke does not undo it. */
+  /* A named group of the panel. Nothing here folds: see `listBox`. */
   .sect {
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
     background: var(--card);
     box-shadow: var(--sh-1);
   }
-  /* Two kinds of group wear the same head: one that folds, whose head is a `summary` you press, and
-     one that does not, whose head is a `div` that says what the group is. Folding is for a list that
-     grows — endpoints, collections, a seed — where a long one gets in the way of what is under it.
-     Settings do not grow: `Kind` is one picker today and one picker tomorrow, and a caret on it
-     offers to hide two lines and asks you to decide something that has no answer. */
-  .sect > summary,
+  /* Every group wears the same head — a band that says what the group is, and on the ones that
+     hold a list, how long it is and the pencil that opens it wider. It is a label, not a control:
+     there is nothing to press it for, so nothing about it invites a press. */
   .sect > .head {
-    list-style: none;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -963,31 +955,11 @@
     font-size: 12.5px;
     font-weight: 650;
     user-select: none;
-    border-radius: var(--r-lg);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    border-bottom: 1px solid var(--line-soft);
   }
-  .sect > summary { cursor: pointer; }
-  .sect > summary::-webkit-details-marker { display: none; }
-  .sect > summary:hover { background: var(--sunk); }
-  .sect[open] > summary,
-  .sect > .head { border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 1px solid var(--line-soft); }
-  /* Drawn rather than typed: the triangle glyphs render at wildly different weights across the
-     three platforms this is opened on, and at 8px that is the difference between a caret and a
-     full stop. */
-  .sect > summary .caret {
-    flex: none;
-    width: 0;
-    height: 0;
-    margin: 0 1px 0 3px;
-    border-left: 5px solid var(--faint);
-    border-top: 4px solid transparent;
-    border-bottom: 4px solid transparent;
-    transition: transform .14s ease;
-  }
-  .sect[open] > summary .caret { transform: rotate(90deg); }
-  .sect > summary .grow,
   .sect > .head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sect > summary .count { font: 500 10.5px var(--mono); color: var(--muted); background: var(--sunk); border: 1px solid var(--line); border-radius: 20px; padding: 1px 7px; }
-  .sect[open] > summary .count { background: var(--card); }
+  .sect > .head .count { font: 500 10.5px var(--mono); color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 1px 7px; }
   .sect > .sect-body { padding: 11px; display: grid; gap: 9px; }
   .sect > .sect-body.end { justify-items: end; }
   /* The grid's own `gap` is already the 9px this row asks for on its own, and both together read as
@@ -2673,41 +2645,32 @@
   const pathText = (path) => (path.length ? path.map((step) => (typeof step === 'number' ? `[${step}]` : step)).join('.').replace(/\.\[/g, '[') : 'the whole body');
 
   /**
-   * A named group of the panel, foldable.
+   * A named group of the panel: what it holds, how many, and the way into it.
    *
-   * The panel is one column and its contents are not one length: a seed state is ten rows of JSON, a
-   * form is a list, and the reason you opened the service is usually neither. Folding is remembered
-   * per card rather than per title, because every keystroke rebuilds this panel and a section that
-   * sprang open on each one would be worse than no folding at all.
+   * It used to fold, and the fold was remembered per card so the next keystroke did not spring it
+   * open again. What that bought was a way past a long section to reach the one under it; what it
+   * cost was a panel whose shape depended on something you pressed on another card a week ago,
+   * quietly hiding the one row you came back to look at. Nothing here is long enough to be worth
+   * that: a channel is four sections of four lines. So a group is open, always, and its head is a
+   * label with a count and a pencil on it rather than a control.
    */
-  const folded = new Set();
-
-  const listBox = (title, children, onAdd, addLabel, count, onOpen) => {
-    const { kind, key } = state.selection ?? {};
-    const id = `${kind ?? '-'}:${key ?? '-'}:${title}`;
-    return h(
-      'details',
-      {
-        class: 'sect',
-        open: !folded.has(id),
-        ontoggle: (event) => { if (event.target.open) folded.delete(id); else folded.add(id); },
-      },
+  const listBox = (title, children, onAdd, addLabel, count, onOpen) =>
+    h(
+      'div',
+      { class: 'sect' },
       h(
-        'summary',
-        {},
-        h('i', { class: 'caret' }),
+        'div',
+        { class: 'head' },
         h('span', { class: 'grow' }, title),
         count === undefined || count === null ? null : h('span', { class: 'count' }, count),
-        // One button, and only the one that acts on the whole section. Inside a `summary`, a click
-        // is the fold gesture until something says otherwise — which is what the two `stopPropagation`
-        // calls are for, here and on the add below.
+        // One button, and only the one that acts on the whole section.
         onOpen
           ? h('button', {
               class: 'quiet tiny icon',
               type: 'button',
               title: 'Edit',
               'aria-label': 'Edit',
-              onclick: (event) => { event.preventDefault(); event.stopPropagation(); onOpen(); },
+              onclick: () => onOpen(),
             }, h('i', { class: 'pencil' }))
           : null,
       ),
@@ -2727,21 +2690,20 @@
               h('button', {
                 class: 'quiet tiny',
                 type: 'button',
-                onclick: (event) => { event.preventDefault(); event.stopPropagation(); onAdd(); },
+                onclick: () => onAdd(),
               }, addLabel ?? '+ Add'),
             )
           : null,
       ),
     );
-  };
 
   /**
-   * A group that does not fold: a setting is not a list.
+   * A group with nothing to count and nowhere else to go: a setting is not a list.
    *
    * `listBox` is for the things a config accumulates — endpoints, collections, the keys of a seed —
-   * and folding one is how you get past it to the next. `Kind`, `Where it sends`, `Response` and
-   * the rest are the same two or three controls in every config ever written, so a caret on them
-   * hides nothing worth hiding and leaves a state to remember for no reason.
+   * which have a length worth saying and a wider place to be edited. `Kind`, `Where it sends`,
+   * `Response` and the rest are the same two or three controls in every config ever written, so
+   * they wear the same band with none of that on it.
    */
   const fixedBox = (title, children, options = {}) =>
     h(
@@ -5481,8 +5443,8 @@
        * above them — the fields, a random uuid, the form's own answers — and all three sat in rows
        * of the same weight as the four that genuinely have to be answered. Seven boxes with nothing
        * separating the necessary from the optional is the whole of what made this drawer hard to
-       * read cold. A band rather than a fold, because folding here is for the things a config
-       * accumulates and a setting is not a list — see `fixedBox`.
+       * read cold. A band with nothing to count and nowhere else to go, because the ways into a
+       * `listBox` are for the things a config accumulates and a setting is not a list.
        *
        * The title says the rule that holds for all three rather than the occasion for breaking it.
        * `When the defaults are wrong` named a moment — and to know you were in it you had to
@@ -6684,8 +6646,9 @@
   /**
    * Clauses the author asked to see as text.
    *
-   * Keyed the way `folded` keys a section, and for the same reason: a table that sprang back into a
-   * table the moment you asked for the string would not be an escape hatch, it would be an argument.
+   * Held outside the config, per clause, because every keystroke rebuilds this drawer: a table that
+   * sprang back into a table the moment you asked for the string would not be an escape hatch, it
+   * would be an argument.
    */
   const written = new Set();
 
