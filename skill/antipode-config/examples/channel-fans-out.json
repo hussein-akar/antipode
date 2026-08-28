@@ -1,0 +1,131 @@
+{
+  "transports": [
+    {
+      "key": "events",
+      "kind": "sns",
+      "endpoint": "http://localstack:4566",
+      "region": "eu-west-1",
+      "accountId": "000000000000",
+      "accessKeyId": "",
+      "secretAccessKey": "",
+      "sessionToken": "",
+      "subject": ""
+    }
+  ],
+  "channels": [
+    {
+      "key": "order-events",
+      "name": "Order events",
+      "sub": "SNS · fan-out",
+      "enabled": true,
+      "kind": "sns",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 929
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "$let": {
+            "roster": "{{ services.directory.customers }}",
+            "customer": "{{ len(roster) == 0 ? null : roster[i % len(roster)] }}"
+          },
+          "$in": {
+            "eventId": "{{ uuid() }}",
+            "type": "{{ values.type }}",
+            "orderReference": "{{ values.orderReference }}",
+            "customerId": "{{ customer == null ? null : customer.customerId }}",
+            "legalEntity": "{{ customer == null ? null : customer.legalEntity }}",
+            "amount": "{{ decimal(amount(cents(values.amount))) }}",
+            "currency": "EUR",
+            "occurredAt": "{{ now() }}"
+          }
+        },
+        "asset": null,
+        "parts": [],
+        "steps": []
+      },
+      "destination": {
+        "transport": "events",
+        "target": "myservice.orders.events",
+        "key": "{{ values.orderReference }}",
+        "format": "json",
+        "keyFormat": "string",
+        "contentType": null,
+        "headers": {
+          "__TypeId__": "{{ values.type }}"
+        },
+        "schema": null,
+        "framing": null
+      },
+      "fields": [
+        {
+          "name": "type",
+          "label": "type",
+          "type": "select",
+          "options": [
+            {
+              "value": "ORDER_PLACED",
+              "label": "ORDER_PLACED"
+            },
+            {
+              "value": "ORDER_AMENDED",
+              "label": "ORDER_AMENDED"
+            },
+            {
+              "value": "ORDER_CANCELLED",
+              "label": "ORDER_CANCELLED"
+            }
+          ],
+          "default": "ORDER_PLACED",
+          "hint": "goes out as the __TypeId__ attribute too, which is what a subscription filter policy matches on",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "orderReference",
+          "label": "order reference",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one per delivery",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "PO"
+            }
+          }
+        },
+        {
+          "name": "amount",
+          "label": "amount",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one between 250.00 and 15000.00",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "amount",
+            "args": {
+              "min": 250,
+              "max": 15000
+            }
+          }
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    }
+  ]
+}

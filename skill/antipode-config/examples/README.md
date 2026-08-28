@@ -1,4 +1,4 @@
-# Eight configs that already work
+# Nine configs that already work
 
 Every file here is lifted verbatim out of a world that runs — the `reference` preset — rather than
 written to illustrate a point. That matters more than it sounds: config that has never been loaded
@@ -25,6 +25,7 @@ curl -X POST localhost:8090/__admin/config/presets/reference/apply   # and then 
 | `channel-drawn-from-state.json` | a delivery has to name somebody who genuinely exists |
 | `channel-on-a-schema.json` | the consumer does not read JSON — Avro or Protobuf behind a registry id |
 | `channel-on-a-queue.json` | the listener is on SQS, and the order two messages arrive in matters |
+| `channel-fans-out.json` | the app publishes to an SNS topic, or subscribes to one |
 | `channel-carries-a-file.json` | a delivery has to carry an actual file, not a description of one |
 
 ---
@@ -186,6 +187,33 @@ What to take from it:
   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are read from the server's environment instead, and
   `validate` warns when a secret is written in. A local stand-in takes anything.
 - **`headers` become message attributes** — `__TypeId__` here, the same hint a Kafka record carries.
+
+## `channel-fans-out.json` — one publish, every subscriber
+
+Order events go out on **SNS**. It is the AWS shape of what a Kafka topic does, and it is the same
+config as the queue beside it with three fields changed — which is exactly why it is worth reading
+next to `channel-on-a-queue.json` rather than instead of it.
+
+What to take from it:
+
+- **`kind: "sns"`, and `target` is a topic *name*.** The ARN is assembled from the transport's
+  `region` and `accountId`; a full `arn:aws:sns:…` is taken as one. An ARN names its own region and
+  that name wins over the transport's, because publishing an `eu-west-1` topic at the `us-east-1`
+  endpoint is a `NotFound` about a topic that plainly exists.
+- **`headers` become message attributes, and on SNS that is not decoration.** A subscription's filter
+  policy matches on them, so `__TypeId__` here decides which subscribers see the message at all.
+  Templating it off a field — `"{{ values.type }}"` — is what makes one channel exercise every branch
+  of a filter policy.
+- **There is no `protocol` field.** SQS grew a JSON API and SNS never did, so the choice would have
+  one option. The transport carries `subject` instead, which only an email subscription shows.
+- **`published: true` does not mean anything was subscribed.** SNS accepts a publish to a topic with
+  no subscriptions and answers with a message id. That is the service working as designed and the
+  commonest reason a delivery "went" and nothing happened — `lib/amqp.mjs` can report `routed`
+  because an exchange knows; there is no equivalent answer here.
+- **Pick the kind from what the app is bound to.** A queue *fed* by a topic is still an `sqs` channel:
+  what the listener reads is the queue, and publishing to the topic instead only arrives if a real
+  subscription carries it. Use `sns` when the app is the subscriber, or when the fan-out is the thing
+  under test.
 
 ---
 

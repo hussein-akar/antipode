@@ -32,6 +32,7 @@ import { DATABASE_ENGINES, SSL_MODES } from './lib/database.mjs';
 import {
   HTTP_METHODS,
   CHANNEL_KINDS,
+  KINDS,
   TRANSPORT_KINDS,
   SENDABLE_KINDS,
   blankConfig,
@@ -97,6 +98,10 @@ const missing = (what) => {
 const schema = () =>
   json(200, {
     methods: HTTP_METHODS,
+    // The whole table, so a reader gets the label and the destination word with the value rather
+    // than holding its own idea of either. The three lists below are still served because they are
+    // what the designer's pickers iterate, and all three are derived from this one.
+    kinds: KINDS,
     transportKinds: TRANSPORT_KINDS,
     // The subset a channel or an emit can actually deliver over. The rest are connection detail for
     // a behaviour pack — see TRANSPORT_KINDS in lib/config.mjs for why both lists exist.

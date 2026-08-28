@@ -2014,7 +2014,7 @@
         onpointerdown: startDrag,
         onclick: () => { if (!cameFromDrag()) select('channel', channel.key); },
       },
-      h('span', { class: 'tag' }, channel.kind),
+      h('span', { class: 'tag' }, channel.adhoc ? 'ad hoc' : labelOf(channel.kind)),
       h('b', {}, channel.name),
       h('span', {}, channel.sub || channel.key),
     );
@@ -3290,7 +3290,7 @@
 
     tree.append(h('div', { class: 'subhead' }, 'channels'));
     if (!state.config.channels.length) tree.append(h('div', { class: 'empty' }, 'None yet'));
-    state.config.channels.forEach((channel) => tree.append(row('channel', channel, channel.adhoc ? 'ad hoc' : channel.kind, 'in')));
+    state.config.channels.forEach((channel) => tree.append(row('channel', channel, channel.adhoc ? 'ad hoc' : labelOf(channel.kind), 'in')));
 
     tree.append(h('div', { class: 'subhead' }, 'services'));
     if (!state.config.services.length) tree.append(h('div', { class: 'empty' }, 'None yet'));
@@ -3310,7 +3310,7 @@
           { 'aria-current': selected('transport', transport.key) ? 'true' : null, onclick: () => select('transport', transport.key) },
           h('i', { class: 'dot plain' }),
           h('span', { class: 'name' }, transport.key),
-          h('small', {}, transport.kind),
+          h('small', {}, labelOf(transport.kind)),
         ),
       ),
     );
@@ -3530,6 +3530,20 @@
     };
   }
 
+  /**
+   * What a kind is *called*, as against what it is spelled.
+   *
+   * The value in the document stays lowercase — it is a discriminator, an object key and a `case`,
+   * not a name — and every surface a person reads was showing it raw, so a queue on RabbitMQ said
+   * `amqp` and a topic said `sns`. The table is the server's (`KINDS` in lib/config.mjs), served
+   * with the rest of the vocabulary, so a kind added there is labelled here without this file
+   * learning anything. An unknown kind falls back to its own spelling rather than to nothing.
+   */
+  const labelOf = (kind) => (state.schema.kinds ?? []).find((one) => one.value === kind)?.label ?? String(kind ?? '');
+  /** `topic`, `queue`, or null for a wire whose channel names its own URL. This was written out as
+   *  `kind === 'kafka' ? 'topic' : 'queue'` in two places, which was true until SNS. */
+  const destinationWord = (kind) => (state.schema.kinds ?? []).find((one) => one.value === kind)?.destination ?? 'destination';
+
   const TRANSPORT_SETTINGS = {
     kafka: [['brokers', 'host:port. One is enough: this produces to whichever broker it connects to.']],
     amqp: [
@@ -3551,6 +3565,16 @@
       ['sessionToken', 'only for temporary credentials'],
       ['protocol', 'json is what every current SDK sends; query for an older stand-in that wants form fields'],
       ['delaySeconds', "SQS's own delivery delay, before a consumer can see the message. 0 is off"],
+    ],
+    // No `protocol`: SNS never grew a second wire, so a picker there could only be set wrong.
+    sns: [
+      ['endpoint', 'http://localstack:4566. Empty means real AWS, whose host comes from the region'],
+      ['region', 'the region to sign for. A real ARN names its own and that one wins'],
+      ['accountId', 'the account a bare topic name lives in'],
+      ['accessKeyId', 'blank reads AWS_ACCESS_KEY_ID from the environment'],
+      ['secretAccessKey', 'blank reads AWS_SECRET_ACCESS_KEY from the environment'],
+      ['sessionToken', 'only for temporary credentials'],
+      ['subject', 'what an email subscription shows. Nothing else reads it — leave it blank'],
     ],
     s3: [['connect', 'host:port to connect to, when the signed URL names one this container cannot reach']],
     http: [['timeoutMs', 'how long to wait for an answer']],
@@ -3668,7 +3692,7 @@
         mono: true,
         onName: (value) => { transport.key = slug(value, transport.key); state.selection.key = transport.key; commit(false); },
         sub: 'what a channel or an emit names it by',
-        keys: [keyChip(transport.kind)],
+        keys: [keyChip(labelOf(transport.kind))],
       }),
       body: [
         // The kinds nothing can publish down are labelled rather than hidden: a pack reads a postgres
@@ -3685,7 +3709,9 @@
             transport.kind,
             (state.schema.transportKinds ?? []).map((kind) => ({
               value: kind,
-              label: (state.schema.sendableKinds ?? []).includes(kind) ? kind : kind + ' \u2014 for a pack to read, not to send down',
+              label: (state.schema.sendableKinds ?? []).includes(kind)
+                ? labelOf(kind)
+                : labelOf(kind) + ' \u2014 for a pack to read, not to send down',
             })),
             (value) => {
               transport.kind = value;
@@ -4149,8 +4175,8 @@
           ['sends', channel.request.contentType],
         ]
       : [
-          ['transport', spec.transport ?? 'the default ' + channel.kind + ' transport'],
-          [channel.kind === 'kafka' ? 'topic' : 'queue', spec.target || 'nowhere yet'],
+          ['transport', spec.transport ?? 'the default ' + labelOf(channel.kind) + ' transport'],
+          [destinationWord(channel.kind), spec.target || 'nowhere yet'],
           ...(spec.key ? [['key', spec.key]] : []),
           ['body', spec.format ?? 'json'],
           ...(spec.schema ? [['schema', spec.schema]] : []),
@@ -4162,7 +4188,7 @@
       [h('div', { class: 'fieldsum facts' }, ...facts.map(([name, said]) => sumItem(name, said)))],
       null,
       null,
-      channel.kind,
+      labelOf(channel.kind),
       open,
     );
   }
@@ -4485,7 +4511,13 @@
   function channelWayInPane(channel, redraw) {
     const transports = [{ value: null, label: 'default for this kind' }, ...state.config.transports.map((transport) => transport.key)];
     const out = [
-      picker('Kind', channel.kind, state.schema.channelKinds, (value) => { channel.kind = value; redraw(true); }, { hint: 'the wire it goes down' }),
+      picker(
+        'Kind',
+        channel.kind,
+        (state.schema.channelKinds ?? []).map((kind) => ({ value: kind, label: labelOf(kind) })),
+        (value) => { channel.kind = value; redraw(true); },
+        { hint: 'the wire it goes down' },
+      ),
     ];
 
     if (channel.kind === 'http') {
@@ -4514,7 +4546,7 @@
         'div',
         { class: 'grid2' },
         picker('Transport', channel.destination.transport, transports, (value) => { channel.destination.transport = value; commit(false); }, { mono: true }),
-        field(channel.kind === 'kafka' ? 'topic' : 'queue', channel.destination.target, (value) => { channel.destination.target = value; commit(false); }, { mono: true }),
+        field(destinationWord(channel.kind), channel.destination.target, (value) => { channel.destination.target = value; commit(false); }, { mono: true }),
       ),
       field('Message key', channel.destination.key ?? '', (value) => { channel.destination.key = value || null; commit(false); }, {
         mono: true,

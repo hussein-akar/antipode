@@ -166,7 +166,7 @@ Two keys this file does not otherwise cover, so you recognise them rather than i
 - **`transports`** names the brokers, buckets and registries a channel reaches. Deployment detail
   rather than anything readable from a call site, so the *values* are hand-configured — but which
   entries have to exist is decided by what you generate, and there are three kinds of entry:
-  one to **publish down** (a `kafka`/`amqp`/`sqs` channel names it — Phase 2.5), one to **connect to**
+  one to **publish down** (a `kafka`/`amqp`/`sqs`/`sns` channel names it — Phase 2.5), one to **connect to**
   (a step with `via` — see `request.steps` in Phase 2.4), and one that is only an **address written
   down** for the app to be given. `database`, `s3` and `registry` are the third kind: nothing
   publishes down any of them, and pointing a channel at one is a mistake `validate` catches. Leave
@@ -331,8 +331,8 @@ often not the main one. Read the consumer side too:
 
 A few addresses come out of the same files and are worth reading while you are in them:
 `spring.kafka.bootstrap-servers` and `spring.kafka.properties.schema.registry.url`, and for a queue on
-AWS, `spring.cloud.aws.sqs.endpoint` / `.region` (or `cloud.aws.*` on the older starter). They are what
-the `kafka`, `registry` and `sqs` transports get filled with. Where they resolve to nothing — and in a
+AWS, `spring.cloud.aws.sqs.endpoint` / `.sns.endpoint` / `.region` (or `cloud.aws.*` on the older
+starter). They are what the `kafka`, `registry`, `sqs` and `sns` transports get filled with. Where they resolve to nothing — and in a
 repository that fills them per environment they will — **say so and leave the default**, rather than
 inventing a broker that will look configured and connect to nothing.
 
@@ -497,13 +497,24 @@ A topic channel is the same object as an HTTP one with the `request.url` unused 
 }
 ```
 
-`kind` is `kafka`, `amqp` or `sqs`, and `transport` names an entry in the top-level `transports` —
-the broker, not the topic. `target` is the topic or the queue: a name, not a URL, and for `sqs` the
-account it lives in is on the transport. Take the kind from what the *listener* in the app is bound to
-— `@KafkaListener`, `@RabbitListener`, `@SqsListener`/`SqsMessageDrivenChannelAdapter` — rather than
-from what the team says they use, because a service reading two of them is the normal case.
+`kind` is `kafka`, `amqp`, `sqs` or `sns`, and `transport` names an entry in the top-level
+`transports` — the broker, not the topic. `target` is the topic or the queue: a name, not a URL, and
+for the two AWS kinds the account it lives in is on the transport. Take the kind from what the
+*listener* in the app is bound to — `@KafkaListener`, `@RabbitListener`,
+`@SqsListener`/`SqsMessageDrivenChannelAdapter` — rather than from what the team says they use,
+because a service reading two of them is the normal case.
 
-**Never write an `sqs` transport's `secretAccessKey` into the file.** Leave it blank: the server reads
+**`sns` is for a topic the app publishes to or subscribes to directly.** A queue that happens to be
+*fed* by an SNS topic is still an `sqs` channel: what the listener reads is the queue, and putting the
+message on the topic instead only works if a real subscription exists to carry it there — which on a
+mock is a subscription nobody made. Use `sns` when the app itself is the subscriber, or when what you
+are exercising is the fan-out.
+
+The kind is written lowercase because it is a discriminator rather than a name, and the designer shows
+it as `RabbitMQ`, `SQS`, `SNS`. Either spelling is read back, so a hand-written `"kind": "SQS"` is fine
+and normalisation writes the lowercase one out.
+
+**Never write an `sqs` or `sns` transport's `secretAccessKey` into the file.** Leave it blank: the server reads
 `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from its own environment, and this document is the one
 the team commits. `validate` warns about it, and the warning is the only one here that is about
 something other than the config being wrong.
@@ -624,7 +635,8 @@ this page was written is one you find rather than one nobody told you about.
    the good outcome: nothing in the document would fail to encode. An entry names a channel whose body
    the schema would refuse, and the field it stopped on. Two limits worth knowing before you lean on
    it — it renders with *invented* answers, so it can be wrong in a way the document checks cannot and
-   is deliberately unable to block a save; and it rehearses only `kafka`, `amqp` and `sqs` channels, skipping
+   is deliberately unable to block a save; and it rehearses only channels that land on a topic or a
+   queue, skipping
    `adhoc` ones, ones with a `generator` and ones with `steps`, so an `emit` inside a service is never
    rehearsed at all.
 

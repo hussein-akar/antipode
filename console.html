@@ -797,6 +797,13 @@
    */
   const CONFIG = await fetch('/__admin/config').then((response) => response.json());
   const HEALTH = await fetch('/__admin/health').then((response) => response.json()).catch(() => ({ packs: [] }));
+  /**
+   * The vocabulary, for the same reason the designer reads it: what a kind is *called*, and whether a
+   * channel over it lands on a topic or a queue, are the server's to say. A copy of that list in this
+   * file would label a wire the build no longer has, or fail to label one it just gained. An empty
+   * answer is survivable — every reader below falls back to the kind's own spelling.
+   */
+  const SCHEMA = await fetch('/__admin/config/schema').then((response) => response.json()).catch(() => ({}));
 
   /**
    * Which files each channel's document names — the slots this page offers a file for.
@@ -1219,10 +1226,16 @@
    * makes the same decision for the request log — same rule, two readers, and the reason it is worth
    * saying twice is that this one is drawn from the *config* and that one from the delivery.
    */
-  const DESTINATION_KINDS = ['kafka', 'amqp', 'sqs'];
+  // What a kind is called, as against what it is spelled. The value in the document is lowercase
+  // because it is a discriminator rather than a name; a card saying `amqp` where the world calls it
+  // RabbitMQ was the identifier leaking onto the map. Served by /__admin/config/schema, so this file
+  // holds no second copy of the list — see `KINDS` in lib/config.mjs.
+  const KINDS = SCHEMA.kinds ?? [];
+  const kindLabel = (kind) => KINDS.find((one) => one.value === kind)?.label ?? String(kind ?? '');
+  const hasDestination = (kind) => Boolean(KINDS.find((one) => one.value === kind)?.destination);
 
   function codecOf(channel) {
-    if (!DESTINATION_KINDS.includes(channel.kind)) return null;
+    if (!hasDestination(channel.kind)) return null;
     const spec = channel.destination ?? {};
     const format = spec.format ?? 'json';
     const framing = spec.framing ?? null;
@@ -1232,7 +1245,7 @@
 
   const codecLine = (channel) => {
     const codec = codecOf(channel);
-    return codec ? channel.kind + ' \u00b7 ' + codec.format : channel.kind;
+    return codec ? kindLabel(channel.kind) + ' \u00b7 ' + codec.format : kindLabel(channel.kind);
   };
 
   const CHANNELS = CONFIG.channels

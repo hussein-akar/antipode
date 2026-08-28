@@ -107,7 +107,7 @@ Connecting Antipode to anything is deciding what to write in four addresses, two
 | `core.baseUrl`, where channels deliver into your app | `http://localhost:8080` | `http://host.docker.internal:8080` ᵈ | `http://your-app:8080` |
 | a `kafka` transport's `brokers` | `localhost:9092` | `host.docker.internal:9092` | `kafka:9092` ᵈ |
 | an `amqp` transport's `url` | `http://localhost:15672` | `http://host.docker.internal:15672` | `http://rabbitmq:15672` ᵈ |
-| an `sqs` transport's `endpoint` | `http://localhost:4566` | `http://host.docker.internal:4566` | `http://localstack:4566` ᵈ |
+| an `sqs` or `sns` transport's `endpoint` | `http://localhost:4566` | `http://host.docker.internal:4566` | `http://localstack:4566` ᵈ |
 
 ᵈ the built-in default, so a config that agrees with it says nothing at all. The transports are a lane
 of their own in the document — [the transports, in full](#the-transports-in-full) — and
@@ -124,10 +124,11 @@ the plugin, publish that port, and give the transport the user your own compose 
 `guest`/`guest` is the built-in default and a user RabbitMQ admits only from loopback, which a
 published port is not. `presets/reference.json` names `myuser`/`secret` for exactly that reason.
 
-**SQS is only ever HTTP**, so there is nothing to reach for at all: the client is a `fetch` this
-server signs itself (`lib/sqs.mjs`), and it talks to real SQS, LocalStack and ElasticMQ over the same
-bytes. Point `endpoint` at whichever is standing in, or leave it empty for the real thing and let the
-region decide the host. See [SQS, with nothing installed](#sqs-with-nothing-installed).
+**SQS and SNS are only ever HTTP**, so there is nothing to reach for at all: the client is a `fetch`
+this server signs itself (`lib/aws.mjs` for SigV4, `lib/sqs.mjs` and `lib/sns.mjs` for the two
+requests), and it talks to real AWS, LocalStack and ElasticMQ over the same bytes. Point `endpoint` at
+whichever is standing in, or leave it empty for the real thing and let the region decide the host.
+See [SQS, with nothing installed](#sqs-with-nothing-installed).
 
 **Kafka is the wire protocol, on 9092** — spoken directly in ~200 lines of `node:net`
 (`lib/kafka.mjs`), so there is nothing to expose over HTTP and no REST proxy to put in front of it.
@@ -168,7 +169,7 @@ own containers stop and are removed regardless; the network survives, and the ne
 
 ### Alongside your service
 
-**There is no `compose.yaml` in this repository**, on purpose. A `kafka`, `amqp` or `sqs` transport
+**There is no `compose.yaml` in this repository**, on purpose. A broker transport of any kind
 names the broker the *service under test* already runs — its compose starts it, its topics are declared
 against it, its consumers are bound to it — and a second Kafka started next to it would be an empty
 one competing for the same port. So when you want it on that network, Antipode is a service in
@@ -199,8 +200,8 @@ image for `image: 'node:22-alpine'` with `working_dir: /app`, `command: ['node',
 `- '${ANTIPODE_PATH:-../antipode}:/app'`. Nothing else changes.
 
 **Or on its own, which is the `docker run` at the top of *Running*.** Nothing about it is limited to
-HTTP: a `kafka`, `amqp` or `sqs` transport works from there too, naming a host-published port instead
-of a service — the middle column of the table. What you give up is that the addresses stop being the
+HTTP: a broker transport of any kind works from there too, naming a host-published port instead of a
+service — the middle column of the table. What you give up is that the addresses stop being the
 defaults and have to be written down once.
 
 What you get is a lifetime of its own. Antipode is stateful — that is the whole argument for it over
@@ -224,9 +225,10 @@ curl -X PUT   localhost:8090/__admin/config -d '{"core":{"name":"My service"}}' 
 `starter` is the one to read first, because it is small enough to hold in your head. `reference` is
 the one to read when you want to know where the ceiling is: six systems whose state really moves, an
 available stock level summed across two of them, a reservation refused against it in a sentence, a
-surcharge that answers `202` now and publishes `BILLED` later, and eleven channels over REST, Kafka,
-AMQP and SQS — including an agent upload that presigns, PUTs a scan to object storage and registers
-the key it was handed, and a FIFO queue whose grouping you can watch change with one pinned field. Two more are the app's own half of that, so the world moves with nothing else running — see
+surcharge that answers `202` now and publishes `BILLED` later, and twelve channels over REST, Kafka,
+RabbitMQ, SQS and SNS — including an agent upload that presigns, PUTs a scan to object storage and
+registers the key it was handed, and a FIFO queue whose grouping you can watch change with one pinned
+field. Two more are the app's own half of that, so the world moves with nothing else running — see
 [a walk with no app behind it](#a-walk-with-no-app-behind-it). There is no JavaScript behind any of it.
 
 Empty rather than exemplary on purpose. A server that ships with three imaginary systems in it is a
@@ -421,7 +423,8 @@ and because the paths below name where the document itself lives, which the docu
 | `ANTIPODE_RABBIT_URL` | `http://rabbitmq:15672` | the fallback for an `amqp` transport that names none |
 | `ANTIPODE_RABBIT_USER` / `ANTIPODE_RABBIT_PASS` / `ANTIPODE_RABBIT_VHOST` | `myuser` / `secret` / `/` | the same, for the credentials |
 | `ANTIPODE_KAFKA_BROKER` | `kafka:9092` | the fallback for a `kafka` transport that names none |
-| `ANTIPODE_SQS_ENDPOINT` / `ANTIPODE_SQS_REGION` / `ANTIPODE_SQS_ACCOUNT` | — / `us-east-1` / `000000000000` | the same, for an `sqs` transport |
+| `ANTIPODE_SQS_ENDPOINT` / `ANTIPODE_SNS_ENDPOINT` | — | the same, for an `sqs` or an `sns` transport |
+| `ANTIPODE_SQS_REGION` / `ANTIPODE_SQS_ACCOUNT` | `us-east-1` / `000000000000` | the region and account both of them fall back to |
 | `ANTIPODE_SQS_KEY` / `ANTIPODE_SQS_SECRET` / `ANTIPODE_SQS_TOKEN` | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` | its credentials, which fall through to the AWS-standard names rather than needing twins |
 
 **Two things that look like they belong here and do not.** `core.baseUrl` defaults to
@@ -834,7 +837,9 @@ differently from the original (200 where they first said 201, or 409).
 }
 ```
 
-`kind` is `http`, `kafka`, `amqp` or `sqs`. `fields` is the form the console asks before sending, and the
+`kind` is `http`, `kafka`, `amqp`, `sqs` or `sns` — written lowercase, shown as `RabbitMQ` and `SQS`
+and read back either way; see [why `kind` is lowercase](#why-kind-is-lowercase-and-what-you-actually-see).
+`fields` is the form the console asks before sending, and the
 answers arrive in the template as `values` — which is what turns "a topic you can publish to" into a
 control somebody can use without reading the config. `POST /__admin/channels/{key}` sends one;
 `{"count": 200}` sends two hundred, and the template is rendered **per delivery** with `i` in scope,
@@ -892,14 +897,15 @@ past — and a form of thirty controls buries the three that matter. A field wit
 folded but *unasked* until the other answers call for it, and what it is not asked for it does not
 send — see [the fields a form can ask for](#the-fields-a-form-can-ask-for).
 
-A channel that lands on a topic or a queue — `kafka`, `amqp` or `sqs` — names a **transport**, and so
-does an `emit`:
+A channel that lands on a topic or a queue — `kafka`, `amqp`, `sqs` or `sns` — names a **transport**,
+and so does an `emit`:
 
 ```json
 "transports": [
   { "key": "kafka", "kind": "kafka", "brokers": "kafka:9092" },
   { "key": "rabbit", "kind": "amqp", "url": "http://rabbitmq:15672", "username": "myuser", "password": "secret" },
-  { "key": "aws", "kind": "sqs", "endpoint": "http://localstack:4566", "region": "eu-west-1", "accountId": "000000000000" }
+  { "key": "aws", "kind": "sqs", "endpoint": "http://localstack:4566", "region": "eu-west-1", "accountId": "000000000000" },
+  { "key": "events", "kind": "sns", "endpoint": "http://localstack:4566", "region": "eu-west-1", "accountId": "000000000000" }
 ]
 ```
 
@@ -1427,14 +1433,42 @@ fields it takes:
 | `kafka` | `brokers` — `host:port`, one is enough | channels and emits that publish to a topic |
 | `amqp` | `url` (the management API, e.g. `http://rabbitmq:15672`), `username`, `password`, `vhost`, `exchange` | channels and emits that publish to a RabbitMQ queue |
 | `sqs` | `endpoint` (empty for real AWS), `region`, `accountId`, `accessKeyId`, `secretAccessKey`, `sessionToken`, `protocol`, `delaySeconds` | channels and emits that publish to an SQS queue |
+| `sns` | the same account fields, plus `subject`; no `protocol` — SNS has only ever had one | channels and emits that publish to an SNS topic |
 | `http` | `timeoutMs` | an emit that posts somewhere; a channel names its URL directly |
 | `database` | `engine`, `host`, `port`, `database`, `username`, `password`, `ssl` — and the rest [below](#a-database-whichever-one-it-is) | a behaviour pack that reads a real database |
 | `s3` | `connect` — `host:port`, when the signed URL names one this container cannot reach | a behaviour pack that uploads |
 | `registry` | `url` — where [the schema registry](#schemas-and-the-registry) this server serves is reachable from the app's side | the address that goes into `schema.registry.url` |
 
-`database`, `s3` and `registry` are **addresses rather than destinations**: something reads them to
-know where to dial, and nothing publishes down them. Pointing a channel at one is the mistake
-`validate` catches.
+Three questions divide that list, and the answers are one table in `lib/config.mjs` rather than the
+four hand-written lists they used to be:
+
+| | | |
+|---|---|---|
+| **lands on a queue** | `amqp`, `sqs` | a channel over it names a queue |
+| **lands on a topic** | `kafka`, `sns` | a channel over it names a topic |
+| **names its own URL** | `http` | a channel over it has no `destination` at all |
+| **an address, not a destination** | `database`, `s3`, `registry` | something reads it to know where to dial; nothing publishes down it |
+
+The last row is the one `validate` is built on: pointing a channel at one of those three is the
+mistake, and being told at save time beats a card that draws a beam on the map and then answers
+`No transport of kind 's3'` when you press send.
+
+The queue/topic split is the newer half and it earns its keep in small places: it is the word the
+designer puts on the destination field, and it used to be `kind === 'kafka' ? 'topic' : 'queue'` —
+true while Kafka was the only topic, wrong the hour SNS arrived.
+
+#### Why `kind` is lowercase, and what you actually see
+
+The value in the document is a **discriminator**, not a name: it is a `case` in `lib/transports.mjs`,
+a key in the defaults table, and a word in a file the team commits and diffs. Those stay lowercase.
+What a *reader* sees is a `label` in the same table — `RabbitMQ`, `SQS`, `HTTP` — and every surface
+that shows a kind shows that instead: the card on the map, the transport list, the panel chip, both
+pickers. `RabbitMQ` is not a capitalisation of `amqp`, which is the whole argument for a column
+rather than a formatting rule.
+
+It reads back too. A hand-written `"kind": "SQS"` or `"kind": "RabbitMQ"` resolves to the kind it
+plainly means rather than falling through to `http`, and the first save writes the canonical spelling
+out, so the document never carries two of them.
 
 #### SQS, with nothing installed
 
@@ -1472,6 +1506,27 @@ Five things are worth knowing before you point one at anything:
 older form-encoded `Action=SendMessage`, for a stand-in pinned to a version that only speaks that.
 `delaySeconds` is SQS's own delivery delay, which is the honest way to build a world where the queue
 is genuinely slow rather than one where it is instant and the test sleeps.
+
+#### SNS, the fan-out beside it
+
+`sns` is the same account, the same signer (`lib/aws.mjs`, shared) and the same base64 rule. It is a
+separate kind rather than a flag on `sqs` because three things about it genuinely differ, and each one
+is silent when it is wrong:
+
+- **The target is an ARN**, not a URL — `arn:aws:sns:{region}:{account}:{topic}`, derived from the
+  transport when a channel names a bare topic. A real ARN names its own region, and that name wins:
+  publishing an `eu-west-1` topic at the `us-east-1` endpoint is a `NotFound` about a topic that
+  plainly exists.
+- **The request is addressed to the service**, not to the topic. The ARN travels in the body.
+- **A message attribute is spelled `MessageAttributes.entry.N`**, where SQS spells the same idea
+  `MessageAttribute.N` — one word apart, in a form body nothing type-checks.
+
+There is no `protocol` field: SNS never grew a JSON API, so a choice with one option would be a field
+that can only be set wrong. `.fifo` topics take a group and a fresh deduplication id exactly as FIFO
+queues do, for the same reason. And `published: true` says the topic took it — **not** that anything
+was subscribed, because SNS accepts a publish to a topic with no subscriptions and answers with a
+message id. That is the service working as designed, and it is also the commonest reason a delivery
+"went" and nothing happened.
 
 ### A database, whichever one it is
 
@@ -1633,7 +1688,9 @@ lib/invent.mjs        the inventors a field names, and the seed that makes them 
 lib/channels.mjs      deliveries *into* the core, and the raw call
 lib/collections.mjs   the records inside a service's state, and the routes over them
 lib/transports.mjs    one way to send down a configured Kafka, AMQP, SQS or HTTP transport
-lib/sqs.mjs           SQS over its HTTP API, and the SigV4 that signs it
+lib/aws.mjs           SigV4, and the credentials and answers SQS and SNS share
+lib/sqs.mjs           a message on an SQS queue
+lib/sns.mjs           a publish to an SNS topic
 lib/serde.mjs         what a message is made of, and what goes in front of it
 lib/schemas.mjs       the schemas a world declares, and where each one's text comes from
 lib/registry.mjs      a schema registry, served at /__registry
@@ -1641,7 +1698,7 @@ lib/avro.mjs          Avro binary, the canonical form and the CRC-64-AVRO finger
 lib/proto.mjs         a proto3 parser and wire encoder, and Confluent's message index
 lib/varint.mjs        varints — zigzag for Kafka and Avro, plain for Protobuf
 lib/behaviors.mjs     finding, loading and naming the packs
-lib/                  the store, HTTP, the request log, money, Kafka, AMQP, SQS
+lib/                  the store, HTTP, the request log, money, Kafka, AMQP, SQS, SNS
 test/                 the vectors for the wire formats — `npm test`, no dependencies
 data/                 live state — gitignored, created from each service's seed, safe to delete
 ```

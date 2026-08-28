@@ -1,85 +1,18 @@
 /**
- * SQS, and the one thing about it that cannot be checked by looking: the signature.
+ * SQS: the shape of one request, and the three things it does that a config would otherwise get
+ * wrong.
  *
- * Everything else this module does is legible — a URL built from three fields, a form body, a base64
- * fallback — and would be caught by anybody reading the request. SigV4 is not. It is a hex string
- * that is either exactly right or worthless, the failure is a `403 SignatureDoesNotMatch` that names
- * nothing, and there is no queue in CI to find out against. So the first two tests here are AWS's own
- * published vectors, run against this implementation: the derived signing key from the docs, and
- * `get-vanilla` from the SigV4 test suite, byte for byte.
- *
- * That is why `signingKey` and `signedHeaders` take a `service` at all. Every worked example AWS
- * publishes is for some *other* service — `iam`, or the literal `service` — so a constant `sqs`
- * inside the module would have made the only real check in the world unrunnable.
- *
- * The rest holds the decisions that are easy to undo by accident: that a queue name and a queue URL
- * are both accepted, that a real region beats a configured one, that bytes which are not text become
- * base64 *and say so*, and that a FIFO queue gets a fresh deduplication id per message — without
- * which `count: 200` is one delivery and 199 silent drops.
+ * The signature is not here — it moved to test/aws.test.mjs with the signer, which is the whole
+ * point of lib/aws.mjs existing. What is left is what is actually SQS's: that a queue name and a
+ * queue URL are both accepted, that a real region beats a configured one, that bytes which are not
+ * text become base64 *and say so*, and that a FIFO queue gets a fresh deduplication id per message —
+ * without which `count: 200` is one delivery and 199 silent drops.
  */
 
-import { deepStrictEqual, match, notStrictEqual, ok, strictEqual } from 'node:assert/strict';
+import { deepStrictEqual, notStrictEqual, ok, strictEqual } from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-const { queueUrlFor, regionFor, sendMessage, signedHeaders, signingKey } = await import('../lib/sqs.mjs');
-
-const AWS_EXAMPLE_SECRET = 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY';
-
-describe('SigV4, against AWS’s published vectors', () => {
-  it('derives the signing key the docs derive', () => {
-    strictEqual(
-      signingKey(AWS_EXAMPLE_SECRET, '20150830', 'us-east-1', 'iam').toString('hex'),
-      'c4afb1cc5771d871763a393e44b703571b55cc28424d1a5e86da6ed3c154a4b9',
-    );
-  });
-
-  it('signs get-vanilla from the SigV4 test suite byte for byte', () => {
-    const headers = signedHeaders({
-      method: 'GET',
-      url: 'https://example.amazonaws.com/',
-      body: '',
-      region: 'us-east-1',
-      service: 'service',
-      accessKeyId: 'AKIDEXAMPLE',
-      secretAccessKey: AWS_EXAMPLE_SECRET,
-      now: new Date('2015-08-30T12:36:00Z'),
-    });
-    strictEqual(
-      headers.Authorization,
-      'AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, ' +
-        'SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31',
-    );
-  });
-
-  it('signs the session token when there is one, because a temporary credential is refused without it', () => {
-    const headers = signedHeaders({
-      method: 'POST',
-      url: 'https://sqs.eu-west-1.amazonaws.com/',
-      body: '{}',
-      region: 'eu-west-1',
-      accessKeyId: 'AKIDEXAMPLE',
-      secretAccessKey: AWS_EXAMPLE_SECRET,
-      sessionToken: 'a-temporary-token',
-      now: new Date('2015-08-30T12:36:00Z'),
-    });
-    strictEqual(headers['X-Amz-Security-Token'], 'a-temporary-token');
-    match(headers.Authorization, /SignedHeaders=host;x-amz-date;x-amz-security-token/);
-  });
-
-  it('does not sign x-amz-content-sha256, which is S3’s requirement and not this one', () => {
-    const headers = signedHeaders({
-      method: 'POST',
-      url: 'https://sqs.eu-west-1.amazonaws.com/',
-      body: '{}',
-      region: 'eu-west-1',
-      accessKeyId: 'AKIDEXAMPLE',
-      secretAccessKey: AWS_EXAMPLE_SECRET,
-      now: new Date('2015-08-30T12:36:00Z'),
-    });
-    strictEqual(headers['X-Amz-Content-Sha256'], undefined);
-    match(headers.Authorization, /SignedHeaders=host;x-amz-date,/);
-  });
-});
+const { queueUrlFor, regionFor, sendMessage } = await import('../lib/sqs.mjs');
 
 describe('where a queue is', () => {
   const local = { endpoint: 'http://localstack:4566', region: 'us-east-1', accountId: '000000000000' };
