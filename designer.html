@@ -1940,8 +1940,8 @@
     const { width, height } = worldBox();
     sizeWorld({ width, height });
 
-    // Two drop zones so a dragged card lands in the lane it was aimed at, rather than wherever the
-    // pointer happened to be: which side of the core something is on *is* what it is.
+    // Two drop zones, so each lane is a visible target while a palette card is in the air. They say
+    // where a card belongs, not what it is — what it is was settled the moment you picked it up.
     world.append(
       h('div', { class: 'lane-drop', id: 'drop-channel', 'data-lane': 'channel', style: { left: '0px', top: '30px', width: `${core.layout.x - 24}px`, height: `${height - 60}px` } }),
       h('div', { class: 'lane-drop', id: 'drop-service', 'data-lane': 'service', style: { left: `${core.layout.x + core.layout.w + 24}px`, top: '30px', width: `${width - core.layout.x - core.layout.w - 48}px`, height: `${height - 60}px` } }),
@@ -2112,10 +2112,19 @@
   // Dropping something new
   // ---------------------------------------------------------------------------------------------
 
+  // What is in the air, kept beside the drag: `dataTransfer` hands its payload over on drop and no
+  // sooner, so `dragover` has nothing to read but the type names, and the highlight needs the kind.
+  let dragging = null;
+
   document.querySelectorAll('.drop[data-new]').forEach((source) => {
     source.addEventListener('dragstart', (event) => {
+      dragging = source.dataset.new;
       event.dataTransfer.setData('text/antipode', source.dataset.new);
       event.dataTransfer.effectAllowed = 'copy';
+    });
+    source.addEventListener('dragend', () => {
+      dragging = null;
+      document.querySelectorAll('.lane-drop').forEach((zone) => zone.classList.remove('over'));
     });
   });
 
@@ -2123,8 +2132,10 @@
     if (!event.dataTransfer.types.includes('text/antipode')) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
+    // Lit only over the lane the card in the air belongs to, because that is all the highlight can
+    // honestly promise: the other lane still takes the drop, it just is not this card's side.
     const lane = event.target.closest('.lane-drop');
-    document.querySelectorAll('.lane-drop').forEach((zone) => zone.classList.toggle('over', zone === lane));
+    document.querySelectorAll('.lane-drop').forEach((zone) => zone.classList.toggle('over', zone === lane && zone.dataset.lane === dragging));
   });
   $('world').addEventListener('dragleave', () => document.querySelectorAll('.lane-drop').forEach((zone) => zone.classList.remove('over')));
 
@@ -2138,11 +2149,11 @@
     const x = Math.max(0, Math.round(((event.clientX - box.left) / state.zoom - SIZE[wanted].w / 2) / 4) * 4);
     const y = Math.max(0, Math.round(((event.clientY - box.top) / state.zoom - SIZE[wanted].h / 2) / 4) * 4);
 
-    // Which lane it landed in decides what it *is*, whatever was dragged: dropping an "external
-    // service" on the left is a person saying "something that calls me", and honouring the label
-    // over the gesture would put the card on the wrong side of the core.
-    const lane = event.target.closest('.lane-drop')?.dataset.lane ?? (x > state.config.core.layout.x ? 'service' : 'channel');
-    if (lane === 'service') addService({ x, y });
+    // What you dragged is what you get. The lane decided this once, so an "external service" let go
+    // an inch too far left became an inbound channel — the one card you did not ask for, named and
+    // selected before you could say otherwise. Where it landed is only where it sits: it stays on
+    // the wrong side of the core until Tidy walks it over to its own lane.
+    if (wanted === 'service') addService({ x, y });
     else addChannel({ x, y });
   });
 
