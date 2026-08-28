@@ -508,6 +508,12 @@
   .topo .nm { font-size: 13px; font-weight: 600; fill: var(--tink); }
   .topo .sb { font-size: 10px; fill: var(--tmuted); }
   .topo .tel { font-family: var(--mono); font-size: 9px; fill: var(--tmuted); }
+  /* How many calls a system has, beside its name. Dimmer than `.tel`, and deliberately: that number
+     is the log's and climbs all session, this one is the shape of the config and never moves. Two
+     numbers on one line have to be told apart before either can be read, and weight is the cheapest
+     way to say which is which. */
+  .topo .eps { font-family: var(--mono); font-size: 9px; fill: rgba(127, 147, 168, 0.6); }
+  .topo .node:hover .eps { fill: var(--tmuted); }
   .topo .led { fill: var(--live); filter: url(#topo-glow); }
   .topo .edge { fill: none; stroke: rgba(126, 166, 204, 0.22); stroke-width: 1.2; }
   .topo .is-slow .led { fill: var(--slow); }
@@ -1322,6 +1328,32 @@
    *  the lamp to the three buttons. The count shares the first line and takes its own share out
    *  again — see `paintTelemetry`. */
   const SV_WIDTH = textRight(SV.w, 3) - SV.pad;
+  /** The gap on either side of the endpoint count — enough that `Stock (2)` is a name and a number
+   *  rather than a name ending in a bracket. */
+  const EPS_AIR = 6;
+
+  /**
+   * A system's name, and how many calls sit behind it.
+   *
+   * The number is not telemetry. It is the size of the fan that opens when the card is clicked, and
+   * it is the same at the end of the session as at the start — so it travels with the name on the
+   * left rather than joining `×1005` on the right, where a reader would have to work out which of
+   * two numbers was the one that just moved.
+   *
+   * It is placed at whatever `x` the name *ends* at rather than a written-down one, for the same
+   * reason the name is trimmed rather than assumed to fit: these faces are proportional, the name
+   * comes out of somebody's config, and the room it has is whatever the count on the right has left
+   * it that tick. Both widths come out of the budget before the name is fitted, so a long name gives
+   * way to the number instead of running under it.
+   */
+  function fitServiceName(service, taken) {
+    const card = svg.querySelector('[data-svc="' + service.key + '"]');
+    const name = card.querySelector('.nm');
+    const badge = card.querySelector('.eps');
+    fitText(name, service.name, SV_WIDTH - taken - badge.getComputedTextLength() - EPS_AIR, clipEnd);
+    badge.setAttribute('x', SV.pad + name.getComputedTextLength() + EPS_AIR);
+  }
+
   /**
    * The camera. Opening a system *widens* the frame to make room for its calls rather than panning
    * across to them: panning pushed the channels off the left edge, and the channels are the buttons
@@ -1495,6 +1527,9 @@
       '<rect class="card" width="' + SV.w + '" height="' + SV.h + '" rx="12"/>' +
       '<circle class="led" cx="17" cy="' + SV.h / 2 + '" r="4.5"/>' +
       '<text class="nm" x="' + SV.pad + '" y="27">' + s.name + '</text>' +
+      // How many calls open when the card is clicked. No `x`: it goes wherever the name ends, which
+      // is not known until the name has been trimmed — see `fitServiceName`.
+      '<text class="eps" y="27" id="eps-' + s.key + '">(' + ENDPOINTS[s.key].length + ')</text>' +
       '<text class="tel" x="' + textRight(SV.w, 3) + '" y="27" text-anchor="end" id="count-' + s.key + '"></text>' +
       '<text class="tel" x="' + SV.pad + '" y="45" id="tel-' + s.key + '">' + s.sub + '</text>' +
       '<title>' + s.key + ' — ' + ENDPOINTS[s.key].length + ' endpoint' + (ENDPOINTS[s.key].length === 1 ? '' : 's') +
@@ -1526,8 +1561,7 @@
   // pointing at three config keys ran its second line clean off its own card, across the gap and
   // under the calls of whichever system was open.
   for (const service of SERVICES) {
-    const card = svg.querySelector('[data-svc="' + service.key + '"]');
-    fitText(card.querySelector('.nm'), service.name, SV_WIDTH, clipEnd);
+    fitServiceName(service, 0);
     fitText(document.getElementById('tel-' + service.key), service.sub, SV_WIDTH, clipEnd);
   }
 
@@ -2288,7 +2322,7 @@
       if (drawnCounts.get(service.key) !== text) {
         drawnCounts.set(service.key, text);
         const taken = text ? label.getComputedTextLength() + 7 : 0;
-        fitText(nodeFor(service.key).querySelector('.nm'), service.name, SV_WIDTH - taken, clipEnd);
+        fitServiceName(service, taken);
       }
       const tel = document.getElementById('tel-' + service.key);
       const last = lastCall.get(service.key);

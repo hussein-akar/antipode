@@ -376,6 +376,11 @@ left, the systems it calls on the right — all read from the config, so the map
 configured and never a second copy of it. Every call travels its wire as it happens, at the speed it
 actually took, in both directions.
 
+A system's card carries two numbers and they answer different questions: the one in brackets beside
+the name is how many calls it has — the size of the fan before you open it — and the `×1005` on the
+right is the log's count of what has actually been through it. One is the shape of the config and
+never moves; the other climbs all session.
+
 Clicking a system fans out the calls made on it — what it is, who in the app makes it, how many times
 and what the last one answered. A second system joins the first rather than replacing it, so two fans
 can be read against each other; clicking an open one folds it back in, and `Esc` folds them all in at
