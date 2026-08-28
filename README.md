@@ -404,6 +404,22 @@ declares for it. The last card in that lane is `Custom call`: any method, any pa
 service, with the query, headers and body you type — the escape hatch for a delivery this console
 does not model, or one you want to make wrong on purpose.
 
+**A crowded world.** The map is one picture scaled to fit, so a lane deep enough to run off the
+bottom used to be paid for in *scale* — eighteen systems in one column came out at half size, with a
+third of the stage empty either side of it. Past the point where that would happen the lanes **pack**
+themselves into as many columns as the shape of your window actually wants, which is measured rather
+than guessed: every arrangement is priced at what it would render at and the fewest columns that get
+near the best wins, so a world of six stays in one column. A packed card's controls stand down until
+you point at it, which gives its name the whole card back, and its wire lights when you do — one line
+you can follow across a lane of eighteen instead of a moiré of them.
+
+`Showing` in the bar is the other half of it, for when even that is too much to read at once: find a
+card by name, keep **only what has been called** — the log already knows which four of your eighteen
+systems this test is about, and anything the traffic reaches afterwards comes back on its own — or
+put one card away with the eye on the card itself. It is also where the layout is settled: `Auto`
+packs only when the document would not fit, `Fit` always packs, and `As placed` puts every card back
+where the designer left it.
+
 It is `console.html`, served from disk on each request, so editing it needs no restart.
 
 ## The environment

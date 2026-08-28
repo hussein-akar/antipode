@@ -231,7 +231,75 @@
       radial-gradient(88% 120% at 50% -12%, #17222e 0%, rgba(10, 14, 19, 0) 68%),
       linear-gradient(#0b1016, #090d12);
   }
-  section.topo .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 14px; padding: 11px 14px; border-bottom: 1px solid var(--tline); }
+  section.topo .bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 14px; padding: 11px 14px; border-bottom: 1px solid var(--tline); }
+  /* What the map is showing. It hangs off the bar because everything in it is about the map as a
+     whole; the panel that hangs off a *card* is the other one, and it floats over the stage. */
+  section.topo .shown {
+    position: absolute;
+    z-index: 4;
+    top: calc(100% + 6px);
+    right: 14px;
+    width: 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid rgba(126, 166, 204, 0.38);
+    border-radius: 10px;
+    background: rgba(14, 20, 27, 0.98);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+    color-scheme: dark;
+  }
+  /* `display: flex` above beats the browser's own `[hidden] { display: none }` on specificity
+     alone, so the panel has to be told again to stay shut. */
+  section.topo .shown[hidden] { display: none; }
+  section.topo .shown input[type="search"] {
+    width: 100%;
+    font: inherit;
+    font-size: 12px;
+    color: var(--tink);
+    background: rgba(140, 180, 220, 0.06);
+    border: 1px solid var(--tline);
+    border-radius: 6px;
+    padding: 5px 8px;
+  }
+  section.topo .shown .line { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--tmuted); cursor: pointer; }
+  /* The list is the long part and the only part that scrolls, so the find box above it and the two
+     verbs below it stay put however many cards a world has. */
+  section.topo .shown .rows { display: flex; flex-direction: column; max-height: 46vh; overflow: auto; margin: 0 -4px; }
+  section.topo .shown .head { font-size: 10px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--tmuted); padding: 8px 4px 3px; }
+  section.topo .shown .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    color: var(--tink);
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    padding: 4px 6px;
+    cursor: pointer;
+  }
+  section.topo .shown .row:hover { background: rgba(140, 180, 220, 0.09); }
+  section.topo .shown .row i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--live); box-shadow: 0 0 5px var(--live); }
+  section.topo .shown .row b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A folded card, in the list of them. Named rather than only dimmed: the row is the one place the
+     whole name of a card that is not on the map can still be read. */
+  section.topo .shown .row.off { color: var(--tmuted); }
+  section.topo .shown .row.off i { background: rgba(127, 147, 168, 0.4); box-shadow: none; }
+  /* Folded by the find box or by the quiet filter rather than by hand — the row says so by not
+     offering itself as a switch, because switching it would be overruled by the filter that folded
+     it on the next pass. */
+  section.topo .shown .row.by-rule { opacity: 0.55; cursor: default; }
+  section.topo .shown .row .n { margin-left: auto; font-family: var(--mono); font-size: 9.5px; color: var(--tmuted); }
+  section.topo .shown .foot { display: flex; align-items: center; gap: 8px; padding-top: 2px; border-top: 1px solid var(--tline); }
+  section.topo .shown .lay { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--tmuted); }
+  section.topo .shown .foot .tbtn { padding: 3px 7px; font-size: 11px; }
+  section.topo .shown .foot #shown-all { margin-left: auto; }
+  section.topo .shown .tbtn[aria-pressed="true"] { color: var(--tink); border-color: rgba(126, 166, 204, 0.55); background: rgba(140, 180, 220, 0.1); }
   section.topo h2 { margin: 0; font-size: 12px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--tink); }
   /* One line, always. The section is a fixed height and the map takes what the bar leaves, so a
      hint that wrapped to two lines would shrink the map under the pointer. */
@@ -311,6 +379,12 @@
      room to give it — and where there is not, the fit below shrinks it rather than cropping it. */
   section.topo .stage { position: relative; max-width: 1140px; margin: 0 auto; padding: 4px 10px 10px; transition: max-width .42s ease; }
   section.topo.wide .stage { max-width: 1420px; }
+  /* A packed map is packed because it did not fit, and the clamp above is the first thing standing
+     in its way: the picture is fitted with `meet`, so a 1140px box drew eighteen systems at 0.82
+     on a screen with 1550px of room going spare. The clamp is there to stop a world of three from
+     being blown up across a widescreen monitor, and a world of three is never packed. Last of the
+     three, so it wins over `wide` — opening a system on a packed map needs *more* room, not less. */
+  section.topo.packed .stage { max-width: 1900px; }
   /* The map gets the screen, less the page's own furniture. It is the thing you watch while you press
      channels, so it is sized to the viewport rather than to a clamp that left a 500px letterbox on a
      tall monitor — the section is a screen tall minus the header and the margin above it, the bar
@@ -516,6 +590,21 @@
   .topo .node:hover .eps { fill: var(--tmuted); }
   .topo .led { fill: var(--live); filter: url(#topo-glow); }
   .topo .edge { fill: none; stroke: rgba(126, 166, 204, 0.22); stroke-width: 1.2; }
+  /* Eighteen wires out of one core is a moiré, not a diagram — and it says nothing, because the
+     answer it gives ("the core calls this one") is already written on the card at the other end.
+     What the wire is actually *for* is the pulse that runs down it, and a pulse reads far better
+     against a quiet field. So on a packed map the idle wires drop back and light again for the one
+     you are pointing at, the ones with a fan out, and the ones that are broken or slow — which are
+     the only times the question "which card is this wire going to?" is being asked. */
+  .topo.packed .edge { stroke: rgba(126, 166, 204, 0.1); }
+  .topo.packed .edge.is-down { stroke: rgba(255, 93, 110, 0.5); }
+  .topo.packed .edge.is-slow { stroke: rgba(255, 194, 92, 0.4); }
+  /* The wire of the card under the pointer, and of every system with its calls out. In the beam's
+     own blue rather than a brighter grey, because on a map of twenty-nine cards *which one is this*
+     is the same question the pulse answers, and answering it in the pulse's colour means the eye
+     has one thing to learn instead of two. Lit in both modes: it costs a packed map nothing and it
+     is the fastest way to read an unpacked one too. */
+  .topo .edge.lit { stroke: rgba(92, 184, 255, 0.55); }
   .topo .is-slow .led { fill: var(--slow); }
   .topo .is-slow .card { stroke: rgba(255, 194, 92, 0.5); }
   .topo .is-slow .btn.slow .ic { stroke: var(--slow); }
@@ -526,6 +615,22 @@
   .topo .is-rule .led { fill: var(--rule); }
   .topo .edge.is-down { stroke: rgba(255, 93, 110, 0.5); stroke-dasharray: 4 5; }
   .topo .edge.is-slow { stroke: rgba(255, 194, 92, 0.4); stroke-dasharray: 1 4; }
+  /* On a packed map the three buttons stand down until the pointer is on the card.
+     A card is roughly 100px of name and 100px of controls, and on a crowded map that trade is the
+     wrong way round: nobody breaks eighteen systems, they break one — but they read all eighteen
+     names, and the names were the half being cut to `Protected Accou…` to make room for buttons
+     that were not going to be pressed. So on a packed map the controls are on the card you are
+     pointing at and the names are on all of them. Hover, focus, an open system and an armed loop
+     all bring them back; the LED and the card's own colour say what a system is doing either way,
+     so nothing that was being *read* went away with them. */
+  .topo.packed .node .btn, .topo.packed .node .ctl-fade { opacity: 0; transition: opacity .13s ease; }
+  .topo.packed .node:hover .btn, .topo.packed .node:focus-within .btn,
+  .topo.packed .node.open .btn, .topo.packed .node:hover .ctl-fade,
+  .topo.packed .node:focus-within .ctl-fade, .topo.packed .node.open .ctl-fade { opacity: 1; }
+  /* Except the one that carries a number. An armed loop is a *setting* — `×250` on the card is the
+     only place the map says the triangle is about to send two hundred and fifty of something — and
+     a setting you can only see by hovering is a setting you will press without seeing. */
+  .topo.packed .node .btn.repeat.armed { opacity: 1; }
   .topo .btn circle { fill: rgba(140, 180, 220, 0.07); stroke: rgba(126, 166, 204, 0.22); }
   .topo .btn .ic { fill: none; stroke: var(--tmuted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .topo .btn:hover circle { fill: rgba(140, 180, 220, 0.18); }
@@ -609,6 +714,9 @@
   .topo .kid.hit.warn .card { stroke: var(--slow); fill: rgba(255, 194, 92, 0.14); }
   .topo .kid.hit.refused .card { stroke: var(--down); fill: rgba(255, 93, 110, 0.14); }
   .topo .kid-wire { stroke: rgba(92, 184, 255, 0.3); }
+  /* Folded away. Not `opacity: 0` — a card nobody can see is still a card the pointer can hit, and
+     the whole reason one is folded is that there was no room for it. */
+  .topo .folded { display: none; }
 
   /* In and out, on the core. Two questions, so two numbers — a single rate could not say which of
      them just doubled. */
@@ -676,6 +784,13 @@
       <button class="tbtn" type="button" id="topo-pause" aria-pressed="false">Pause</button>
       <button class="tbtn" type="button" id="topo-reset" title="empty the request log — the counts are its length, so this is where they come from">Reset counts</button>
       <button class="tbtn" type="button" id="topo-heal">All live</button>
+      <!-- What the map is showing, which is one question and so is one button. A crowded world is
+           read by putting things away — the eighteen systems are all configured, and the four this
+           test is about are the four you want on the screen — and every way of doing that is here:
+           by name, by whether anything has called it, and one card at a time. The button says the
+           answer as well as opening the question, because a map quietly showing twelve of
+           twenty-nine and a map showing everything look alike until you count them. -->
+      <button class="tbtn" type="button" id="topo-show" aria-expanded="false" aria-controls="topo-shown" title="what the map is showing, and how it is laid out">Showing all</button>
       <!-- Last, past its own rule, because it is the only thing in this row that leaves the page:
            everything before it acts on the map you are looking at, and this opens the document that
            map is drawn from. It had the heading's line to itself while the bar was two rows deep;
@@ -687,6 +802,29 @@
       <a class="tbtn cog" href="/__admin/designer" target="_blank" title="the designer — where these cards, their endpoints and their state are configured" aria-label="designer">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.21 10.02L22.21 13.98L19.65 13.98L18.81 16.01L20.62 17.82L17.82 20.62L16.01 18.81L13.98 19.65L13.98 22.21L10.02 22.21L10.02 19.65L7.99 18.81L6.18 20.62L3.38 17.82L5.19 16.01L4.35 13.98L1.79 13.98L1.79 10.02L4.35 10.02L5.19 7.99L3.38 6.18L6.18 3.38L7.99 5.19L10.02 4.35L10.02 1.79L13.98 1.79L13.98 4.35L16.01 5.19L17.82 3.38L20.62 6.18L18.81 7.99L19.65 10.02Z"/><circle cx="12" cy="12" r="3.3"/></svg>
       </a>
+    </div>
+    <!-- Hung off the bar rather than floated over the map, because everything in it is about the
+         map as a whole and none of it is about a place on it. -->
+    <div class="shown" id="topo-shown" hidden>
+      <label class="find">
+        <input type="search" id="shown-find" placeholder="find a card by name" autocomplete="off" spellcheck="false">
+      </label>
+      <!-- The one filter worth having on a live map. Eighteen systems are configured; four are in
+           this test, and which four is a question the *log* has already answered. Folding is one
+           way here: a card that has been called comes back and stays back, because a map that took
+           a system away again while you were reading it would be answering a question nobody had
+           asked twice. -->
+      <label class="line"><input type="checkbox" id="shown-busy"> only what has been called</label>
+      <div class="rows" id="shown-rows"></div>
+      <div class="foot">
+        <span class="lay">
+          layout
+          <button class="tbtn" type="button" data-fit="auto" title="pack the lanes when the document's own layout would not fit">Auto</button>
+          <button class="tbtn" type="button" data-fit="fit" title="always pack the lanes to fill the stage">Fit</button>
+          <button class="tbtn" type="button" data-fit="placed" title="every card where the designer left it">As placed</button>
+        </span>
+        <button class="tbtn" type="button" id="shown-all">Show all</button>
+      </div>
     </div>
   </div>
   <div class="stage">
@@ -1328,10 +1466,13 @@
   const BTN = { r: 12, step: 28, inset: 24, air: 12 };
   const btnX = (width, index, count) => width - BTN.inset - (count - 1 - index) * BTN.step;
   const textRight = (width, count) => btnX(width, 0, count) - BTN.r - BTN.air;
+  /** The core, and the column an open system's calls fan into. Both are written by `layout()` — in
+   *  `as placed` they are the document's numbers, and in `fit` they are wherever the packed lanes
+   *  leave room for them. */
   const CORE = { x: CONFIG.core.layout.x, y: CONFIG.core.layout.y, w: CONFIG.core.layout.w, h: CONFIG.core.layout.h };
   const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: CONFIG.core.layout.h - 38 };
   /** One open system's calls, in a column of their own to the right of it. */
-  const KID = { x: Math.max(1104, Math.max(...SERVICES.map((service) => service.layout.x + SV.w), 0) + 88), w: 340, h: 58, gap: 14, pad: 30 };
+  const KID = { x: 1104, w: 340, h: 58, gap: 14, pad: 30 };
   /** The middle of a lane, measured across the cards actually in it — leftmost edge to rightmost,
    *  which is not the same as the middle of any one card once two of them have been dragged apart.
    *  An empty lane has no middle, so it keeps the lane's own left edge and the label sits there. */
@@ -1340,9 +1481,9 @@
   /** Where a call card's two top lines have to stop: its buttons sit at the same height as them. */
   const KID_WIDTH = textRight(KID.w, 2) - KID.pad;
   /** The same for a system's card: its name and whatever its second line is saying both run from
-   *  the lamp to the three buttons. The count shares the first line and takes its own share out
-   *  again — see `paintTelemetry`. */
-  const SV_WIDTH = textRight(SV.w, 3) - SV.pad;
+   *  the lamp to wherever the text stops. The count shares the first line and takes its own share
+   *  out again — see `paintTelemetry`. */
+  const svWidth = () => textEdge(SV.w, svButtons()) - SV.pad;
   /** The gap on either side of the endpoint count — enough that `Stock (2)` is a name and a number
    *  rather than a name ending in a bracket. */
   const EPS_AIR = 6;
@@ -1365,16 +1506,180 @@
     const card = svg.querySelector('[data-svc="' + service.key + '"]');
     const name = card.querySelector('.nm');
     const badge = card.querySelector('.eps');
-    fitText(name, service.name, SV_WIDTH - taken - badge.getComputedTextLength() - EPS_AIR, clipEnd);
+    fitText(name, service.name, svWidth() - taken - badge.getComputedTextLength() - EPS_AIR, clipEnd);
     badge.setAttribute('x', SV.pad + name.getComputedTextLength() + EPS_AIR);
   }
 
+  // ------------------------------------------------------------------------------------------
+  // What the map is showing, and at what size
+  //
+  // Three things the reader can say about a crowded map, held here because every one of them is an
+  // input to where the cards go: which cards are folded away, whether the lanes are packed, and
+  // whether the quiet ones count as folded away. `layout()` reads all three; nothing else has to.
+  // ------------------------------------------------------------------------------------------
+
+  /** Cards folded off the map by hand. A key, not a card — the same set holds channels and systems,
+   *  because "put that away" is one verb and the reader is not thinking about which lane it was in. */
+  const hidden = new Set();
   /**
-   * The camera. Opening a system *widens* the frame to make room for its calls rather than panning
-   * across to them: panning pushed the channels off the left edge, and the channels are the buttons
-   * you press to make the traffic you came to watch — unreachable on any screen too narrow to have
-   * scrolled the page sideways to them. Widening costs a few percent of scale and loses nothing.
+   * Folded away because nothing has called them yet.
+   *
+   * A different claim from `hidden`, and the difference is the point: this one is undone by
+   * *traffic*. Switch it on and the map keeps the systems the log has already been through; press
+   * a channel and whatever it reaches arrives on the map as it is called. A card that has come
+   * back stays back — the set only ever shrinks while it is on — because a map that took a system
+   * away again while somebody was reading it would be answering a question nobody asked twice.
    */
+  const quiet = new Set();
+  /** Typed into the find box. Folds by name, which is the fastest way through a lane of eighteen
+   *  when you already know which four you came for. */
+  let find = '';
+  /** Everything a card can be found by: what it is called, what it says it does, and its key, which
+   *  is what somebody who wrote the config will type. */
+  const searchable = new Map([...CHANNELS, ...SERVICES].map((card) => [card.key, (card.key + ' ' + card.name + ' ' + (card.sub ?? '')).toLowerCase()]));
+  const matches = (key) => !find || (searchable.get(key) ?? '').includes(find);
+  const folded = (key) => hidden.has(key) || quiet.has(key) || !matches(key);
+  /** Folded by a rule rather than by hand — the row in the panel says so, because offering it as a
+   *  switch would be offering a switch the next pass of that rule overrules. */
+  const foldedByRule = (key) => !hidden.has(key) && folded(key);
+  const shownChannels = () => CHANNELS.filter((channel) => !folded(channel.key));
+  const shownServices = () => SERVICES.filter((service) => !folded(service.key));
+
+  /**
+   * Whether the lanes pack themselves.
+   *
+   * `auto` is the one worth explaining. The document's own layout is priced first, and the map only
+   * leaves it when leaving it is the difference between a card and a smudge — below 0.82 a 13px
+   * name is drawn at ten and the buttons are 20px targets. Above it the document wins, because a
+   * world somebody arranged in the designer is arranged for a reason and rearranging it to gain
+   * three percent of scale would be the map overruling its own config.
+   */
+  const READABLE = 0.82;
+  let fitChoice = 'auto';
+  function fitMode() {
+    if (fitChoice !== 'auto') return fitChoice === 'fit';
+    const stage = stageRoom(STAGE.placed);
+    const placed = bounds();
+    return Math.min(stage.w / placed.w, stage.h / placed.h) < READABLE;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Where the cards go
+  //
+  // Two answers, and a world can want either.
+  //
+  // **As placed** is the document's: every card at the x and y it was dragged to in the designer.
+  // It is the only answer that can be right for a topology somebody arranged on purpose — the two
+  // systems that belong side by side, the channel deliberately left out on its own.
+  //
+  // **Fit** is arithmetic. A lane is one column in the document because that is what the defaults
+  // stack, and one column of eighteen systems is a frame 1400 tall drawn into a stage 790 tall:
+  // the picture is fitted with `meet`, so it comes out at 0.57 and every 13px name on it is
+  // rendered at seven. The cost of a tall graph is paid in *width* — the taller the frame, the
+  // narrower the fitted picture, and the wider the dead margin either side of it. Eighteen systems
+  // left 60% of the stage empty and shrank the cards to pay for it.
+  //
+  // So `fit` folds each lane into as many columns as the stage's shape actually wants, and spends
+  // that margin. Nothing is hidden, nothing is dropped, nothing is summarised: the same cards in
+  // the same order, folded into room the fit was already wasting. It is chosen by *measuring* —
+  // every arrangement up to four columns a side is priced at what it would render at, and the
+  // cheapest arrangement that gets within a few percent of the best wins, so a world of six stays
+  // in one column and never grows a second for the sake of it.
+  // ------------------------------------------------------------------------------------------
+
+  /** Column-major, so a lane still reads top to bottom before it reads left to right. */
+  const PACK = {
+    /** Between two columns of the same lane. Wide enough that a wire crossing it is visible as a
+     *  wire rather than as a join between the two cards it passes between. */
+    gutter: 46,
+    /** Between a lane and the core. */
+    laneGap: 148,
+    top: 30,
+    edge: 24,
+    /** Past this the cards are small again for a different reason, and the answer is to hide some. */
+    maxColumns: 4,
+  };
+  const CH_PITCH = CH.h + CH.gap;
+  const SV_PITCH = SV.h + SV.gap;
+  /** Above this everything is comfortably readable, so more columns would only spread the picture
+   *  out. Scoring an arrangement at its true scale would have a world of three systems fan across
+   *  four columns to win a scale nobody needed. */
+  const ENOUGH = 1.22;
+
+  /**
+   * The room the picture has, in CSS pixels. The shape of it is the whole input: the same eighteen
+   * systems want two columns on a laptop and one on a portrait monitor.
+   *
+   * It takes the clamp it is asking about rather than measuring the stage, because the two answers
+   * are drawn at two different widths — the document's layout inside 1140 and a packed one inside
+   * 1900 — and *"does the document fit?"* is a question about 1140 that would otherwise be asked
+   * while a packed map already had the stage at its own width, and answered yes. Height is
+   * measured: that one is the viewport's, less this page's furniture, and no clamp is involved.
+   */
+  const STAGE = { placed: 1140, packed: 1900, pad: 20 };
+  const stageRoom = (cap) => ({
+    w: Math.max(320, Math.min(topoSection.clientWidth, cap) - STAGE.pad),
+    h: svg.getBoundingClientRect().height || 620,
+  });
+
+  /** One lane, folded into `columns`. Every other column drops half a pitch, so a wire reaching the
+   *  far column crosses the near one *between* two cards instead of through the middle of one. */
+  const packLane = (count, columns, w, h, pitch, x0) => {
+    const rows = Math.ceil(count / columns);
+    return Array.from({ length: count }, (unused, i) => ({
+      x: x0 + Math.floor(i / rows) * (w + PACK.gutter),
+      y: PACK.top + (i % rows) * pitch + (Math.floor(i / rows) % 2 ? pitch / 2 : 0),
+    }));
+  };
+  const laneSpan = (count, columns, h, pitch) => {
+    if (!count) return 0;
+    const rows = Math.ceil(count / Math.max(columns, 1));
+    return PACK.top + Math.max(rows - 1, 0) * pitch + h + (columns > 1 ? pitch / 2 : 0);
+  };
+
+  /** What a given pair of column counts would come out as, before anything is drawn. A lane with
+   *  nothing left in it takes no room at all, not even the gap it would have kept beside the core —
+   *  which is what `only what has been called` leaves behind on a world whose channels are all
+   *  quiet, and half an empty map is not a lane, it is a margin. */
+  const shape = (chCols, svCols) => {
+    const inbound = shownChannels().length;
+    const outbound = shownServices().length;
+    const chWide = inbound ? chCols * (CH.w + PACK.gutter) - PACK.gutter : 0;
+    const svWide = outbound ? svCols * (SV.w + PACK.gutter) - PACK.gutter : 0;
+    const coreX = PACK.edge + (inbound ? chWide + PACK.laneGap : 0);
+    const svLeft = coreX + CORE.w + (outbound ? PACK.laneGap : 0);
+    const h = Math.max(
+      laneSpan(inbound, chCols, CH.h, CH_PITCH),
+      laneSpan(outbound, svCols, SV.h, SV_PITCH),
+      CORE.h + 2 * PACK.top,
+      300,
+    ) + 30;
+    return { chCols, svCols, coreX, svLeft, chWide, svWide, w: svLeft + svWide + PACK.edge, h };
+  };
+
+  /**
+   * The arrangement, priced.
+   *
+   * Every candidate is scored at the scale it would actually render at, capped at `ENOUGH` — and
+   * then the *fewest* columns that get within 4% of the best score is the one taken, because two
+   * columns that buy nothing are two columns of nothing.
+   */
+  function chooseShape() {
+    const stage = stageRoom(STAGE.packed);
+    const cap = (n) => Math.max(1, Math.min(PACK.maxColumns, n));
+    const options = [];
+    for (let chCols = 1; chCols <= cap(shownChannels().length); chCols++) {
+      for (let svCols = 1; svCols <= cap(shownServices().length); svCols++) {
+        const box = shape(chCols, svCols);
+        options.push({ box, score: Math.min(stage.w / box.w, stage.h / box.h, ENOUGH), columns: chCols + svCols });
+      }
+    }
+    const best = Math.max(...options.map((one) => one.score));
+    return options
+      .filter((one) => one.score >= best * 0.96)
+      .sort((a, b) => a.columns - b.columns || b.score - a.score)[0].box;
+  }
+
   /**
    * The frame, sized to what is actually on the map.
    *
@@ -1385,7 +1690,16 @@
    * are the buttons you press to make the traffic you came to watch.
    */
   const bounds = () => {
-    const right = Math.max(CORE.x + CORE.w, ...SERVICES.map((service) => service.layout.x + SV.w), 1040 - 24);
+    // The document's own core, not `CORE` — that one is wherever the last layout put it, and this
+    // is the question "how big would the map be if we used the document", asked while a packed
+    // layout is on the screen.
+    const placedCore = CONFIG.core.layout;
+    // Over the cards still showing. A card folded away is a card the frame does not have to reach,
+    // and a document whose last three systems are put away should draw the other fifteen bigger
+    // rather than keep the room where they were.
+    const inbound = shownChannels();
+    const outbound = shownServices();
+    const right = Math.max(placedCore.x + placedCore.w, ...outbound.map((service) => service.layout.x + SV.w), 1040 - 24);
     // A system's calls fan out *centred on its card*, so a service with six of them needs room below
     // its own bottom edge — measured here rather than discovered when the sixth one is drawn off the
     // frame.
@@ -1394,26 +1708,94 @@
       return service.layout.y + SV.h / 2 + (calls * 72) / 2;
     };
     const bottom = Math.max(
-      CORE.y + CORE.h,
-      ...SERVICES.map((service) => Math.max(service.layout.y + SV.h, fan(service))),
-      ...CHANNELS.map((channel) => channel.layout.y + CH.h),
+      placedCore.y + placedCore.h,
+      ...outbound.map((service) => Math.max(service.layout.y + SV.h, fan(service))),
+      ...inbound.map((channel) => channel.layout.y + CH.h),
       300,
     );
     return { w: right + 24, h: bottom + 40 };
   };
-  const FRAME = bounds();
-  const VIEW = { closed: [0, 0, FRAME.w, FRAME.h], open: [0, 0, KID.x + KID.w + 30, FRAME.h] };
 
-  // Straight off the config, so a card dragged in the designer is where it was left.
-  const chX = (i) => CHANNELS[i].layout.x;
-  const chY = (i) => CHANNELS[i].layout.y;
-  const svX = (i) => SERVICES[i].layout.x;
-  const svY = (i) => SERVICES[i].layout.y;
+  /**
+   * The frame, with air added if the picture would otherwise be drawn too large.
+   *
+   * The fit works both ways: a map of three cards in a stage this size comes out at 1.5, and a
+   * 13px name rendered at twenty is as wrong as one rendered at seven — it says the three cards
+   * are a different kind of thing from the eighteen they were a moment ago. Nothing moves; the
+   * frame grows around them, symmetrically, so the picture stays where it is and stops growing.
+   *
+   * It matters most for the find box, which is the one control here that can take a world of
+   * twenty-nine down to two.
+   */
+  const MAX_SCALE = 1.15;
+  function framed(w, h) {
+    const stage = stageRoom(LAY.packed ? STAGE.packed : STAGE.placed);
+    const over = Math.min(stage.w / w, stage.h / h) / MAX_SCALE;
+    if (!(over > 1)) return [0, 0, w, h];
+    return [-(w * over - w) / 2, -(h * over - h) / 2, w * over, h * over];
+  }
+
+  /** Every position on the map, and the frame around them. Written by `layout()`, read by everything
+   *  else — the four accessors below are the only way anything asks where a card is. */
+  const LAY = { ch: [], sv: [], packed: false };
+  let FRAME = { w: 1040, h: 470 };
+  let VIEW = { closed: [0, 0, 1040, 470], open: [0, 0, 1474, 470] };
+
+  /**
+   * Work out where everything sits, in whichever of the two answers is in force.
+   *
+   * Nothing is drawn here. It writes `LAY`, `CORE.x/y`, `KID.x` and the frame, and `relayout()` is
+   * what puts the result on the map — which is why hiding a card, resizing the window and flipping
+   * the mode are all the same two calls.
+   */
+  function layout() {
+    LAY.packed = fitMode();
+    if (LAY.packed) {
+      const box = chooseShape();
+      CORE.x = box.coreX;
+      CORE.y = Math.max(PACK.top, (box.h - 30 - CORE.h) / 2);
+      LAY.ch = spreadLane(packLane(shownChannels().length, box.chCols, CH.w, CH.h, CH_PITCH, PACK.edge), CHANNELS, shownChannels());
+      LAY.sv = spreadLane(packLane(shownServices().length, box.svCols, SV.w, SV.h, SV_PITCH, box.svLeft), SERVICES, shownServices());
+      FRAME = { w: box.w, h: box.h };
+    } else {
+      CORE.x = CONFIG.core.layout.x;
+      CORE.y = CONFIG.core.layout.y;
+      LAY.ch = CHANNELS.map((channel) => ({ x: channel.layout.x, y: channel.layout.y }));
+      LAY.sv = SERVICES.map((service) => ({ x: service.layout.x, y: service.layout.y }));
+      FRAME = bounds();
+    }
+    KID.x = Math.max(1104, Math.max(...LAY.sv.map((at, i) => (folded(SERVICES[i].key) ? 0 : at.x + SV.w)), 0) + 88);
+    VIEW = { closed: framed(FRAME.w, FRAME.h), open: framed(KID.x + KID.w + 30, FRAME.h) };
+    // The section wears the mode, because two things about the map are the stylesheet's to do with
+    // it: how wide the stage is allowed to be, and whether the cards' controls stand down.
+    topoSection.classList.toggle('packed', LAY.packed);
+  }
+
+  /** A packed lane is packed over the cards that are *showing*; the hidden ones still need a place
+   *  to be, so they keep the seat of whichever visible card came before them and are simply not
+   *  drawn. Nothing downstream has to know a card is missing. */
+  function spreadLane(places, all, showing) {
+    const at = new Map(showing.map((card, i) => [card.key, places[i]]));
+    let last = places[0] ?? { x: PACK.edge, y: PACK.top };
+    return all.map((card) => (at.has(card.key) ? (last = at.get(card.key)) : { ...last }));
+  }
+
+  // The four questions everything else asks. Straight off `LAY`, so a card dragged in the designer
+  // is where it was left when the map is reading the document, and where the fit put it when it is
+  // not.
+  const chX = (i) => LAY.ch[i].x;
+  const chY = (i) => LAY.ch[i].y;
+  const svX = (i) => LAY.sv[i].x;
+  const svY = (i) => LAY.sv[i].y;
   // One wire from each card into the core's left edge, spread over it. A lane of one anchors in the
   // middle rather than at the top, which is what `n - 1` would divide by zero over.
   const spread = (index, total, from, span) => (total < 2 ? from + span / 2 : from + index * (span / (total - 1)));
-  const inAnchor = (i) => spread(i, CHANNELS.length, CORE.y + 28, CORE.h - 56);
-  const outAnchor = (i) => spread(i, SERVICES.length, CORE.y + 25, CORE.h - 50);
+  /** Where a card sits among the ones still showing. A folded card takes its wire with it, so the
+   *  fan over the core's edge is spread across what is left rather than keeping a slot open for
+   *  something that is not drawn. */
+  const rank = (cards, i) => cards.slice(0, i).reduce((n, card) => n + (folded(card.key) ? 0 : 1), 0);
+  const inAnchor = (i) => spread(rank(CHANNELS, i), Math.max(shownChannels().length, 1), CORE.y + 28, CORE.h - 56);
+  const outAnchor = (i) => spread(rank(SERVICES, i), Math.max(shownServices().length, 1), CORE.y + 25, CORE.h - 50);
   const curve = (x1, y1, x2, y2) => 'M' + x1 + ' ' + y1 + 'C' + (x1 + 78) + ' ' + y1 + ',' + (x2 - 78) + ' ' + y2 + ',' + x2 + ' ' + y2;
   const round = (value) => Math.round(value * 10) / 10;
 
@@ -1446,23 +1828,50 @@
   const STACK = '<path class="ic" d="M-5 -3.4H5"/><path class="ic" d="M-5 0H5"/><path class="ic" d="M-5 3.4H5"/>';
   const SLIDERS = '<path class="ic" d="M-5.4 -2.6H5.4"/><path class="ic" d="M-5.4 2.6H5.4"/>' +
     '<circle class="ic" cx="-1.8" cy="-2.6" r="1.9"/><circle class="ic" cx="2.4" cy="2.6" r="1.9"/>';
+  // An eye, struck through. Not a cross: the card is not being deleted, and a cross on the same row
+  // as a power button on a card that *configures a system* is a cross somebody will read as one.
+  const FOLD = '<path class="ic" d="M-6 0C-3.6 -3.6 3.6 -3.6 6 0C3.6 3.6 -3.6 3.6 -6 0Z"/>' +
+    '<circle class="ic" r="1.7"/><path class="ic" d="M-5 5L5 -5"/>';
   const button = (kind, x, y, glyph, hint) =>
     '<g class="btn ' + kind + '" data-act="' + kind + '" transform="translate(' + x + ',' + y + ')">' +
     '<circle r="12"/>' + glyph + '<title>' + hint + '</title></g>';
 
   /**
-   * Three buttons on a modelled channel — how many, what, send — and two on the ad-hoc card.
+   * Three buttons on a modelled channel — how many, what, send — and two on the ad-hoc card, plus
+   * one more on each of them when the map is packed.
    *
    * The ad-hoc card is short one because `POST /__admin/call` performs the single call it is handed:
    * there is no template to render again and nothing in it to invent, so a hundred of them would be
    * the same request a hundred times, which is a thing curl already does. Everything downstream of
    * this — where the count sits, where a card's text has to stop — is derived from it rather than
    * written out again, which is the whole point of `btnX` and `textRight`.
+   *
+   * The extra one is putting the card away. It is drawn first and sits leftmost, because it is the
+   * only control on the row that is about the *map* rather than about the thing the card stands for
+   * — and on a lane of eighteen it is the one being pressed. It is only there when the map is
+   * packed because a fourth button is 28px off every card's name, and a world of six systems has no
+   * crowding to solve and cannot spare them: `Scan intake` came out as `Scan int…` to make room for
+   * a button nobody in that world needed. On a packed map the controls have stood down anyway and
+   * the name has the whole card, so the fourth one is free.
    */
-  const chButtons = (channel) => (channel.adhoc ? 2 : 3);
-  /** The room a line of a channel's card has: from its left inset to where the lane begins. The
+  const chButtons = (channel) => (channel.adhoc ? 2 : 3) + (LAY.packed ? 1 : 0);
+  const svButtons = () => 3 + (LAY.packed ? 1 : 0);
+  /**
+   * Where a card's text has to stop.
+   *
+   * Two answers, and it is the same trade as the layout. With the controls on the card, the text
+   * stops before them. On a packed map they have stood down until the card is pointed at, so the
+   * text has the whole card — and `Protected Accounts Register` is a name again rather than
+   * `Protected Accou…`. The tray they come back over is drawn on the card behind them; `trayX` is
+   * where it starts.
+   */
+  const textEdge = (width, count) => (LAY.packed ? width - 15 : textRight(width, count));
+  /** Where the tray behind the returning controls begins: the leftmost button, less a feather wide
+   *  enough that a name running under it fades out rather than being guillotined. */
+  const trayX = (width, count) => btnX(width, 0, count) - BTN.r - 20;
+  /** The room a line of a channel's card has: from its left inset to where its text stops. The
    *  count on the first line takes its share of this out again — see `paintTelemetry`. */
-  const chText = (channel) => textRight(CH.w, chButtons(channel)) - 16;
+  const chText = (channel) => textEdge(CH.w, chButtons(channel)) - 16;
 
   const svg = document.getElementById('topo-svg');
   const topoNote = document.getElementById('topo-note');
@@ -1471,7 +1880,9 @@
   const topoSection = document.getElementById('topo');
 
   // The frame the markup ships with is a placeholder for a topology nobody has read yet; this is the
-  // one the config actually describes.
+  // one the config actually describes — and it cannot be worked out until the stage it has to fit
+  // into has been measured, which is why the first thing the map does is lay itself out.
+  layout();
   svg.setAttribute('viewBox', VIEW.closed.join(' '));
 
   svg.innerHTML =
@@ -1480,14 +1891,22 @@
     '<feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
     '<pattern id="topo-grid" width="26" height="26" patternUnits="userSpaceOnUse">' +
     '<path d="M26 0H0V26" fill="none" stroke="rgba(126,166,204,.055)"/></pattern>' +
+    // What the controls come back over on a packed card, so a name that now runs the width of the
+    // card fades out under them instead of being cut off at a line it cannot see. It is the card's
+    // own colour, composited: the tray only ever shows on a card the pointer is on or that is
+    // open, and on that card it is the fill it is drawn over.
+    '<linearGradient id="topo-tray" x1="0" x2="1" y1="0" y2="0">' +
+    '<stop offset="0" stop-color="#1b2530" stop-opacity="0"/>' +
+    '<stop offset="0.24" stop-color="#1b2530" stop-opacity="0.95"/>' +
+    '<stop offset="1" stop-color="#1b2530" stop-opacity="0.97"/></linearGradient>' +
     '</defs>' +
     '<rect x="-400" y="-40" width="2000" height="560" fill="url(#topo-grid)"/>' +
     // Over the middle of the column each one names, rather than at a hand-written x. The old
     // numbers were the lane edges of a topology somebody had in front of them at the time — `24`
     // and a literal `1016` — and a card is placed by dragging it in the designer, so the moment a
     // lane moved, its label stayed where that reader had left it.
-    '<text class="lane" x="' + laneMid(CHANNELS.map((c) => c.layout.x), CH.w) + '" y="16" text-anchor="middle">channels that call us</text>' +
-    '<text class="lane" x="' + laneMid(SERVICES.map((sv) => sv.layout.x), SV.w) + '" y="16" text-anchor="middle">systems we call</text>' +
+    '<text class="lane" id="topo-lane-in" x="' + laneMid(LAY.ch.map((at) => at.x), CH.w) + '" y="16" text-anchor="middle">channels that call us</text>' +
+    '<text class="lane" id="topo-lane-out" x="' + laneMid(LAY.sv.map((at) => at.x), SV.w) + '" y="16" text-anchor="middle">systems we call</text>' +
     '<text class="lane" id="topo-lane-kids" x="' + (KID.x + KID.w / 2) + '" y="16" text-anchor="middle" opacity="0">the calls we make on it</text>' +
 
     // Wires first, so the cards sit on top of where they land.
@@ -1508,13 +1927,15 @@
       // The custom card's second line is not a description but its *current* call, since that is
       // the one thing about it nothing else on the page can tell you.
       '<text class="sb" x="16" y="38" id="sub-' + c.key + '">' + c.sub + '</text>' +
-      '<text class="tel" x="' + textRight(CH.w, chButtons(c)) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
+      '<text class="tel" x="' + textEdge(CH.w, chButtons(c)) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
+      '<rect class="ctl-fade" x="' + trayX(CH.w, chButtons(c)) + '" y="1" width="' + (CH.w - trayX(CH.w, chButtons(c)) - 1) + '" height="' + (CH.h - 2) + '" rx="10" fill="url(#topo-tray)"/>' +
       '<title>' + c.name + ' \u2014 ' + c.sub + '. ' +
       (c.adhoc ? 'The sliders say what it carries' : 'The loop says how many go, the sliders say what one carries') +
       ', the triangle sends.</title>' +
+      button('fold', btnX(CH.w, 0, chButtons(c)), CH.h / 2, FOLD, 'take ' + c.name + ' off the map') +
       (c.adhoc
         ? ''
-        : button('repeat', btnX(CH.w, 0, 3), CH.h / 2, REPEAT + '<text class="n" y="3.1" text-anchor="middle" id="rep-' + c.key + '"></text>',
+        : button('repeat', btnX(CH.w, 1, chButtons(c)), CH.h / 2, REPEAT + '<text class="n" y="3.1" text-anchor="middle" id="rep-' + c.key + '"></text>',
             'how many ' + c.name + ' sends')) +
       button('config', btnX(CH.w, chButtons(c) - 2, chButtons(c)), CH.h / 2, SLIDERS, c.adhoc ? 'the call this makes' : 'what ' + c.name + ' sends') +
       button('play', btnX(CH.w, chButtons(c) - 1, chButtons(c)), CH.h / 2, PLAY, c.adhoc ? 'make it' : 'send one through ' + c.name) +
@@ -1545,40 +1966,71 @@
       // How many calls open when the card is clicked. No `x`: it goes wherever the name ends, which
       // is not known until the name has been trimmed — see `fitServiceName`.
       '<text class="eps" y="27" id="eps-' + s.key + '">(' + ENDPOINTS[s.key].length + ')</text>' +
-      '<text class="tel" x="' + textRight(SV.w, 3) + '" y="27" text-anchor="end" id="count-' + s.key + '"></text>' +
+      '<text class="tel" x="' + textEdge(SV.w, svButtons()) + '" y="27" text-anchor="end" id="count-' + s.key + '"></text>' +
       '<text class="tel" x="' + SV.pad + '" y="45" id="tel-' + s.key + '">' + s.sub + '</text>' +
       '<title>' + s.key + ' — ' + ENDPOINTS[s.key].length + ' endpoint' + (ENDPOINTS[s.key].length === 1 ? '' : 's') +
       '. Click to see them; the first button opens what it holds, the power button breaks the whole ' +
       'system, the clock makes it slow.</title>' +
       // What it holds, before the two ways to break it: a system is a world first and a failure
       // second, and the card said nothing at all about the world until now.
-      button('state', btnX(SV.w, 0, 3), SV.h / 2, STACK, s.name + ': what it holds') +
+      '<rect class="ctl-fade" x="' + trayX(SV.w, svButtons()) + '" y="1" width="' + (SV.w - trayX(SV.w, svButtons()) - 1) + '" height="' + (SV.h - 2) + '" rx="11" fill="url(#topo-tray)"/>' +
+      button('fold', btnX(SV.w, 0, svButtons()), SV.h / 2, FOLD, 'take ' + s.name + ' off the map') +
+      button('state', btnX(SV.w, 1, svButtons()), SV.h / 2, STACK, s.name + ': what it holds') +
       // `broken`, not `down`: what it answers with is the Status picker's to say, and that list runs
       // from 503 to 422 — a system refusing a document is not a system that is off.
-      button('power', btnX(SV.w, 1, 3), SV.h / 2, POWER, s.name + ': broken / live') +
-      button('slow', btnX(SV.w, 2, 3), SV.h / 2, CLOCK, s.name + ': slow / live') +
+      button('power', btnX(SV.w, 2, svButtons()), SV.h / 2, POWER, s.name + ': broken / live') +
+      button('slow', btnX(SV.w, 3, svButtons()), SV.h / 2, CLOCK, s.name + ': slow / live') +
       '</g>').join('') +
 
     '<g id="topo-kids"></g>' +
     '<g id="topo-pulses"></g>';
 
-  // A card's text stops where its buttons start, and a third button moved that line 28px to the
-  // left on every modelled channel. Measured rather than assumed to fit: these faces are
-  // proportional and a channel is named by whoever wrote the config, so a long name is trimmed
-  // here instead of running under the count. The whole of it is in the card's `<title>` either way.
-  for (const channel of CHANNELS) {
-    const card = svg.querySelector('[data-ch="' + channel.key + '"]');
-    fitText(card.querySelector('.nm'), channel.name, chText(channel), clipEnd);
-    fitText(card.querySelector('.sb'), channel.sub, chText(channel), clipEnd);
+  /**
+   * A card's controls, right-aligned to whatever the row is carrying this time.
+   *
+   * The fold button is first in the markup and the first to go when the map is not packed, so the
+   * three that are left close the gap rather than leaving a hole where it was. The tray behind them
+   * moves with them, and so does the count, which is anchored where the text stops.
+   */
+  function placeControls(card, width, height) {
+    const all = [...card.querySelectorAll('.btn')];
+    const showing = LAY.packed ? all : all.slice(1);
+    all[0].classList.toggle('folded', !LAY.packed);
+    showing.forEach((control, i) => control.setAttribute('transform', 'translate(' + btnX(width, i, showing.length) + ',' + height / 2 + ')'));
+    const tray = card.querySelector('.ctl-fade');
+    tray.setAttribute('x', trayX(width, showing.length));
+    tray.setAttribute('width', width - trayX(width, showing.length) - 1);
   }
-  // And a system's, which has the same two lines and had neither trim. It is described by whoever
-  // wrote the config too, and these descriptions are the longest strings on the map: a system
-  // pointing at three config keys ran its second line clean off its own card, across the gap and
-  // under the calls of whichever system was open.
-  for (const service of SERVICES) {
-    fitServiceName(service, 0);
-    fitText(document.getElementById('tel-' + service.key), service.sub, SV_WIDTH, clipEnd);
+
+  /**
+   * Every line on every card, measured against the room it has.
+   *
+   * Measured rather than assumed to fit: these faces are proportional and everything on a card is
+   * named by whoever wrote the config, so a long name is trimmed here instead of running under the
+   * count or off the edge — the whole of it is in the card's `<title>` either way. A system's
+   * second line is the worst of them; one pointing at three config keys ran clean off its own card,
+   * across the gap and under the calls of whichever system was open.
+   *
+   * It is a function rather than the two loops it used to be because the room a line has is not a
+   * constant: on a packed map the controls stand down and every line on every card gets 90px
+   * longer, so flipping the mode re-measures all of them.
+   */
+  function fitCards() {
+    for (const channel of CHANNELS) {
+      const card = svg.querySelector('[data-ch="' + channel.key + '"]');
+      placeControls(card, CH.w, CH.h);
+      card.querySelector('.tel').setAttribute('x', textEdge(CH.w, chButtons(channel)));
+      fitText(card.querySelector('.nm'), channel.name, chText(channel), clipEnd);
+      fitText(card.querySelector('.sb'), channel.sub, chText(channel), clipEnd);
+    }
+    for (const service of SERVICES) {
+      placeControls(svg.querySelector('[data-svc="' + service.key + '"]'), SV.w, SV.h);
+      document.getElementById('count-' + service.key).setAttribute('x', textEdge(SV.w, svButtons()));
+      fitServiceName(service, 0);
+      fitText(document.getElementById('tel-' + service.key), service.sub, svWidth(), clipEnd);
+    }
   }
+  fitCards();
 
   const pulseLayer = document.getElementById('topo-pulses');
   const kidLayer = document.getElementById('topo-kids');
@@ -1592,6 +2044,55 @@
   const kidFor = (endpoint) =>
     kidLayer.querySelector('[data-of="' + endpoint.service + '"][data-ep="' + endpoint.index + '"]');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const lane = (label, xs, w) => {
+    label.setAttribute('x', laneMid(xs, w));
+    label.setAttribute('opacity', xs.length ? 1 : 0);
+  };
+
+  /**
+   * Put the layout on the map.
+   *
+   * Every card on this map is already drawn: the markup is built once, and what changes when a lane
+   * repacks, a card is folded away or the window is dragged narrower is *where the same elements
+   * are*. So this moves them rather than rebuilding them — which is what keeps a wire mid-pulse,
+   * an open system's fan and a channel's panel alive across a relayout that would otherwise have
+   * thrown all three away and started again.
+   */
+  function relayout() {
+    layout();
+    for (const [i, channel] of CHANNELS.entries()) {
+      const node = svg.querySelector('[data-ch="' + channel.key + '"]');
+      const edge = document.getElementById('edge-in-' + channel.key);
+      node.setAttribute('transform', 'translate(' + round(chX(i)) + ',' + round(chY(i)) + ')');
+      node.classList.toggle('folded', folded(channel.key));
+      edge.classList.toggle('folded', folded(channel.key));
+      edge.setAttribute('d', curve(chX(i) + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)));
+    }
+    for (const [i, service] of SERVICES.entries()) {
+      const node = nodeFor(service.key);
+      const edge = edgeFor(service.key);
+      node.setAttribute('transform', 'translate(' + round(svX(i)) + ',' + round(svY(i)) + ')');
+      node.classList.toggle('folded', folded(service.key));
+      edge.classList.toggle('folded', folded(service.key));
+      edge.setAttribute('d', curve(CORE.x + CORE.w, outAnchor(i), svX(i), svY(i) + SV.h / 2));
+    }
+    core.setAttribute('transform', 'translate(' + CORE.x + ',' + CORE.y + ')');
+    // Over the middle of the cards still in it, and gone when there are none: a lane label with an
+    // empty lane under it names something that is not there.
+    lane(document.getElementById('topo-lane-in'), LAY.ch.filter((unused, i) => !folded(CHANNELS[i].key)).map((at) => at.x), CH.w);
+    lane(document.getElementById('topo-lane-out'), LAY.sv.filter((unused, i) => !folded(SERVICES[i].key)).map((at) => at.x), SV.w);
+    kidsLane.setAttribute('x', KID.x + KID.w / 2);
+    // Both budgets moved if the mode flipped, so every line is measured again — and the two caches
+    // that exist to stop that happening on every tick are emptied so the next one agrees.
+    fitCards();
+    drawnCounts.clear();
+    drawnSubs.clear();
+    // A system folded away cannot keep its calls out: the fan hangs off a card that is no longer
+    // anywhere.
+    for (const key of [...openKeys]) if (folded(key)) openKeys.delete(key);
+    paintKids(null);
+  }
 
   // ---- opening a system ----------------------------------------------------------------------
 
@@ -1703,6 +2204,7 @@
     kidsLane.textContent = 'the calls we make on ' + (open.size > 1 ? 'them' : 'it');
     if (!open.size) {
       kidLayer.innerHTML = '';
+      litWire();
       moveCamera(VIEW.closed);
       return;
     }
@@ -1722,10 +2224,13 @@
     drawIn(entering);
     paintTelemetry();
     paintEndpoints();
+    // An open system keeps its wire lit whether or not the pointer is still on it — the fan out to
+    // the right is only half the answer to *which card did these come from*.
+    litWire();
     // The column is as tall as what is in it. Where the frame already had the room this changes
     // nothing; where it did not, the map shrinks to make it rather than drawing calls off the edge.
     const bottom = Math.max(...groups.map((group) => group.top + group.span));
-    moveCamera([0, 0, VIEW.open[2], Math.max(FRAME.h, bottom + 10)]);
+    moveCamera(framed(KID.x + KID.w + 30, Math.max(FRAME.h, bottom + 10)));
   }
 
   /**
@@ -1867,7 +2372,7 @@
    * Trimmed from the *left*, because the tail is what distinguishes `/holds` from `/holds/…/release`.
    */
   function fitCall(element, entry) {
-    fitText(element, shortPath(entry.path), SV_WIDTH, clipStart,
+    fitText(element, shortPath(entry.path), svWidth(), clipStart,
       (path) => entry.method + ' ' + path + ' → ' + entry.status);
   }
 
@@ -2348,7 +2853,7 @@
       } else if (!drawnSubs.has(service.key)) {
         // Back to the description — the card has never been called, or the log it was counting was
         // emptied out from under it.
-        fitText(tel, service.sub, SV_WIDTH, clipEnd);
+        fitText(tel, service.sub, svWidth(), clipEnd);
         tel.style.fill = '';
         drawnSubs.add(service.key);
       }
@@ -4099,7 +4604,16 @@
     positionPop();
   });
 
-  window.addEventListener('resize', positionPop);
+  // The shape of the stage is an input to the layout — the same eighteen systems want two columns
+  // on a laptop and one on a portrait monitor — so a window dragged to a new shape gets the layout
+  // that shape wanted. Debounced, because a drag is a hundred of these and each one re-measures
+  // every card's text.
+  let relayoutSoon = 0;
+  window.addEventListener('resize', () => {
+    positionPop();
+    clearTimeout(relayoutSoon);
+    relayoutSoon = setTimeout(relayout, 160);
+  });
   // Unfolding the invented fields makes the form taller after it has been placed, and a panel placed
   // for a short form keeps a short form's room. `toggle` does not bubble, so it is caught going down.
   pop.addEventListener('toggle', positionPop, true);
@@ -4125,6 +4639,24 @@
     return kind === 'slow' ? 'slow' : kind === 'power' ? 'down' : null;
   };
 
+  /**
+   * Which wire belongs to the card you are pointing at.
+   *
+   * A pointer question, so it is answered with the pointer: `pointerover` on the map, the wire of
+   * whatever it is over lit, everything else left alone. The alternative — a CSS sibling rule — is
+   * not available, because the wires are drawn *before* the cards on purpose, so that a card sits
+   * on top of the ones passing behind it, and a rule cannot reach backwards.
+   */
+  function litWire(event) {
+    const under = event?.target?.closest?.('[data-svc], [data-ch]')?.dataset ?? {};
+    for (const edge of svg.querySelectorAll('#topo-wires .edge')) {
+      const key = edge.id.slice(edge.id.startsWith('edge-in-') ? 8 : 9);
+      edge.classList.toggle('lit', key === under.svc || key === under.ch || openKeys.has(key));
+    }
+  }
+  svg.addEventListener('pointerover', litWire);
+  svg.addEventListener('pointerout', litWire);
+
   svg.addEventListener('click', (event) => {
     const kid = event.target.closest('[data-ep]');
     if (kid) {
@@ -4139,7 +4671,10 @@
       const key = service.dataset.svc;
       // The world first: a click on the stack is not one of the two ways to break a system, so it is
       // answered before the fault buttons get a look.
-      if (event.target.closest('[data-act]')?.dataset.act === 'state') return openState(key);
+      const act = event.target.closest('[data-act]')?.dataset.act;
+      // Off the map before anything else: it is the one button here that is not about the system.
+      if (act === 'fold') return foldCard(key);
+      if (act === 'state') return openState(key);
       const next = wants(event);
       if (!next) return toggleSystem(key);
       return openFault(key, null, next);
@@ -4152,6 +4687,7 @@
       // through to the form, which made the whole card a fourth control nobody asked for — a click
       // that missed the loop by two pixels opened thirty fields instead, over the map you were
       // reading, and the sliders sitting right there had said the same thing on purpose.
+      if (act === 'fold') return foldCard(channel.dataset.ch);
       if (act === 'play') return runChannel(channel.dataset.ch);
       if (act === 'repeat') return openRun(channel.dataset.ch);
       if (act === 'config') return openChannel(channel.dataset.ch);
@@ -4162,6 +4698,8 @@
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    // Innermost first: the panel you have open, then the one hanging off a card, then the fans.
+    if (!shownPanel.hidden) return closeShown();
     if (popMode) return closePop();
     if (openKeys.size) closeSystems();
   });
@@ -4227,6 +4765,7 @@
       if (faultsResponse.ok) applyRules((await faultsResponse.json()).rules ?? []);
       if (logResponse.ok && statsResponse.ok) applyLog(await logResponse.json(), await statsResponse.json());
       drawSpark();
+      refreshQuiet();
       // A tick that got through says so by clearing the last one that did not. Nothing else writes
       // here, so a blip that came back would otherwise leave its own warning up for the session.
       topoNote.textContent = '';
@@ -4252,6 +4791,160 @@
    */
   let reads = 0;
   let chain = Promise.resolve();
+
+  // ---- what the map is showing -----------------------------------------------------------------
+  //
+  // The three ways a card leaves the map, and the one control that holds all of them. They are
+  // separate because they are undone by different things — a card put away by hand comes back when
+  // somebody says so, one folded by the find box comes back when the box is cleared, and one folded
+  // for being quiet comes back the moment something calls it — and `folded()` is where the three
+  // meet. Everything here ends in the same two calls: work out where the cards go, and say what is
+  // showing.
+
+  const showButton = document.getElementById('topo-show');
+  const shownPanel = document.getElementById('topo-shown');
+  const shownRows = document.getElementById('shown-rows');
+  const shownFind = document.getElementById('shown-find');
+  const shownBusy = document.getElementById('shown-busy');
+
+  /**
+   * Put a card away, or bring it back — the button on the card itself, and the row in the panel.
+   *
+   * Bringing one back clears the *quiet* fold too. Pressing a row for a card that is only off the
+   * map because nothing has called it means "I want to see this one", and leaving it in the quiet
+   * set would have the map agree and then fold it away again on the next tick.
+   */
+  function foldCard(key) {
+    if (hidden.has(key)) hidden.delete(key);
+    else hidden.add(key);
+    quiet.delete(key);
+    relayout();
+    paintShown();
+  }
+
+  /** Everything back. The find box included — a map still filtered after `Show all` is a map that
+   *  disagreed with the button that was just pressed. */
+  function showAll() {
+    hidden.clear();
+    quiet.clear();
+    shownBusy.checked = false;
+    shownFind.value = '';
+    find = '';
+    relayout();
+    paintShown();
+  }
+
+  /** The quiet fold, as of this tick. Only ever *unfolds*: see the note on `quiet`. */
+  function refreshQuiet() {
+    if (!shownBusy.checked || !quiet.size) return;
+    const woken = [...quiet].filter((key) => countOf(key));
+    if (!woken.length) return;
+    for (const key of woken) quiet.delete(key);
+    relayout();
+    paintShown();
+  }
+
+  const shownRow = (card) =>
+    '<button class="row" type="button" data-key="' + card.key + '"><i></i><b>' + escapeHtml(card.name) + '</b>' +
+    '<span class="n"></span></button>';
+
+  /**
+   * The list, built once.
+   *
+   * It is every card in the config, and that does not change while the page is open — so what a
+   * click changes is a class and a number on a row that is already there, and `paintShownRows`
+   * writes those onto the rows in place.
+   *
+   * Rebuilding the markup instead had two costs, and the second one was a bug. It threw away the
+   * scroll position, so putting away the fourteenth of twenty-nine cards sent the list back to the
+   * top. And it threw away *the row that had just been pressed*, before the click had finished
+   * bubbling — so by the time the click reached the rule that closes the panel when you click
+   * outside it, the element it came from was no longer inside the panel, and every press of a row
+   * shut the panel it was in.
+   */
+  function buildShownRows() {
+    shownRows.innerHTML =
+      '<div class="head">channels that call us</div>' + CHANNELS.map(shownRow).join('') +
+      '<div class="head">systems we call</div>' + SERVICES.map(shownRow).join('');
+  }
+
+  /** Each row, as it stands: on the map or off it, and by whose decision. A row folded by a rule is
+   *  not offered as a switch, because switching it would be overruled on the rule's next pass. */
+  function paintShownRows() {
+    for (const row of shownRows.querySelectorAll('[data-key]')) {
+      const key = row.dataset.key;
+      const rule = foldedByRule(key);
+      const count = countOf(key);
+      row.classList.toggle('off', folded(key));
+      row.classList.toggle('by-rule', rule);
+      row.disabled = rule;
+      row.querySelector('.n').textContent = count ? '\u00d7' + count : '';
+    }
+  }
+
+  /**
+   * What the map is showing, said twice: on the button, and in the panel behind it.
+   *
+   * The button carries the count because a map quietly showing twelve of twenty-nine and a map
+   * showing everything look exactly alike until somebody counts them — and the count is the one
+   * thing a reader needs before believing that a system they cannot find is a system that is not
+   * there.
+   */
+  function paintShown() {
+    const all = [...CHANNELS, ...SERVICES];
+    const showing = all.filter((card) => !folded(card.key)).length;
+    showButton.textContent = showing === all.length ? 'Showing all' : 'Showing ' + showing + ' of ' + all.length;
+    showButton.setAttribute('aria-pressed', showing < all.length);
+    for (const choice of shownPanel.querySelectorAll('[data-fit]')) choice.setAttribute('aria-pressed', choice.dataset.fit === fitChoice);
+    if (shownPanel.hidden) return;
+    if (!shownRows.firstElementChild) buildShownRows();
+    paintShownRows();
+  }
+
+  function closeShown() {
+    shownPanel.hidden = true;
+    showButton.setAttribute('aria-expanded', 'false');
+  }
+  showButton.addEventListener('click', () => {
+    if (!shownPanel.hidden) return closeShown();
+    shownPanel.hidden = false;
+    showButton.setAttribute('aria-expanded', 'true');
+    paintShown();
+    shownFind.focus();
+    return undefined;
+  });
+  shownRows.addEventListener('click', (event) => {
+    const key = event.target.closest('[data-key]')?.dataset.key;
+    if (key) foldCard(key);
+  });
+  shownFind.addEventListener('input', () => {
+    find = shownFind.value.trim().toLowerCase();
+    relayout();
+    paintShown();
+  });
+  shownBusy.addEventListener('change', () => {
+    quiet.clear();
+    if (shownBusy.checked) for (const card of [...CHANNELS, ...SERVICES]) if (!countOf(card.key)) quiet.add(card.key);
+    relayout();
+    paintShown();
+  });
+  document.getElementById('shown-all').addEventListener('click', showAll);
+  for (const choice of shownPanel.querySelectorAll('[data-fit]')) {
+    choice.addEventListener('click', () => {
+      fitChoice = choice.dataset.fit;
+      relayout();
+      paintShown();
+    });
+  }
+  // A panel opened from the bar and left open over the map is a panel in the way of the map.
+  // Clicking off the panel puts it away; clicking anything *in* it does not, however many rows you
+  // press. `contains` rather than `closest`, so that a click from something the panel has since
+  // replaced still counts as a click inside it.
+  document.addEventListener('click', (event) => {
+    if (shownPanel.hidden || shownPanel.contains(event.target) || showButton.contains(event.target)) return;
+    closeShown();
+  });
+  paintShown();
 
   function topoTick() {
     if (reads > 1) return chain;
