@@ -104,6 +104,7 @@ start above and running Antipode inside your own compose project:
 | `core.baseUrl` — where channels deliver into your app | `http://host.docker.internal:8080` ᵈ | `http://your-app:8080` |
 | a `kafka` transport's `brokers` | `host.docker.internal:9092` | `kafka:9092` ᵈ |
 | an `amqp` transport's `url` | `http://host.docker.internal:15672` | `http://rabbitmq:15672` ᵈ |
+| an `sqs` transport's `endpoint` | `http://host.docker.internal:4566` | `http://localstack:4566` ᵈ |
 
 ᵈ the built-in default, so a config that agrees with it says nothing at all.
 
@@ -114,6 +115,12 @@ management API with `fetch` and opens no AMQP connection, which is what keeps th
 of a dependency. Enable the management plugin (the `rabbitmq:management` image has it), publish that
 port, and give the transport the user your own compose creates — the built-in `guest`/`guest` is a
 user RabbitMQ admits only from loopback, which a published port is not.
+
+**SQS — wherever it is, over HTTP.** There is no other kind of SQS API, so the client is a `fetch`
+this container signs itself: no SDK, and the same bytes against real AWS, LocalStack or ElasticMQ.
+Point the transport's `endpoint` at whichever is standing in, or leave it empty for the real thing and
+let `region` decide the host. Leave the credentials blank and export `AWS_ACCESS_KEY_ID` /
+`AWS_SECRET_ACCESS_KEY` into the container instead — the config is the file the team commits.
 
 **Kafka — port 9092, spoken directly.** The wire protocol, so there is nothing to expose over HTTP and
 no REST proxy to run. A single-node broker advertising `PLAINTEXT://localhost:9092` is reachable from

@@ -1,0 +1,118 @@
+{
+  "transports": [
+    {
+      "key": "aws",
+      "kind": "sqs",
+      "endpoint": "http://localstack:4566",
+      "region": "eu-west-1",
+      "accountId": "000000000000",
+      "accessKeyId": "",
+      "secretAccessKey": "",
+      "sessionToken": "",
+      "protocol": "json",
+      "delaySeconds": 0
+    }
+  ],
+  "channels": [
+    {
+      "key": "notice-queue",
+      "name": "Notice queue",
+      "sub": "SQS FIFO · ordered per order",
+      "enabled": true,
+      "kind": "sqs",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 862
+      },
+      "request": {
+        "method": "POST",
+        "url": "",
+        "contentType": "application/json",
+        "headers": {},
+        "body": {
+          "$let": {
+            "roster": "{{ services.directory.customers }}",
+            "customer": "{{ len(roster) == 0 ? null : roster[i % len(roster)] }}"
+          },
+          "$in": {
+            "noticeId": "{{ uuid() }}",
+            "orderReference": "{{ values.orderReference }}",
+            "customerId": "{{ customer == null ? null : customer.customerId }}",
+            "customerName": "{{ customer == null ? null : customer.firstName + \" \" + customer.lastName }}",
+            "status": "{{ values.status }}",
+            "sequence": "{{ i }}",
+            "raisedAt": "{{ now() }}"
+          }
+        },
+        "asset": null,
+        "parts": [],
+        "steps": []
+      },
+      "destination": {
+        "transport": "aws",
+        "target": "myservice.intake.notices.fifo",
+        "key": "{{ values.orderReference }}",
+        "format": "json",
+        "keyFormat": "string",
+        "contentType": null,
+        "headers": {
+          "__TypeId__": "OrderNotice"
+        },
+        "schema": null,
+        "framing": null
+      },
+      "fields": [
+        {
+          "name": "status",
+          "label": "status",
+          "type": "select",
+          "options": [
+            {
+              "value": "RAISED",
+              "label": "RAISED"
+            },
+            {
+              "value": "ACKNOWLEDGED",
+              "label": "ACKNOWLEDGED"
+            },
+            {
+              "value": "SETTLED",
+              "label": "SETTLED"
+            },
+            {
+              "value": "WITHDRAWN",
+              "label": "WITHDRAWN"
+            }
+          ],
+          "default": "",
+          "hint": "blank draws a different one per delivery — which pinned to one order is a lifecycle arriving out of order, and the thing a FIFO queue exists to stop",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "orderReference",
+          "label": "order reference",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "the group the queue orders by. Blank invents one per delivery, so a run of six is six groups nothing orders against each other; pin it and the six are one ordered stream",
+          "width": "lg",
+          "showWhen": null,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "PO"
+            }
+          }
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    }
+  ]
+}

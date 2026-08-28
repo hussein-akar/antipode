@@ -1,4 +1,4 @@
-# Seven configs that already work
+# Eight configs that already work
 
 Every file here is lifted verbatim out of a world that runs — the `reference` preset — rather than
 written to illustrate a point. That matters more than it sounds: config that has never been loaded
@@ -24,6 +24,7 @@ curl -X POST localhost:8090/__admin/config/presets/reference/apply   # and then 
 | `channel-presigned-upload.json` | a delivery carries something the service itself minted |
 | `channel-drawn-from-state.json` | a delivery has to name somebody who genuinely exists |
 | `channel-on-a-schema.json` | the consumer does not read JSON — Avro or Protobuf behind a registry id |
+| `channel-on-a-queue.json` | the listener is on SQS, and the order two messages arrive in matters |
 | `channel-carries-a-file.json` | a delivery has to carry an actual file, not a description of one |
 
 ---
@@ -156,6 +157,35 @@ What to take from it:
 - **Rehearse it without a broker**: `POST /__admin/channels/queue-dispatch` with
   `{"count": 3, "dryRun": true}` renders, encodes and reports the format, the framing, the id and the
   byte count per delivery — and names the field in `problems` when one will not encode.
+
+## `channel-on-a-queue.json` — a queue that keeps its order
+
+The notice queue puts order lifecycle notices on **SQS**, on a `.fifo` queue, grouped by the order
+they are about. Everything above goes down a topic, an exchange or a URL; this is the third wire, and
+the only one where what the queue does with two messages depends on a field of the config.
+
+What to take from it:
+
+- **`kind: "sqs"`, and `target` is a queue *name*.** The account it lives in is on the transport
+  (`accountId`, `region`, `endpoint`), so moving the world from LocalStack to a real account is one
+  object's settings and not an edit to every channel. A `target` that is already a full queue URL is
+  taken as one.
+- **`destination.key` is the `MessageGroupId` on a `.fifo` queue** — the same field a topic uses for
+  its record key, because both answer "which stream does this belong to". Here it is the order
+  reference: blank invents one per delivery, so a run of six is six groups nothing orders against
+  each other, and pinning it makes the six one ordered stream. That is the demonstration, and it is
+  two sends.
+- **`key` renders against the *delivery's* scope, not the body's.** `values`, `i`, `services` and the
+  functions are in it; a `$let` binding is not, because that lives inside the body render. Key on
+  `values.something` — every keyed channel in this world does, and a `{{ }}` naming a `$let` here
+  quietly renders to nothing and groups everything under one fallback.
+- **Nothing declares a deduplication id and nothing should.** The server mints one per message,
+  which is what makes `{"count": 6}` mean six: SQS drops a repeat inside five minutes and reports
+  every drop as a success, so a shared id would be one delivery and five that never happened.
+- **The credentials are blank on purpose.** This document is the one the team commits;
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are read from the server's environment instead, and
+  `validate` warns when a secret is written in. A local stand-in takes anything.
+- **`headers` become message attributes** — `__TypeId__` here, the same hint a Kafka record carries.
 
 ---
 

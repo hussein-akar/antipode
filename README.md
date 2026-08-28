@@ -107,12 +107,15 @@ Connecting Antipode to anything is deciding what to write in four addresses, two
 | `core.baseUrl`, where channels deliver into your app | `http://localhost:8080` | `http://host.docker.internal:8080` ᵈ | `http://your-app:8080` |
 | a `kafka` transport's `brokers` | `localhost:9092` | `host.docker.internal:9092` | `kafka:9092` ᵈ |
 | an `amqp` transport's `url` | `http://localhost:15672` | `http://host.docker.internal:15672` | `http://rabbitmq:15672` ᵈ |
+| an `sqs` transport's `endpoint` | `http://localhost:4566` | `http://host.docker.internal:4566` | `http://localstack:4566` ᵈ |
 
 ᵈ the built-in default, so a config that agrees with it says nothing at all. The transports are a lane
 of their own in the document — [the transports, in full](#the-transports-in-full) — and
 `ANTIPODE_KAFKA_BROKER`, `ANTIPODE_RABBIT_URL`, `ANTIPODE_RABBIT_USER` and `ANTIPODE_RABBIT_PASS` are
 the fallback for a value you would rather not commit: a transport field left as `""` falls through to
-them, one left out does not, because normalisation fills it in first.
+them, one left out does not, because normalisation fills it in first. An `sqs` transport's
+credentials work the same way and fall through to `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`
+too, which is where anybody pointing this at a real account already keeps them.
 
 **RabbitMQ is reached over its HTTP management API** — port 15672, not the 5672 your app is bound to.
 Antipode publishes with `fetch` and opens no AMQP connection at all, which is what keeps the callback
@@ -120,6 +123,11 @@ half of a flow free of a dependency (`lib/amqp.mjs`). Run the `rabbitmq:manageme
 the plugin, publish that port, and give the transport the user your own compose creates —
 `guest`/`guest` is the built-in default and a user RabbitMQ admits only from loopback, which a
 published port is not. `presets/reference.json` names `myuser`/`secret` for exactly that reason.
+
+**SQS is only ever HTTP**, so there is nothing to reach for at all: the client is a `fetch` this
+server signs itself (`lib/sqs.mjs`), and it talks to real SQS, LocalStack and ElasticMQ over the same
+bytes. Point `endpoint` at whichever is standing in, or leave it empty for the real thing and let the
+region decide the host. See [SQS, with nothing installed](#sqs-with-nothing-installed).
 
 **Kafka is the wire protocol, on 9092** — spoken directly in ~200 lines of `node:net`
 (`lib/kafka.mjs`), so there is nothing to expose over HTTP and no REST proxy to put in front of it.
@@ -160,8 +168,8 @@ own containers stop and are removed regardless; the network survives, and the ne
 
 ### Alongside your service
 
-**There is no `compose.yaml` in this repository**, on purpose. A `kafka` or `amqp` transport names
-the broker the *service under test* already runs — its compose starts it, its topics are declared
+**There is no `compose.yaml` in this repository**, on purpose. A `kafka`, `amqp` or `sqs` transport
+names the broker the *service under test* already runs — its compose starts it, its topics are declared
 against it, its consumers are bound to it — and a second Kafka started next to it would be an empty
 one competing for the same port. So when you want it on that network, Antipode is a service in
 **your** compose project rather than a project of its own:
@@ -191,8 +199,8 @@ image for `image: 'node:22-alpine'` with `working_dir: /app`, `command: ['node',
 `- '${ANTIPODE_PATH:-../antipode}:/app'`. Nothing else changes.
 
 **Or on its own, which is the `docker run` at the top of *Running*.** Nothing about it is limited to
-HTTP: a `kafka` or `amqp` transport works from there too, naming a host-published port instead of a
-service — the middle column of the table. What you give up is that the addresses stop being the
+HTTP: a `kafka`, `amqp` or `sqs` transport works from there too, naming a host-published port instead
+of a service — the middle column of the table. What you give up is that the addresses stop being the
 defaults and have to be written down once.
 
 What you get is a lifetime of its own. Antipode is stateful — that is the whole argument for it over
@@ -216,9 +224,9 @@ curl -X PUT   localhost:8090/__admin/config -d '{"core":{"name":"My service"}}' 
 `starter` is the one to read first, because it is small enough to hold in your head. `reference` is
 the one to read when you want to know where the ceiling is: six systems whose state really moves, an
 available stock level summed across two of them, a reservation refused against it in a sentence, a
-surcharge that answers `202` now and publishes `BILLED` later, and ten channels over REST, Kafka and AMQP —
-including an agent upload that presigns, PUTs a scan to object storage and registers the key it was
-handed. Two more are the app's own half of that, so the world moves with nothing else running — see
+surcharge that answers `202` now and publishes `BILLED` later, and eleven channels over REST, Kafka,
+AMQP and SQS — including an agent upload that presigns, PUTs a scan to object storage and registers
+the key it was handed, and a FIFO queue whose grouping you can watch change with one pinned field. Two more are the app's own half of that, so the world moves with nothing else running — see
 [a walk with no app behind it](#a-walk-with-no-app-behind-it). There is no JavaScript behind any of it.
 
 Empty rather than exemplary on purpose. A server that ships with three imaginary systems in it is a
@@ -413,6 +421,8 @@ and because the paths below name where the document itself lives, which the docu
 | `ANTIPODE_RABBIT_URL` | `http://rabbitmq:15672` | the fallback for an `amqp` transport that names none |
 | `ANTIPODE_RABBIT_USER` / `ANTIPODE_RABBIT_PASS` / `ANTIPODE_RABBIT_VHOST` | `myuser` / `secret` / `/` | the same, for the credentials |
 | `ANTIPODE_KAFKA_BROKER` | `kafka:9092` | the fallback for a `kafka` transport that names none |
+| `ANTIPODE_SQS_ENDPOINT` / `ANTIPODE_SQS_REGION` / `ANTIPODE_SQS_ACCOUNT` | — / `us-east-1` / `000000000000` | the same, for an `sqs` transport |
+| `ANTIPODE_SQS_KEY` / `ANTIPODE_SQS_SECRET` / `ANTIPODE_SQS_TOKEN` | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` | its credentials, which fall through to the AWS-standard names rather than needing twins |
 
 **Two things that look like they belong here and do not.** `core.baseUrl` defaults to
 `http://host.docker.internal:8080` and an `s3` transport's `connect` defaults to the signed URL's own
@@ -824,7 +834,7 @@ differently from the original (200 where they first said 201, or 409).
 }
 ```
 
-`kind` is `http`, `kafka` or `amqp`. `fields` is the form the console asks before sending, and the
+`kind` is `http`, `kafka`, `amqp` or `sqs`. `fields` is the form the console asks before sending, and the
 answers arrive in the template as `values` — which is what turns "a topic you can publish to" into a
 control somebody can use without reading the config. `POST /__admin/channels/{key}` sends one;
 `{"count": 200}` sends two hundred, and the template is rendered **per delivery** with `i` in scope,
@@ -882,12 +892,14 @@ past — and a form of thirty controls buries the three that matter. A field wit
 folded but *unasked* until the other answers call for it, and what it is not asked for it does not
 send — see [the fields a form can ask for](#the-fields-a-form-can-ask-for).
 
-A `kafka` or `amqp` channel names a **transport**, and so does an `emit`:
+A channel that lands on a topic or a queue — `kafka`, `amqp` or `sqs` — names a **transport**, and so
+does an `emit`:
 
 ```json
 "transports": [
   { "key": "kafka", "kind": "kafka", "brokers": "kafka:9092" },
-  { "key": "rabbit", "kind": "amqp", "url": "http://rabbitmq:15672", "username": "myuser", "password": "secret" }
+  { "key": "rabbit", "kind": "amqp", "url": "http://rabbitmq:15672", "username": "myuser", "password": "secret" },
+  { "key": "aws", "kind": "sqs", "endpoint": "http://localstack:4566", "region": "eu-west-1", "accountId": "000000000000" }
 ]
 ```
 
@@ -1413,7 +1425,8 @@ fields it takes:
 | kind | fields | used for |
 |---|---|---|
 | `kafka` | `brokers` — `host:port`, one is enough | channels and emits that publish to a topic |
-| `amqp` | `url` (the management API, e.g. `http://rabbitmq:15672`), `username`, `password`, `vhost`, `exchange` | channels and emits that publish to a queue |
+| `amqp` | `url` (the management API, e.g. `http://rabbitmq:15672`), `username`, `password`, `vhost`, `exchange` | channels and emits that publish to a RabbitMQ queue |
+| `sqs` | `endpoint` (empty for real AWS), `region`, `accountId`, `accessKeyId`, `secretAccessKey`, `sessionToken`, `protocol`, `delaySeconds` | channels and emits that publish to an SQS queue |
 | `http` | `timeoutMs` | an emit that posts somewhere; a channel names its URL directly |
 | `database` | `engine`, `host`, `port`, `database`, `username`, `password`, `ssl` — and the rest [below](#a-database-whichever-one-it-is) | a behaviour pack that reads a real database |
 | `s3` | `connect` — `host:port`, when the signed URL names one this container cannot reach | a behaviour pack that uploads |
@@ -1422,6 +1435,43 @@ fields it takes:
 `database`, `s3` and `registry` are **addresses rather than destinations**: something reads them to
 know where to dial, and nothing publishes down them. Pointing a channel at one is the mistake
 `validate` catches.
+
+#### SQS, with nothing installed
+
+SQS has no protocol but HTTP, which makes it the cheapest broker here to speak: the whole client is a
+signed `fetch` (`lib/sqs.mjs`). What it costs instead is **SigV4**, written out rather than installed,
+and that is the trade this repository makes everywhere — the signature is sixty lines of HMAC that
+never change, an SDK is a version to keep up with forever. It is checked against AWS's own published
+vectors in `test/sqs.test.mjs`, because a signature is either byte-for-byte right or it is worthless
+and there is no queue in CI to find that out against.
+
+```json
+{ "key": "aws", "kind": "sqs", "endpoint": "http://localstack:4566", "region": "eu-west-1", "accountId": "000000000000" }
+```
+
+Five things are worth knowing before you point one at anything:
+
+- **The queue is named, not addressed.** A channel's `target` is a queue *name*, the way an `amqp`
+  channel's is, and the transport carries the account it lives in — so moving a world from LocalStack
+  to a real account is one object's settings and not an edit to every channel. A `target` that is
+  already a full queue URL is taken as one, because that is what the AWS console hands you.
+- **`endpoint` empty means real AWS**, whose host is derived from the region. Set it for LocalStack,
+  ElasticMQ, or anything else standing in.
+- **Leave the credentials blank.** This document is the one the team commits; blank reads
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` out of the environment, which is where a real one
+  belongs. `validate` warns when a secret is written into the config. A local stand-in takes anything.
+- **A `.fifo` queue is handled as one.** The `destination.key` — the same field a topic uses for its
+  record key — becomes the `MessageGroupId`, and every message gets a fresh deduplication id.
+  Without that last part `{"count": 200}` would be one accepted message and 199 drops that SQS
+  reports as successes.
+- **A message is a string on SQS**, not bytes. Anything that is not valid UTF-8 — an Avro record —
+  is base64'd and carries a `Content-Transfer-Encoding: base64` message attribute saying so, rather
+  than arriving as text the consumer will parse and fail on.
+
+`protocol` picks the wire: `json` is what every current SDK sends and is the default; `query` is the
+older form-encoded `Action=SendMessage`, for a stand-in pinned to a version that only speaks that.
+`delaySeconds` is SQS's own delivery delay, which is the honest way to build a world where the queue
+is genuinely slow rather than one where it is instant and the test sleeps.
 
 ### A database, whichever one it is
 
@@ -1582,7 +1632,8 @@ lib/fake.mjs          invented people, places and bank details, seeded or not
 lib/invent.mjs        the inventors a field names, and the seed that makes them repeat
 lib/channels.mjs      deliveries *into* the core, and the raw call
 lib/collections.mjs   the records inside a service's state, and the routes over them
-lib/transports.mjs    one way to send down a configured Kafka, AMQP or HTTP transport
+lib/transports.mjs    one way to send down a configured Kafka, AMQP, SQS or HTTP transport
+lib/sqs.mjs           SQS over its HTTP API, and the SigV4 that signs it
 lib/serde.mjs         what a message is made of, and what goes in front of it
 lib/schemas.mjs       the schemas a world declares, and where each one's text comes from
 lib/registry.mjs      a schema registry, served at /__registry
@@ -1590,7 +1641,7 @@ lib/avro.mjs          Avro binary, the canonical form and the CRC-64-AVRO finger
 lib/proto.mjs         a proto3 parser and wire encoder, and Confluent's message index
 lib/varint.mjs        varints — zigzag for Kafka and Avro, plain for Protobuf
 lib/behaviors.mjs     finding, loading and naming the packs
-lib/                  the store, HTTP, the request log, money, Kafka, AMQP
+lib/                  the store, HTTP, the request log, money, Kafka, AMQP, SQS
 test/                 the vectors for the wire formats — `npm test`, no dependencies
 data/                 live state — gitignored, created from each service's seed, safe to delete
 ```

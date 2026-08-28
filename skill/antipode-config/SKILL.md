@@ -166,7 +166,7 @@ Two keys this file does not otherwise cover, so you recognise them rather than i
 - **`transports`** names the brokers, buckets and registries a channel reaches. Deployment detail
   rather than anything readable from a call site, so the *values* are hand-configured — but which
   entries have to exist is decided by what you generate, and there are three kinds of entry:
-  one to **publish down** (a `kafka`/`amqp` channel names it — Phase 2.5), one to **connect to**
+  one to **publish down** (a `kafka`/`amqp`/`sqs` channel names it — Phase 2.5), one to **connect to**
   (a step with `via` — see `request.steps` in Phase 2.4), and one that is only an **address written
   down** for the app to be given. `database`, `s3` and `registry` are the third kind: nothing
   publishes down any of them, and pointing a channel at one is a mistake `validate` catches. Leave
@@ -316,8 +316,10 @@ read the `@RestController` classes directly — the controller *is* the spec.
 A REST call is not the only way into a service, and on the kind of service this stands in for it is
 often not the main one. Read the consumer side too:
 
-- `@KafkaListener`, `@RabbitListener`, and the functional style — a `Consumer<…>` or `Function<…, …>`
-  bean wired up by `spring.cloud.stream.bindings.<name>.destination`.
+- `@KafkaListener`, `@RabbitListener`, `@SqsListener` (or a `SqsMessageDrivenChannelAdapter`), and
+  the functional style — a `Consumer<…>` or `Function<…, …>` bean wired up by
+  `spring.cloud.stream.bindings.<name>.destination`. Look for all of them rather than stopping at the
+  first: a service reading a topic *and* a queue is the normal case, not the exotic one.
 - **The topic or queue each one reads.** It is usually a placeholder — `@KafkaListener(topics =
   "${app.topics.orders}")` — and it resolves exactly the way a base URL does in 1.2: against
   `application.yml`, `application.properties` and every profile variant. The same warning applies,
@@ -327,11 +329,17 @@ often not the main one. Read the consumer side too:
   page for 2.6: a method taking a generated `SpecificRecord` is an Avro topic, one taking a
   hand-written POJO is almost always plain JSON.
 
-Two addresses come out of the same files and are worth reading while you are in them:
-`spring.kafka.bootstrap-servers` and `spring.kafka.properties.schema.registry.url`. They are what
-the `kafka` and `registry` transports get filled with. Where they resolve to nothing — and in a
+A few addresses come out of the same files and are worth reading while you are in them:
+`spring.kafka.bootstrap-servers` and `spring.kafka.properties.schema.registry.url`, and for a queue on
+AWS, `spring.cloud.aws.sqs.endpoint` / `.region` (or `cloud.aws.*` on the older starter). They are what
+the `kafka`, `registry` and `sqs` transports get filled with. Where they resolve to nothing — and in a
 repository that fills them per environment they will — **say so and leave the default**, rather than
 inventing a broker that will look configured and connect to nothing.
+
+**Take the credentials from nowhere.** An `sqs` transport's `accessKeyId` and `secretAccessKey` stay
+blank whatever the repository has in it: the server reads the environment, and a key copied out of an
+`application-local.yml` into a file the team commits is the one mistake here with a blast radius
+outside this repository.
 
 ### 2.3 Let the user choose
 
@@ -489,8 +497,16 @@ A topic channel is the same object as an HTTP one with the `request.url` unused 
 }
 ```
 
-`kind` is `kafka` or `amqp`, and `transport` names an entry in the top-level `transports` — the
-broker, not the topic. `target` is the topic or the queue.
+`kind` is `kafka`, `amqp` or `sqs`, and `transport` names an entry in the top-level `transports` —
+the broker, not the topic. `target` is the topic or the queue: a name, not a URL, and for `sqs` the
+account it lives in is on the transport. Take the kind from what the *listener* in the app is bound to
+— `@KafkaListener`, `@RabbitListener`, `@SqsListener`/`SqsMessageDrivenChannelAdapter` — rather than
+from what the team says they use, because a service reading two of them is the normal case.
+
+**Never write an `sqs` transport's `secretAccessKey` into the file.** Leave it blank: the server reads
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from its own environment, and this document is the one
+the team commits. `validate` warns about it, and the warning is the only one here that is about
+something other than the config being wrong.
 
 **`key` is the record key, and it matters more than it looks.** A destination with no `key` sends an
 unkeyed record, which is not the same as one with an empty key, and on a compacted topic it is not
@@ -608,7 +624,7 @@ this page was written is one you find rather than one nobody told you about.
    the good outcome: nothing in the document would fail to encode. An entry names a channel whose body
    the schema would refuse, and the field it stopped on. Two limits worth knowing before you lean on
    it — it renders with *invented* answers, so it can be wrong in a way the document checks cannot and
-   is deliberately unable to block a save; and it rehearses only `kafka` and `amqp` channels, skipping
+   is deliberately unable to block a save; and it rehearses only `kafka`, `amqp` and `sqs` channels, skipping
    `adhoc` ones, ones with a `generator` and ones with `steps`, so an `emit` inside a service is never
    rehearsed at all.
 

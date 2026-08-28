@@ -1219,8 +1219,10 @@
    * makes the same decision for the request log — same rule, two readers, and the reason it is worth
    * saying twice is that this one is drawn from the *config* and that one from the delivery.
    */
+  const DESTINATION_KINDS = ['kafka', 'amqp', 'sqs'];
+
   function codecOf(channel) {
-    if (channel.kind !== 'kafka' && channel.kind !== 'amqp') return null;
+    if (!DESTINATION_KINDS.includes(channel.kind)) return null;
     const spec = channel.destination ?? {};
     const format = spec.format ?? 'json';
     const framing = spec.framing ?? null;

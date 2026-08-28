@@ -31,6 +31,7 @@ import { SCHEMA_KINDS, schemaFiles } from './lib/schemas.mjs';
 import { DATABASE_ENGINES, SSL_MODES } from './lib/database.mjs';
 import {
   HTTP_METHODS,
+  CHANNEL_KINDS,
   TRANSPORT_KINDS,
   SENDABLE_KINDS,
   blankConfig,
@@ -100,7 +101,10 @@ const schema = () =>
     // The subset a channel or an emit can actually deliver over. The rest are connection detail for
     // a behaviour pack — see TRANSPORT_KINDS in lib/config.mjs for why both lists exist.
     sendableKinds: SENDABLE_KINDS,
-    channelKinds: ['http', 'kafka', 'amqp'],
+    // Off the vocabulary rather than written out again — this was the fourth copy of the list, and
+    // the one that would have left a new wire unofferable in the designer while the server sent
+    // down it perfectly. See CHANNEL_KINDS in lib/config.mjs.
+    channelKinds: CHANNEL_KINDS,
     // Which databases a `database` transport may name, the port each one listens on so the designer
     // can move it when the engine changes, and the five things "encrypted" can mean. All three come
     // from lib/database.mjs, which is also the file the designer imports to show what a pack will

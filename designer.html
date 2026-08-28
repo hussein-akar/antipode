@@ -3539,6 +3539,19 @@
       ['vhost', ''],
       ['exchange', 'amq.default routes by queue name'],
     ],
+    // Blank credentials are the useful default rather than an oversight: LocalStack takes anything,
+    // and a real account already has AWS_ACCESS_KEY_ID exported where lib/sqs.mjs will find it —
+    // typing a live secret into a document the team commits is the outcome worth designing against.
+    sqs: [
+      ['endpoint', 'http://localstack:4566. Empty means real AWS, whose host comes from the region'],
+      ['region', 'the region to sign for. A real sqs.<region>.amazonaws.com queue URL overrules it'],
+      ['accountId', 'the account a bare queue name lives in'],
+      ['accessKeyId', 'blank reads AWS_ACCESS_KEY_ID from the environment'],
+      ['secretAccessKey', 'blank reads AWS_SECRET_ACCESS_KEY from the environment'],
+      ['sessionToken', 'only for temporary credentials'],
+      ['protocol', 'json is what every current SDK sends; query for an older stand-in that wants form fields'],
+      ['delaySeconds', "SQS's own delivery delay, before a consumer can see the message. 0 is off"],
+    ],
     s3: [['connect', 'host:port to connect to, when the signed URL names one this container cannot reach']],
     http: [['timeoutMs', 'how long to wait for an answer']],
     // An address rather than a destination: nothing publishes down it. It is the one field here the
