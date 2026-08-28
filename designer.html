@@ -1287,6 +1287,9 @@
      row of tabs: these switch how one thing is *shown*, and the tabs above them switch what is being
      looked at, which is a different kind of move and should not wear the same clothes. */
   .modes { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+  /* Why the greyed-out button in the strip above is greyed out. Pulled up against the strip, because
+     at twelve pixels of air it reads as the paragraph for whatever pane is open instead. */
+  .why-off { font-size: 12px; margin: -8px 0 12px; padding-left: 1px; }
   button.quiet.on { background: var(--accent-wash); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 
   /* A record is as wide as its fields and a drawer is not, so the table scrolls inside itself. The
@@ -5924,10 +5927,14 @@
     if (blocked && seedMode === 'form') seedMode = 'json';
     const spot = seedSpot(service, collection, false);
 
-    const mode = (key, label, why) =>
+    // `off` is a real `disabled`, not a click that quietly puts you back where you were. The strip
+    // used to draw the Form button exactly like the two beside it and then bounce `seedMode` back to
+    // `json` on the redraw, so the button read as available, answered a click, and changed nothing.
+    const mode = (key, label, why, off) =>
       h('button', {
         class: 'quiet tiny' + (seedMode === key ? ' on' : ''),
         type: 'button',
+        disabled: !!off,
         title: why,
         onclick: () => { seedMode = key; redraw(false); },
       }, label);
@@ -5947,12 +5954,18 @@
       h(
         'div',
         { class: 'modes' },
-        mode('form', 'Form', blocked ?? 'one row per record, built out of the fields on the collection tab'),
+        mode('form', 'Form', blocked ?? 'one row per record, built out of the fields on the collection tab', blocked),
         mode('json', 'JSON', 'the slice of the seed itself, for pasting records in or for shapes a form cannot show'),
         mode('preview', 'Preview', 'what this seed makes once the blanks are filled and the expressions are run'),
         h('span', { style: { flex: 1 } }),
         h('span', { class: 'keychip', title: 'where these records sit in the seed' }, 'state.' + (collection.at || '…')),
       ),
+      // Under the strip, in every mode, rather than inside the JSON pane. A grey button says *not
+      // this one* and nothing more, and a disabled button shows no `title` tooltip to say the rest —
+      // so the reason has to be on the page. It belongs beside the button that is out for it, and
+      // `seedMode` is remembered across collections: open a blocked one while Preview is up and a
+      // reason parked in the JSON pane is a reason nobody ever sees.
+      blocked ? h('p', { class: 'muted why-off' }, blocked) : null,
     ];
 
     if (seedMode === 'form') {
@@ -5978,7 +5991,6 @@
       );
     } else if (seedMode === 'json') {
       out.push(
-        blocked ? h('p', { class: 'muted', style: { fontSize: '12px', margin: '0 0 8px' } }, blocked) : null,
         jsonArea('', spot ? spot.value : (collection.shape === 'map' ? {} : []), (value) => {
           const target = seedSpot(service, collection, true);
           if (target) target.parent[target.key] = value ?? (collection.shape === 'map' ? {} : []);
