@@ -214,9 +214,10 @@ curl -X PUT   localhost:8090/__admin/config -d '{"core":{"name":"My service"}}' 
 `starter` is the one to read first, because it is small enough to hold in your head. `reference` is
 the one to read when you want to know where the ceiling is: six systems whose state really moves, an
 available stock level summed across two of them, a reservation refused against it in a sentence, a
-surcharge that answers `202` now and publishes `BILLED` later, and nine channels over REST, Kafka and AMQP —
+surcharge that answers `202` now and publishes `BILLED` later, and ten channels over REST, Kafka and AMQP —
 including an agent upload that presigns, PUTs a scan to object storage and registers the key it was
-handed. There is no JavaScript behind any of it.
+handed. Two more are the app's own half of that, so the world moves with nothing else running — see
+[a walk with no app behind it](#a-walk-with-no-app-behind-it). There is no JavaScript behind any of it.
 
 Empty rather than exemplary on purpose. A server that ships with three imaginary systems in it is a
 server you have to *delete* before you can build yours, and the first thing every reader does is
@@ -743,6 +744,25 @@ duplicate anyway, and a delivery that never arrives is the thing nobody notices 
 An emit with `afterMs: 0` is awaited, so a broker that is down is in the log before the response goes
 out, and its `when` is judged there and then. A delayed one is a promise: see above.
 
+**Two promises falling due together are not ordered**, and one that reads what the other wrote has to
+say so with its `afterMs`. A change and a message given the same delay are two timers with the same
+deadline, and which of them runs first is the runtime's business, not this config's — so a message
+gated on `status == "BILLED"`, or carrying a `feesReference` the change mints, sends nothing at all
+half the time and announces a `null` the other half. Give the message the later number:
+
+```json
+"mutate": [{ "op": "merge", "afterMs": 10000, "target": "state.fees[body.reference]",
+             "when": "state.fees[body.reference].status == 'REQUESTED'",
+             "value": { "status": "BILLED", "billedAt": "{{ now() }}" } }],
+"emit":   [{ "transport": "rabbit", "target": "fees.notifications", "afterMs": 10500,
+             "when": "state.fees[body.reference].status == 'BILLED'",
+             "payload": { "event": "BILLED" } }]
+```
+
+Half a second is plenty — it is an ordering, not a wait. `presets/reference.json` bills a surcharge
+this way, and the gap is the whole reason its `BILLED` notification is a message you can watch arrive
+rather than one that silently declines itself.
+
 ### Idempotency
 
 The single most valuable thing you can give an endpoint, and the reason this exists rather than a
@@ -1128,6 +1148,49 @@ sending the signed `Host`, the way a proxy in front of an object store does:
 ```json
 { "key": "objectstore", "kind": "s3", "connect": "host.docker.internal:9000" }
 ```
+
+#### A walk with no app behind it
+
+Every other channel delivers into `core.baseUrl` and stops there. The calls on the right of the map
+are made by the **app**, so with nothing at that address a press of the triangle answers `502` and the
+six systems never move — which is the honest picture, and a poor first five minutes. Nothing is in the
+way of a better one: a step's `url` is a template like every other, and nothing says it has to name
+the app.
+
+Name this server instead, and the channel makes the calls the app would have made:
+
+```json
+"request": {
+  "method": "POST",
+  "url": "http://localhost:8090/api/surcharges",
+  "steps": [
+    { "as": "match",    "method": "POST", "url": "http://localhost:8090/api/customers/search", "body": { "lastName": "…" } },
+    { "as": "accounts", "method": "GET",  "url": "http://localhost:8090/api/customers/{{ first(match.body.matches).customerId }}/accounts" },
+    { "as": "levels",   "method": "POST", "url": "http://localhost:8090/api/stock/levels",
+      "body": { "accountIds": "{{ pluck(accounts.body.accounts, \"accountId\") }}" } },
+    { "as": "hold",     "method": "POST", "url": "http://localhost:8090/api/reservations", "body": { "accountId": "…" } }
+  ]
+}
+```
+
+`Order walk` in `presets/reference.json` is that, in full: one press, six calls, five systems, and a
+world that is different afterwards — a customer provisioned into Accounts and into Stock, a hold taken
+out of an available balance computed from what the call before it answered, and a surcharge that says
+`202` now and bills itself ten seconds later. `Dispatch walk` is the far end of the same flow: a
+movement recorded against the consignee, and the hold `Order walk` left behind released. Ask the
+first one for `stock: short` and Reservations answers `422` on the amount, the step list stops there,
+and the run names the step it stopped at.
+
+It is a stand-in for the app and does not pretend otherwise. The number on the card still counts one
+delivery, because one document is what it sent; the calls before it are its machinery, exactly as an
+upload's presign is. Nothing here is special-cased, which is the useful part — the same steps against
+your own base URL are a channel that drives **your** app through the same flow.
+
+`localhost:8090` is this server from inside its own process wherever it is running: on the host, in
+the image, or as a service in your compose project. A loopback is the one address the
+[four addresses](#the-four-addresses) table does not move, so the walks say it literally, the way the
+built-in `registry` transport already does. `server.port` or `ANTIPODE_PORT` pointed somewhere else is
+the one thing that moves it, and then the walks are a find-and-replace.
 
 #### The files a delivery carries
 

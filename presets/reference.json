@@ -2,7 +2,7 @@
   "version": 1,
   "meta": {
     "name": "Reference world",
-    "description": "A worked world with genuinely stateful systems in it: six services the core calls — a directory that filters, accounts, stock that really move, reservations checked against them, labels and fees — and nine channels that call it, over REST, Kafka and AMQP. Every endpoint is answered by the config (rules, templates, seed state, idempotency, delayed changes) and so is every delivery, including an agent upload that presigns, PUTs the scan to object storage and registers the key it was given. No behaviour pack behind any of it.",
+    "description": "A worked world with genuinely stateful systems in it: six services the core calls — a directory that filters, accounts, stock that really move, reservations checked against them, labels and fees — and ten channels that call it, over REST, Kafka and AMQP. Every endpoint is answered by the config (rules, templates, seed state, idempotency, delayed changes) and so is every delivery, including an agent upload that presigns, PUTs the scan to object storage and registers the key it was given. Two more channels are the app’s own side of that: the walks make the calls it would make, at this server’s own port, so the six services move with nothing else running. No behaviour pack behind any of it.",
     "updatedAt": null
   },
   "server": {
@@ -1264,7 +1264,7 @@
           "sample": "/api/surcharges",
           "display": "/api/surcharges",
           "caller": "billing · SurchargeClient",
-          "note": "202 now, CHARGED later over RabbitMQ — the answer is not in the response",
+          "note": "202 now, BILLED later over RabbitMQ — the answer is not in the response",
           "latencyMs": 0,
           "idempotency": null,
           "rules": [
@@ -1333,8 +1333,8 @@
               {
                 "transport": "rabbit",
                 "target": "{{ state.notificationQueue }}",
-                "afterMs": 10000,
-                "when": "state.surcharges[body.reference].status == \"CHARGED\"",
+                "afterMs": 10500,
+                "when": "state.surcharges[body.reference].status == \"BILLED\"",
                 "payload": {
                   "type": "SURCHARGE_FEE",
                   "event": "BILLED",
@@ -2913,6 +2913,301 @@
       "maxCount": 5000
     },
     {
+      "key": "walk-order",
+      "name": "Order walk",
+      "sub": "REST · the calls the app makes, made here",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 728
+      },
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:8090/api/surcharges",
+        "contentType": "application/json",
+        "headers": {},
+        "steps": [
+          {
+            "as": "match",
+            "method": "POST",
+            "url": "http://localhost:8090/api/customers/search",
+            "contentType": "application/json",
+            "headers": {},
+            "body": {
+              "$let": {
+                "drawn": "{{ pick(filter(services.directory.customers, it.legalEntity == values.legalEntity && it.profile == values.buyer)) }}"
+              },
+              "$in": {
+                "lastName": "{{ drawn.lastName }}",
+                "firstName": "{{ values.buyer == \"duplicate\" ? \"\" : drawn.firstName }}",
+                "dateOfBirth": "{{ values.buyer == \"duplicate\" ? \"\" : drawn.dateOfBirth }}",
+                "legalEntity": "{{ values.legalEntity }}"
+              }
+            },
+            "via": null
+          },
+          {
+            "as": "accounts",
+            "method": "GET",
+            "url": "http://localhost:8090/api/customers/{{ first(match.body.matches).customerId }}/accounts",
+            "contentType": "application/json",
+            "headers": {},
+            "body": null,
+            "via": null
+          },
+          {
+            "as": "screening",
+            "method": "GET",
+            "url": "http://localhost:8090/api/customers/{{ first(match.body.matches).customerId }}/restrictions",
+            "contentType": "application/json",
+            "headers": {},
+            "body": null,
+            "via": null
+          },
+          {
+            "as": "levels",
+            "method": "POST",
+            "url": "http://localhost:8090/api/stock/levels",
+            "contentType": "application/json",
+            "headers": {},
+            "body": {
+              "accountIds": "{{ pluck(filter(accounts.body.accounts, it.status == \"ACTIVE\"), \"accountId\") }}"
+            },
+            "via": null
+          },
+          {
+            "as": "hold",
+            "method": "POST",
+            "url": "http://localhost:8090/api/reservations",
+            "contentType": "application/json",
+            "headers": {
+              "Idempotency-Key": "{{ derived(seed, channel.key, i) }}"
+            },
+            "body": {
+              "$let": {
+                "affordable": "{{ filter(levels.body.stock, cents(it.available) >= cents(values.amount)) }}",
+                "account": "{{ len(affordable) > 0 ? affordable[i % len(affordable)] : first(levels.body.stock) }}",
+                "asked": "{{ values.cover == \"short\" ? addAmount(account.available, \"100.00\") : values.amount }}"
+              },
+              "$in": {
+                "accountId": "{{ account.accountId }}",
+                "amount": "{{ decimal(amount(cents(asked))) }}",
+                "currency": "{{ account.currency }}"
+              }
+            },
+            "via": null
+          }
+        ],
+        "body": {
+          "reference": "{{ hold.body.reservationReference }}",
+          "customerId": "{{ first(match.body.matches).customerId }}",
+          "orderId": "{{ values.externalReference }}",
+          "amount": "{{ decimal(amount(cents(values.amount))) }}",
+          "currency": "EUR",
+          "restrictions": "{{ screening.body.restrictions }}"
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "buyer",
+          "label": "buyer",
+          "type": "select",
+          "options": [
+            {
+              "value": "clean",
+              "label": "clean"
+            },
+            {
+              "value": "duplicate",
+              "label": "duplicate"
+            },
+            {
+              "value": "restricted",
+              "label": "restricted"
+            },
+            {
+              "value": "inactive",
+              "label": "inactive"
+            }
+          ],
+          "default": "clean",
+          "hint": "drawn from Directory’s roster for the market — restricted and inactive come back flagged from Restrictions, duplicate is matched on the last name alone and answers two",
+          "width": "",
+          "showWhen": null,
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "cover",
+          "label": "stock",
+          "type": "select",
+          "options": [
+            {
+              "value": "enough",
+              "label": "enough"
+            },
+            {
+              "value": "short",
+              "label": "short"
+            }
+          ],
+          "default": "enough",
+          "hint": "short asks the account for a hundred more than it holds, so Reservations answers 422 and the walk stops at that step",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "amount",
+          "label": "order amount",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one between 100.00 and 900.00 — what gets held, and what gets billed",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "amount",
+            "args": {
+              "min": 100,
+              "max": 900
+            }
+          }
+        },
+        {
+          "name": "legalEntity",
+          "label": "market",
+          "type": "select",
+          "options": [
+            {
+              "value": "GERMANY",
+              "label": "GERMANY"
+            },
+            {
+              "value": "FRANCE",
+              "label": "FRANCE"
+            }
+          ],
+          "default": "GERMANY",
+          "hint": "which roster the buyer is drawn from",
+          "width": "",
+          "showWhen": null,
+          "advanced": true
+        },
+        {
+          "name": "externalReference",
+          "label": "file number",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one; it reaches Surcharges as the order id",
+          "width": "md",
+          "showWhen": null,
+          "advanced": true,
+          "invent": {
+            "as": "reference",
+            "args": {
+              "prefix": "PO"
+            }
+          }
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
+      "key": "walk-dispatch",
+      "name": "Dispatch walk",
+      "sub": "REST · pays the consignee, then lets the hold go — run Order walk first",
+      "enabled": true,
+      "kind": "http",
+      "adhoc": false,
+      "generator": null,
+      "layout": {
+        "x": 24,
+        "y": 795
+      },
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:8090/api/reservations/{{ first(filter(entries(services.reservations.reservations), it.value.status == \"ACTIVE\" && cents(it.value.remaining) > 0)).key ?? \"nothing-held\" }}/release",
+        "contentType": "application/json",
+        "headers": {},
+        "steps": [
+          {
+            "as": "payment",
+            "method": "POST",
+            "url": "http://localhost:8090/api/movements",
+            "contentType": "application/json",
+            "headers": {
+              "Idempotency-Key": "{{ derived(seed, channel.key, i) }}"
+            },
+            "body": {
+              "consigneeIban": "{{ values.consigneeIban }}",
+              "amount": "{{ decimal(amount(cents(values.amount))) }}",
+              "currency": "EUR"
+            },
+            "via": null
+          }
+        ],
+        "body": {
+          "amount": "{{ decimal(amount(cents(values.amount))) }}"
+        },
+        "parts": []
+      },
+      "destination": {
+        "transport": null,
+        "target": "",
+        "key": null
+      },
+      "fields": [
+        {
+          "name": "amount",
+          "label": "paid out",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one between 50.00 and 400.00 — Stock records the movement and the same figure comes off the hold, clamped to what is left of it",
+          "width": "md",
+          "showWhen": null,
+          "invent": {
+            "as": "amount",
+            "args": {
+              "min": 50,
+              "max": 400
+            }
+          }
+        },
+        {
+          "name": "consigneeIban",
+          "label": "consignee IBAN",
+          "type": "text",
+          "options": [],
+          "default": "",
+          "hint": "blank invents one",
+          "width": "md",
+          "showWhen": null,
+          "advanced": true,
+          "invent": {
+            "as": "iban",
+            "args": {
+              "locale": "DE"
+            }
+          }
+        }
+      ],
+      "defaults": {},
+      "maxCount": 5000
+    },
+    {
       "key": "custom",
       "name": "Custom call",
       "sub": "any method · any path",
@@ -2922,7 +3217,7 @@
       "generator": null,
       "layout": {
         "x": 24,
-        "y": 728
+        "y": 862
       },
       "request": {
         "method": "POST",
