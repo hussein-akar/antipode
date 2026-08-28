@@ -19,11 +19,12 @@
 import { json, text } from './lib/http.mjs';
 import { sow } from './lib/collections.mjs';
 import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
-import { checkEncoding } from './lib/channels.mjs';
+import { checkEncoding, deliver } from './lib/channels.mjs';
 import { catalogue } from './lib/behaviors.mjs';
 import { inventorCatalogue } from './lib/invent.mjs';
 import { lazyFunctions, render, run } from './lib/expr.mjs';
 import { standardFunctions } from './lib/functions.mjs';
+import { encodeJson, marked } from './lib/money.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
 import { FORMATS, FRAMINGS, IMPLIED_FRAMINGS, KEY_FORMATS, SCHEMA_FORMATS } from './lib/serde.mjs';
 import { SCHEMA_KINDS, schemaFiles } from './lib/schemas.mjs';
@@ -184,6 +185,27 @@ const schema = () =>
     // default in a blanked field as its placeholder rather than writing the string down twice.
     coreDefaults: blankConfig().core,
   });
+
+/**
+ * What a *delivery's* expressions can read that a service's cannot.
+ *
+ * `POST /__admin/config/expression` puts one system's state in scope when the caller names a
+ * `service`; this is the same courtesy for the other lane, for a caller that names a `channel`.
+ * Without it, half the expressions in a channel body — `pad(1000 + i, 6)`, `n`, `seed` — fail in the
+ * one tool built for checking an expression, and fail for a reason that has nothing to do with the
+ * expression being checked.
+ *
+ * Delivery zero of a run of one: a bar claiming a run of two hundred would still only be showing you
+ * the first of them. `seed` is the word rather than a random string because this is a rehearsal, and
+ * saying so reads better than handing back an id that replays nothing.
+ */
+const deliveryScope = (live, key) => ({
+  i: 0,
+  n: 1,
+  count: 1,
+  seed: 'preview',
+  channel: { key, name: live.channels.find((candidate) => candidate.key === key)?.name ?? key },
+});
 
 // ---------------------------------------------------------------------------------------------
 // Routes
@@ -431,6 +453,70 @@ export const adminRoutes = [
       }, `channel ${params[0]} removed`),
   },
 
+  /**
+   * What this channel would send, rendered and handed back — down no wire at all.
+   *
+   * `POST /__admin/channels/{key}` with `dryRun` has always answered this question, and answers it
+   * about the *saved* channel. The body template is the one part of the document nobody gets right
+   * first time — a `$let` bound once and read five times, a `chance()` that fires three deliveries in
+   * five, a `values.…` naming a field the form does not have — and finding that out meant saving over
+   * the world somebody is mid-session in, or sending. So the draft comes off the request the way a
+   * seed preview’s service does, and the answer is the same dry run: the payloads, the answers they
+   * were rendered from, and the problems, per delivery.
+   *
+   * **`documents` is the half a dry run could not give the designer.** The payloads travel back
+   * through this server’s JSON writer, which unquotes a marked decimal into a number — and
+   * `JSON.parse` in a browser then reads `1250.00` as `1250` and prints it back that way. A preview
+   * whose whole job is to show what goes on the wire cannot be the one place the scale is lost, so
+   * each document is serialised *here*, by the encoder the sender uses, and shown as the text it is.
+   *
+   * A generator channel is refused rather than run. Every other channel here renders; a pack is a
+   * program this process would have to *call* to find out what it makes, and a route promising that
+   * nothing happens cannot keep that promise while calling one. The designer offers no preview there
+   * either — a channel whose payload is made by code has no body template to preview.
+   */
+  {
+    method: 'POST',
+    pattern: /^\/__admin\/config\/channels\/([\w-]+)\/preview$/,
+    handler: async ({ params, body }) => {
+      const live = config();
+      const draft = body?.channel && typeof body.channel === 'object' ? body.channel : live.channels.find((candidate) => candidate.key === params[0]);
+      if (!draft) return text(404, `No channel '${params[0]}'`);
+      if (draft.generator) {
+        return text(409, `Channel '${params[0]}' builds its payload in '${draft.generator}', and a preview may not run a pack — send it with dryRun to see what one makes`);
+      }
+      // Normalised inside the live document rather than on its own: a channel’s codec resolves
+      // against the schemas beside it and its `{{ core.baseUrl }}` against the core, and a draft that
+      // never reached `normalise` has no `fields`, no `maxCount` and no `request.steps` for `deliver`
+      // to read. Everything else in the world stays as saved — the states these expressions read
+      // across at are the live ones, which is what makes a preview worth looking at.
+      const channel = normalise({ ...live, channels: [{ ...draft, key: params[0] }] }).channels[0];
+      try {
+        const answer = await deliver(live, channel, {
+          dryRun: true,
+          // A handful, whatever the caller asks for. Rendering is cheap and reading is not, and what
+          // a `chance()` or an invented field does to a document is visible by the third delivery.
+          count: Math.min(Math.max(1, Number(body?.count ?? 3) || 3), 10),
+          seed: body?.seed ? String(body.seed) : undefined,
+          values: body?.values && typeof body.values === 'object' ? body.values : {},
+        });
+        if (answer.status !== 200 || !answer.body || typeof answer.body !== 'object') return answer;
+        return json(200, {
+          ...answer.body,
+          documents: (answer.body.payloads ?? []).map((payload) =>
+            payload === null || payload === undefined ? null : typeof payload === 'string' ? payload : encodeJson(payload, 2),
+          ),
+        });
+      } catch (e) {
+        // A template that will not render is reported per delivery by the dry run itself. What
+        // reaches here is the document being wrong in a way that stopped the run before it — a codec
+        // naming a schema nothing declares, mostly. An answer rather than a 500: this is where
+        // somebody is meant to find that out.
+        return json(200, { ok: false, error: e.message });
+      }
+    },
+  },
+
   // -- transports -------------------------------------------------------------------------------
   {
     method: 'POST',
@@ -578,10 +664,31 @@ export const adminRoutes = [
         // regresses for a channel: unpassed, `values.amount` reads undefined off the function, which
         // is the same undefined the old empty object gave.
         ...(body?.values ? { values: body.values } : {}),
+        // The names a *delivery* has and nothing else does. `service` above puts one system's state
+        // in scope; this is the same courtesy for the other lane, and without it half the expressions
+        // in a channel body — `pad(1000 + i, 6)`, `n`, `seed` — fail in the one tool for checking an
+        // expression, for a reason that has nothing to do with the expression. Delivery zero of a run
+        // of one: a bar that claimed a run of two hundred would still only be showing you the first.
+        ...(body?.channel ? deliveryScope(live, String(body.channel)) : {}),
       };
       try {
         const value = source.includes('{{') ? render(source, scope) : run(source, scope);
-        return json(200, { ok: true, value: value === undefined ? null : value, type: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value });
+        const text = encodeJson(value === undefined ? null : value);
+        return json(200, {
+          ok: true,
+          value: value === undefined ? null : value,
+          // The same value as the **text a delivery would carry**, and the reason is the one the
+          // channel preview's `documents` exists for: `decimal(amount(cents('1250.00')))` is a marked
+          // string that this server's JSON writer unquotes into `1250.00`, which a reader then parses
+          // into `1250` and prints back. A bar that answered `gives 1250` for the sandwich the whole
+          // money vocabulary is built around would be teaching the trap it exists to catch.
+          text,
+          // The one way that text can still be unreadable, said where somebody is looking at it: a
+          // decimal concatenated into a string keeps its marker, because a marker is only unquoted
+          // when it is the whole value. See `marked` in lib/money.mjs.
+          ...(marked(text) ? { note: 'a decimal joined onto a string keeps its marker — the wire gets this text as it stands' } : {}),
+          type: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value,
+        });
       } catch (e) {
         return json(200, { ok: false, error: e.message });
       }

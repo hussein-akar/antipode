@@ -1052,6 +1052,30 @@ deliberately **not** part of `validate` itself and cannot block a save: it rende
 answers, so it can be wrong in a way the document checks cannot, and a config editor that refuses to
 save over its own guess is worse than one that says nothing.
 
+**The designer previews the draft.** The payload pane has two modes, `Template` and `Preview`, and
+Preview renders three deliveries of the channel *as it stands in the panel* — unsaved fields, unsaved
+template and all. `POST /__admin/config/channels/{key}/preview` takes the draft in its body the way a
+seed preview takes a service, and answers with the same dry run: the documents, the answers the form
+gave them, the parts, and the problems per delivery. That is the question a body template cannot be
+read for — which `values.…` the form actually declares, what a `chance(0.6)` does across a run, what
+a `$let` bound once puts into five leaves — and until it was here the only way to ask it was to save
+over the world somebody was mid-session in, or to send. Nothing is sent, no step is run, and a
+channel whose payload comes from a **generator is refused rather than run**: a pack is a program, and
+a route that promises nothing happens cannot keep that promise while calling one.
+
+Read `documents` rather than `payloads`. They are the same deliveries, but a document is serialised
+by the encoder the sender uses, so a marked decimal reads `1250.00` there exactly as it goes on the
+wire — the `payloads` beside them have been through `JSON.parse` by the time a browser prints one,
+which turns `1250.00` into `1250` and makes the panel that exists to show what goes out the one place
+the scale is lost.
+
+**And there is a bar under both modes**, the same one a rule's `when` has always had, wired for this
+lane: it runs one expression against the live world with the channel's own scope — `services`, `core`,
+and the delivery's `i`, `n`, `count` and `seed` — so a `filter(…)` can be settled before it is pasted
+into a leaf, and a leaf that came out `null` can be taken apart where it went wrong. `values.…` are
+the answers the last preview invented, which is the loop: preview once, then read the document and
+the names it was built from in the same panel. It writes nothing into the config.
+
 **The log records the payload, never the bytes.** An inbound row for a schema-framed delivery carries
 a `codec` (`{"format":"avro","schemaId":1}`), the byte count, and the payload **as it stood before
 encoding**. Only for the formats whose bytes nobody can read: for JSON the wire *is* the document,
@@ -1434,10 +1458,11 @@ The designer is a front end for these; they are also the scripting interface.
 | `POST|PUT|DELETE /__admin/config/services/{key}/endpoints[/{id}]` | one call on it |
 | `POST /__admin/config/services/{key}/endpoints/{id}/try` | run it against a made-up request — no socket, no fault rules, no rows in the log |
 | `POST|PUT|DELETE /__admin/config/channels[/{key}]` · `/transports[/{key}]` | the other two lanes |
+| `POST /__admin/config/channels/{key}/preview` | what it would send, rendered and handed back — sends nothing. Send `{"channel": {…}}` to preview a draft, and read `documents` rather than `payloads` for the text that goes on the wire |
 | `GET /__admin/config/presets` · `GET /__admin/config/presets/{key}` | the shipped worlds, and one of them read without loading it |
 | `POST /__admin/config/presets/{key}/apply` | load one; `?merge=true` adds beside what is there rather than replacing, `?seed=false` keeps the state files you already have |
 | `GET /__admin/config/history` · `POST /__admin/config/history/{file}/restore` | the last twenty documents |
-| `POST /__admin/config/expression` | evaluate one expression against the live world |
+| `POST /__admin/config/expression` | evaluate one expression against the live world. `"service"` puts one system's state in scope, `"channel"` puts a delivery's `i` / `n` / `count` / `seed` in it, `"values"` supplies a form's answers — and `text` beside the value is what it would serialise to, which is where a decimal keeps its scale |
 | `POST /__admin/restart` | rebind, for the one change that cannot be applied in place |
 
 A save is refused if the document would not be valid — a duplicate route is a coin toss about which

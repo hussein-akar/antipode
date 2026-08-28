@@ -1340,6 +1340,12 @@
     word-break: break-word;
     margin: 0;
   }
+  /* The payload's two modes are one box that changes what is in it, so they are one size: this until
+     somebody drags either of them, and then whatever they dragged it to — see `sharesHeight`. The
+     `max-height` other outputs keep is dropped here, because a ceiling on a box with a handle on it
+     is a handle that stops working half way down. */
+  .payloadbox { height: 300px; resize: vertical; }
+  pre.out.payloadbox { max-height: none; }
   .problems { display: grid; gap: 5px; margin-bottom: 10px; }
   .problems div, .problems button { font-size: 12px; border-left: 2px solid var(--bad); padding-left: 9px; }
   .problems div.warning, .problems button.warning { border-left-color: var(--warn); }
@@ -2293,6 +2299,8 @@
   /** A single expression, with a button that runs it against the live world. */
   function expression(label, value, onChange, options = {}) {
     const out = h('span', { class: 'hint' }, options.hint ?? '');
+    // A function or a value, so a caller whose scope fills in later can hand over the reading of it.
+    const answersNow = () => (typeof options.values === 'function' ? options.values() : options.values);
     const input = h('input', {
       class: 'mono',
       value: value ?? '',
@@ -2311,8 +2319,22 @@
               expression: input.value,
               service: options.service ?? null,
               body: options.sampleBody ?? {},
+              // The two a channel needs and an endpoint has no use for: the answers the form gave,
+              // and the key that puts `i`, `n`, `count` and `seed` in scope on the far side. Left off
+              // everywhere else, so the `values()` *function* still works in a service's expressions
+              // — see the route for why that distinction had to be made at all.
+              //
+              // Read *now* rather than when the bar was built, and it has to be: the answers arrive
+              // from a preview that had not finished — or had not been asked for — at the moment this
+              // control was drawn, and a value captured then is `{}` for the whole life of the panel.
+              ...(answersNow() ? { values: answersNow() } : {}),
+              ...(options.channel ? { channel: options.channel } : {}),
             });
-            out.textContent = result.ok ? 'gives ' + JSON.stringify(result.value) : 'error: ' + result.error;
+            // `text` rather than the parsed value: see the route. A marked decimal has already lost
+            // its scale by the time `result.value` is a number in this page.
+            out.textContent = result.ok
+              ? 'gives ' + (result.text ?? JSON.stringify(result.value)) + (result.note ? '  \u2014 ' + result.note : '')
+              : 'error: ' + result.error;
             out.className = result.ok ? 'hint ok' : 'hint bad';
           } catch (e) {
             out.textContent = e.message;
@@ -4078,6 +4100,264 @@
    * rather than over them as the first question — and when it *is* named it is the only thing on
    * the tab, because there is then nothing else here that means anything.
    */
+  /**
+   * Which mode the payload pane is in — the template, or what the template makes.
+   *
+   * Module-level like `seedMode`, and for the same reason: it is a way of looking at one thing rather
+   * than a property of the channel being looked at, so it survives a redraw and does not follow the
+   * card into the document.
+   */
+  let payloadMode = 'template';
+
+  /**
+   * One height for the two modes, so a tab that changes what is in the box does not change its size.
+   *
+   * The template has had a drag handle for as long as textareas have had one; the preview was a
+   * `pre` with a `max-height` and no way past it, which is the wrong way round — the preview is the
+   * one you open *because* the document is long. So both wear `.payloadbox`, both take the handle,
+   * and both report where they were dragged to into the same number. Coming back to `Template` on a
+   * box you have just pulled to half the screen and getting twelve rows again is the tab throwing
+   * away the thing you set up to read.
+   *
+   * Module-level like `payloadMode` and for the same reason: it is a way of looking at one thing
+   * rather than a property of the channel being looked at, so it survives the redraw a mode switch
+   * does and does not follow the card into the document.
+   */
+  let payloadHeight = null;
+
+  /**
+   * Read at the end of the drag, which is what `mouseup` is here: a resize handle fires no event of
+   * its own, and it holds the pointer for the length of the pull, so the release lands on the box
+   * being pulled however far off it the cursor has wandered.
+   *
+   * `ResizeObserver` is the tidier-looking answer and the wrong one. Its callbacks are delivered
+   * before a paint, so they arrive only while something is painting — which is true of a person
+   * dragging a handle and not true of a tab that is behind another window, being driven, or being
+   * screenshotted. A height that is only sometimes remembered is worse than one that is not.
+   *
+   * `offsetHeight` rather than the computed content box: `box-sizing` is `border-box` here, so the
+   * border and the padding are part of the number that was dragged to, and handing the content
+   * height back as a `style.height` would take 22px off the box on every switch between the modes.
+   */
+  function sharesHeight(element) {
+    element.classList.add('payloadbox');
+    if (payloadHeight) element.style.height = payloadHeight + 'px';
+    element.addEventListener('mouseup', () => { if (element.offsetHeight) payloadHeight = element.offsetHeight; });
+    return element;
+  }
+
+  /**
+   * What the bar under the pane last knew, and what somebody last typed into it.
+   *
+   * `payloadAnswers` is the run's own `values` rather than a guess at them: a field that invents
+   * itself has a blank `default`, so a bar seeded from the document would say `values.amount` is `""`
+   * — which is the one answer a template never receives. The preview already asks the server what
+   * delivery 1 was given; this keeps it, and the bar reads the same names the document does.
+   *
+   * Both are cleared when the drawer moves to another channel, because an answer belongs to the
+   * channel that invented it and a probe written against one form means nothing against the next.
+   */
+  let payloadAnswers = null;
+  let payloadProbe = '';
+  let payloadFor = null;
+
+  /** What this channel would send, asked of the server rather than rendered here. The draft goes up
+   *  with the request, so a preview reflects the template and the form as they stand in an unsaved
+   *  designer rather than as they were last saved. Nothing is sent and no step is run — see the
+   *  preview route in configure.mjs for why a generator is refused there rather than described here. */
+  async function payloadPreview(channel, into) {
+    // `classList` rather than `className`, which used to stamp the whole attribute and so quietly
+    // took `.payloadbox` off the box every time a preview ran — taking the drag handle and the
+    // height shared with the template tab with it. Only `bad` is this function's to set.
+    const said = (text, bad) => { into.textContent = text; into.classList.toggle('bad', !!bad); };
+    said('rendering\u2026');
+    try {
+      const result = await api('POST', '/__admin/config/channels/' + channel.key + '/preview', { channel: clone(channel), count: 3 });
+      if (result.ok === false) {
+        said(result.error, true);
+        return;
+      }
+      said(describePreview(result));
+      // What the bar below is about to claim `values` holds. Kept from the run rather than read off
+      // the fields — see `payloadAnswers`.
+      if (result.values && typeof result.values === 'object') payloadAnswers = result.values;
+    } catch (e) {
+      // A refusal is an answer here rather than a failure: a required field nothing filled in comes
+      // back as the sentence a real send would have refused with, which is the thing worth reading.
+      said(e.message, true);
+    }
+  }
+
+  /** Whether the file a part or a body names is there to send. */
+  const fileNote = (what) => (what.missing ? '  \u2014 not in the store' : what.bytes ? '  ' + what.bytes + ' bytes' : '');
+
+  const codecNote = (codec) =>
+    codec.format +
+    (codec.schema ? '  \u00b7  schema ' + codec.schema + ' #' + codec.schemaId : '') +
+    '  \u00b7  ' + codec.bytes + ' bytes' +
+    (codec.keyBytes ? '  \u00b7  key ' + codec.keyBytes : '');
+
+  /**
+   * A dry run, as something to read.
+   *
+   * The documents come back **already serialised**, by the encoder the sender uses. Printing
+   * `payloads` instead would mean `JSON.parse` had been over them first, and that is where a marked
+   * decimal loses its scale: the wire says `1250.00`, a browser that parsed it says `1250`, and the
+   * one panel whose whole job is to show what goes out would be the one place it reads wrong.
+   *
+   * The answers come first, above the documents. The gap this pane exists to close is a body reading
+   * `values.buyer` while the form opposite declares `buyerProfile`, and a list of the names this run
+   * actually had is the shortest way to see that — before the document that quietly rendered `null`.
+   */
+  function describePreview(run) {
+    const problems = new Map((run.problems ?? []).map((problem) => [problem.index, problem.error]));
+    const encoded = new Map((run.encoded ?? []).map((one) => [one.index, one]));
+    const lines = [
+      run.target,
+      run.count + (run.count === 1 ? ' delivery' : ' deliveries') + '  \u00b7  seed ' + run.seed,
+      '',
+      'The answers this run gave the form \u2014 every name here is a values.\u2026 the template can read:',
+      JSON.stringify(run.values ?? {}, null, 2),
+    ];
+    if (run.steps?.length) {
+      lines.push('', 'Steps, described and not run \u2014 so whatever the body reads off one is empty below:');
+      run.steps.forEach((step) => lines.push('  ' + step.as + ' = ' + step.method + ' ' + step.url + (step.via ? '   via ' + step.via : '')));
+    }
+    if (run.parts?.length) {
+      lines.push('', 'Parts:');
+      run.parts.forEach((part) =>
+        lines.push('  ' + part.name + '  ' + part.contentType + (part.filename ? '  ' + part.filename : '') + fileNote(part)),
+      );
+    }
+    if (run.carries) lines.push('', 'Carries ' + run.carries.asset + fileNote(run.carries) + ' \u2014 the whole body, so the template is not sent.');
+    (run.documents ?? []).forEach((document, index) => {
+      const codec = encoded.get(index);
+      lines.push('', 'Delivery ' + (index + 1) + (codec ? '  \u00b7  ' + codecNote(codec) : ''));
+      lines.push(
+        problems.has(index)
+          ? '  would not render \u2014 ' + problems.get(index)
+          : document === null
+            ? '  (nothing \u2014 this channel has no body template)'
+            : document,
+      );
+    });
+    return lines.join('\n');
+  }
+
+  /**
+   * The template, and what it makes.
+   *
+   * A body template is the one part of a channel that cannot be read for correctness. A `$let` bound
+   * once and read from five leaves, a `chance(0.6)` that fires on three deliveries in five, a
+   * `values.…` naming a field the form opposite does not declare — none of that looks wrong in a
+   * text area and all of it is obvious in the document it renders to. The server has been able to
+   * answer this since dry runs existed; what was missing was a place to ask from that did not mean
+   * saving over the world somebody is mid-session in first, which is why the draft goes up with the
+   * request. Two modes rather than a preview stacked underneath, for the reason `searchRow` gives:
+   * on a long body the thing under the text area is off the bottom of the panel, which is the last
+   * place somebody looks for it.
+   */
+  function payloadModes(channel, redraw) {
+    // A probe and a set of answers belong to one channel. Cleared here rather than in `openChannel`
+    // because this is the only pane that has either, and a reset written where the drawer opens is a
+    // reset three panes away from the thing it is resetting.
+    if (payloadFor !== channel.key) {
+      payloadFor = channel.key;
+      payloadAnswers = null;
+      payloadProbe = '';
+    }
+
+    const mode = (key, label, why) =>
+      h('button', {
+        class: 'quiet tiny' + (payloadMode === key ? ' on' : ''),
+        type: 'button',
+        title: why,
+        onclick: () => { payloadMode = key; redraw(false); },
+      }, label);
+
+    // Both built either way, and only one of them returned: the handle is on the textarea `jsonArea`
+    // wraps rather than on the label around it, so the box has to exist before it can be given one.
+    const shown = sharesHeight(h('pre', { class: 'out' }, ''));
+    const body = jsonArea('', channel.request.body, (value) => { channel.request.body = value; commit(false); }, {
+      rows: 12,
+      placeholder: '{\n  "eventId": "{{ uuid() }}",\n  "type": "{{ values.type }}",\n  "at": "{{ now() }}"\n}',
+    });
+    sharesHeight(body.querySelector('textarea'));
+    if (payloadMode === 'preview') payloadPreview(channel, shown);
+
+    const row = h(
+      'div',
+      { class: 'modes' },
+      mode('template', 'Template', 'the document this channel writes \u2014 JSON with expressions in it'),
+      mode('preview', 'Preview', 'what it renders to, three deliveries at a time, sent nowhere'),
+      h('span', { style: { flex: 1 } }),
+      payloadMode === 'preview'
+        ? h('button', {
+            class: 'quiet tiny',
+            type: 'button',
+            title: 'three more from a new seed \u2014 which is how you see what a chance() or an invented field does across a run',
+            onclick: () => payloadPreview(channel, shown),
+          }, 'Again')
+        : null,
+    );
+
+    /**
+     * One expression, run against the world this channel will actually be rendered in.
+     *
+     * The bar has existed for a while on the other lane — a rule's `when`, a mutation's, an emit's —
+     * and never here, so the one place a body template could be checked a piece at a time was a
+     * terminal. It is under both modes rather than one: in Template it is where a `filter(…)` gets
+     * settled before it is pasted into a leaf, and in Preview it is what you reach for when a leaf
+     * came out `null` and the question is which half of it was wrong.
+     *
+     * It writes nowhere. `payloadProbe` is only so that switching modes does not throw away what you
+     * typed — a redraw that emptied the box would make the bar useless in exactly the moment it is
+     * most useful, which is halfway through composing something long.
+     */
+    const probe = expression('Try an expression', payloadProbe, (value) => { payloadProbe = value; }, {
+      channel: channel.key,
+      // The run's own answers, so `values.…` here means what it will mean in the document — read
+      // at the moment Run is pressed, since the preview that fills them in may not have finished, or
+      // even been asked for, when this was drawn.
+      values: () => payloadAnswers ?? {},
+      placeholder: 'filter(services.directory.customers, it.legalEntity == "GERMANY")',
+      // One sentence for both states rather than two that read the panel's mind. The hint is drawn
+      // once and the answers arrive later, so a line saying `no preview yet` would still say it after
+      // the preview that filled them in.
+      hint: 'values.\u2026 are the answers the last preview invented \u2014 run one and they fill in. services, core and i / n / seed are a delivery\u2019s own. It writes nothing.',
+    });
+
+    if (payloadMode === 'preview') {
+      return [
+        row,
+        h(
+          'p',
+          { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
+          'Rendered on the server from the template and the form as they stand here, unsaved. Nothing is sent and no step is run, and each document is written by the encoder the sender uses \u2014 so an amount reads here exactly as it goes on the wire.',
+        ),
+        shown,
+        probe,
+      ];
+    }
+
+    return [
+      row,
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
+        'Rendered once per delivery, with the form answers in ',
+        h('code', {}, 'values'),
+        ' and the delivery number in ',
+        h('code', {}, 'i'),
+        '. Sending 200 renders 200 different payloads, not one payload 200 times \u2014 give the form\'s fields an ',
+        h('code', {}, 'invents'),
+        ' and the answers vary too, reproducibly from the run seed.',
+      ),
+      body,
+      probe,
+    ];
+  }
+
   function channelPayloadPane(channel, redraw) {
     const code = codeBox('generators', channel.generator, (value) => { channel.generator = value; redraw(true); }, {
       title: 'Backed by code',
@@ -4107,23 +4387,7 @@
           })
         : null,
       ...(carriedNow === 'template'
-        ? [
-            h(
-              'p',
-              { class: 'muted', style: { fontSize: '11.5px', margin: '0 0 8px' } },
-              'Rendered once per delivery, with the form answers in ',
-              h('code', {}, 'values'),
-              ' and the delivery number in ',
-              h('code', {}, 'i'),
-              '. Sending 200 renders 200 different payloads, not one payload 200 times \u2014 give the form\'s fields an ',
-              h('code', {}, 'invents'),
-              ' and the answers vary too, reproducibly from the run seed.',
-            ),
-            jsonArea('', channel.request.body, (value) => { channel.request.body = value; commit(false); }, {
-              rows: 12,
-              placeholder: '{\n  "eventId": "{{ uuid() }}",\n  "type": "{{ values.type }}",\n  "at": "{{ now() }}"\n}',
-            }),
-          ]
+        ? payloadModes(channel, redraw)
         : [
             ...(carriedNow === 'file' ? filePicked(channel.request, redraw) : fileChosen(channel.request, channel, redraw)),
             // Kept rather than cleared, and said rather than left to be discovered: the template

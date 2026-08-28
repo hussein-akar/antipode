@@ -620,6 +620,19 @@ this page was written is one you find rather than one nobody told you about.
    payload the schema refuses comes back in `problems`, per delivery, naming the field. This needs no
    broker, which is the point: it is the one check that closes the gap between "the document is
    well-formed" and "the app could read what this sends".
+
+   **A channel you have not loaded can be rehearsed too.** `POST /__admin/config/channels/{key}/preview`
+   with `{"channel": {…}}` renders three deliveries of a channel that exists in your file and nowhere
+   else, and sends nothing — the document stays unloaded, which is what step 2 asks of you. It is worth
+   doing for every channel rather than only the schema-framed ones: it is where a `values.…` naming a
+   field the form does not declare shows up as a `null` in the document, which is the commonest way a
+   generated channel is wrong. Read **`documents`** rather than `payloads` — those are the exact texts a
+   delivery would carry, so an amount reads `1250.00` there rather than the `1250` a JSON parser leaves.
+   Two things come off the *running* instance rather than off your draft: `{{ core.baseUrl }}` and every
+   `services.…` the template reads across at, so a channel drawing a customer out of a world that
+   instance has not got renders `null` where a loaded config would render a name. A channel with a
+   `generator` is refused rather than run.
+
 5. **Exercise the arithmetic** — on an instance you were told to use, and only once step 2 has been
    answered. For any endpoint that moves a number, actually make the calls: read the
    balance, take the hold, read it again. A config that validates can still be wrong in a way only a
@@ -734,4 +747,8 @@ lists them.
 back the value. Use it **before** writing anything complicated, not after it fails: object literals,
 `ref()`'s calling convention, and whether a function you half-remember exists are all one request each,
 and guessing costs a whole edit-validate-retry loop. Add `"service": "ledger"` to put that system's
-state in scope, `"body"`/`"params"`/`"query"` to supply a request, `"values"` to test a channel.
+state in scope, `"body"`/`"params"`/`"query"` to supply a request, `"values"` to test a channel, and
+`"channel": "<key>"` to put the names a *delivery* has — `i`, `n`, `count`, `seed` — in scope, without
+which `pad(1000 + i, 6)` fails here and works in the document. **Read `text`, not `value`.** They are
+the same answer, but `text` is what the expression would serialise to, so the money sandwich reads
+`1250.00` there and `1250` in the `value` your JSON parser has already been over.
