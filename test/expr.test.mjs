@@ -14,7 +14,7 @@
 import { deepStrictEqual } from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { roots } from '../lib/expr.mjs';
+import { roots, run } from '../lib/expr.mjs';
 
 describe('roots', () => {
   it('names what would be looked up in the scope', () => {
@@ -73,5 +73,31 @@ describe('roots', () => {
 
   it('names each one once', () => {
     deepStrictEqual(roots('body.a + body.b + body.c'), ['body']);
+  });
+});
+
+/**
+ * The two words that are operators between values and fields after a dot.
+ *
+ * `in` and `matches` are spelled as words, so the tokenizer hands back the same token whether they
+ * are being used as an operator or as the name of a property — and after a `.` only one of those
+ * readings is possible. Directory answers `{ "matches": [ … ] }`, which is a shape this repository
+ * ships and could not read.
+ */
+describe('word operators as property names', () => {
+  it('reads one after a dot', () => {
+    const scope = { found: { body: { matches: [{ customerId: 'abc' }] } }, row: { in: 'DE' } };
+    deepStrictEqual(run('found.body.matches[0].customerId', scope), 'abc');
+    deepStrictEqual(run('row.in', scope), 'DE');
+  });
+
+  it('still reads one between two values', () => {
+    deepStrictEqual(run('"DE" in ["DE", "FR"]', {}), true);
+    deepStrictEqual(run('"AT" in ["DE", "FR"]', {}), false);
+    deepStrictEqual(run('"PO-4821" matches "^PO-"', {}), true);
+  });
+
+  it('names the root of a chain that ends in one', () => {
+    deepStrictEqual(roots('found.body.matches'), ['found']);
   });
 });
