@@ -551,28 +551,78 @@
   /* The vocabulary of an expression bar, opened on press. Chips rather than a picker, because the
      question is usually two names held against each other — `service` and `services` — and a picker
      shows one at a time. See `nameList` for why none of it is remembered. */
-  .names {
-    display: grid;
-    gap: 8px;
-    margin-top: 4px;
-    padding: 8px 9px 9px;
-    border: 1px solid var(--line);
-    border-radius: var(--r);
-    background: var(--sunk);
+  /* ---- the vocabulary, as a reference ---------------------------------------------------------
+     Ninety-nine names in a strip under the bar was a wall, not a reference: alphabetical, `derived`
+     beside `digits`, and no way to learn what either did except to type it in and press Run. So it
+     is a panel of its own with two halves — the names on the left, grouped and foldable, and what
+     one of them *means* on the right, with examples that have been run against this server. */
+  .vocab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); height: 100%; }
+  .vocab > .list { overflow: auto; padding: 12px 14px 16px; }
+  .vocab > .detail { overflow: auto; padding: 14px 16px 18px; border-left: 1px solid var(--line); background: var(--sunk); }
+  @media (max-width: 720px) {
+    .vocab { grid-template-columns: minmax(0, 1fr); }
+    .vocab > .detail { border-left: 0; border-top: 1px solid var(--line); }
   }
-  .names > div { display: flex; flex-wrap: wrap; gap: 4px; }
-  .names .what { width: 100%; font: 650 10px system-ui; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
-  .names button { font: 400 11.5px var(--mono); padding: 2px 8px; border-radius: 20px; }
-  /* Ninety functions is a reference, not a menu: the one group that can be that long is the only one
-     that scrolls, so the two that answer "then what is it called" stay whole above it. */
-  .names > div.long { max-height: 104px; overflow-y: auto; align-content: start; }
+  .vocab .hunt { position: sticky; top: -12px; z-index: 1; background: var(--card); padding: 2px 0 8px; margin-bottom: 2px; }
+  .vocab details { margin-bottom: 8px; }
+  .vocab details[hidden] { display: none; }
+  .vocab summary {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 0;
+    font: 650 10px system-ui;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--faint);
+    list-style: none;
+  }
+  .vocab summary::-webkit-details-marker { display: none; }
+  .vocab summary::before { content: '\25b8'; width: 8px; font-size: 11px; line-height: 1; transition: transform .12s ease; }
+  .vocab details[open] > summary::before { transform: rotate(90deg); }
+  .vocab summary:hover { color: var(--ink-2); }
+  .vocab summary small { font: 400 10px var(--mono); letter-spacing: 0; text-transform: none; color: var(--faint); }
+  /* The groups inside `functions`, indented so the ten of them read as one section folded up rather
+     than as ten sections that happen to be next to each other. */
+  .vocab details details { margin: 0 0 4px 10px; }
+  .vocab .chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 0 4px; }
+  .vocab .chips button { font: 400 11.5px var(--mono); padding: 2px 8px; border-radius: 20px; }
+  .vocab .chips button.on { background: var(--accent-wash); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .vocab .nothing { font-size: 12px; color: var(--faint); padding: 6px 1px; }
+  .vocab .detail .name { font: 600 14px var(--mono); color: var(--ink); word-break: break-all; }
+  .vocab .detail .kind { font: 650 10px system-ui; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin-top: 2px; }
+  .vocab .detail .call { display: block; font: 400 11.5px var(--mono); color: var(--accent-ink); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 5px 8px; margin: 9px 0 0; word-break: break-word; }
+  .vocab .detail p { font-size: 12px; line-height: 1.6; color: var(--ink-2); margin: 10px 0 0; }
+  .vocab .detail p code { font: 400 11px var(--mono); color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 0 3px; }
+  .vocab .detail p b { font-weight: 650; color: var(--ink); }
+  .vocab .detail .what { display: block; font: 650 10px system-ui; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 14px 0 5px; }
+  /* An example is a button because clicking one is the point: it goes in the bar exactly as written,
+     and the line under it is what this server answered when the panel asked. */
+  .vocab .detail .eg { display: block; width: 100%; text-align: left; padding: 6px 8px; margin-bottom: 5px; background: var(--card); }
+  .vocab .detail .eg code { display: block; font: 400 11.5px var(--mono); color: var(--ink); word-break: break-word; }
+  /* Clamped rather than scrolled: a roster of twelve is a fine answer and a terrible caption, and
+     the example above it is what somebody is here to read. */
+  .vocab .detail .eg samp {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font: 400 11px var(--mono);
+    color: var(--muted);
+    margin-top: 3px;
+    word-break: break-word;
+  }
+  .vocab .detail .eg samp.bad { color: var(--bad); }
+  .vocab .detail .put { width: 100%; margin-top: 12px; }
   /* The one group in there that is not a list of names: pickers that write a lookup, and the lookup
      written out under them as they go. Same argument `matchBox` makes one lane over — the fastest way
      to learn this language is to watch a sentence of it being written for you. */
-  .names > div.src { display: grid; gap: 7px; }
-  .names .inline { margin-bottom: 0; }
-  .names .src .inline > label.field { flex: 1 1 132px; min-width: 0; }
-  .names .src .said { font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--faint); word-break: break-word; }
+  .vocab .src { display: grid; gap: 7px; padding-top: 3px; }
+  .vocab .src > .what { display: none; }
+  .vocab .inline { margin-bottom: 0; }
+  .vocab .src .inline > label.field { flex: 1 1 132px; min-width: 0; }
+  .vocab .src .said { font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--faint); word-break: break-word; }
   input, select, textarea {
     font: inherit;
     font-size: 12.5px;
@@ -1387,6 +1437,10 @@
     width: 100%;
     box-shadow: var(--sh-2);
   }
+  /* A confirm is a sentence and a pair of buttons; the vocabulary is a reference with two panes in
+     it. One `<dialog>` serves both, and this is the whole of the difference between them. */
+  dialog.wide { max-width: min(1000px, 96vw); }
+  dialog.wide .body { padding: 0; max-height: none; height: min(64vh, 560px); overflow: hidden; }
   dialog::backdrop { background: rgba(9, 12, 17, .45); }
   dialog .head { padding: 13px 17px; border-bottom: 1px solid var(--line); font-weight: 650; font-size: 14px; }
   dialog .body { padding: 15px 17px; max-height: 60vh; overflow: auto; }
@@ -2429,12 +2483,23 @@
    * not a state worth keeping — and keeping it would park a reference panel between every later bar
    * and its answer, which is the cost the sections upstairs were just relieved of.
    */
-  function nameList(options, insert) {
+  /**
+   * The two marks the catalogue's prose is written in — `code` and *emphasis* — drawn rather than
+   * shown. It is written that way because it lives beside the implementations, in a file where
+   * backticks around a name are how every other sentence is punctuated; printing them raw put
+   * `Marks an amount to go on the wire as a JSON *number*` on screen with the asterisks in it.
+   *
+   * Split, not parsed. Nothing here nests, and a Markdown renderer for two marks would be a parser
+   * to maintain, an escaping question to answer, and a way for a sentence to become markup.
+   */
+  const prose = (text) =>
+    String(text ?? '')
+      .split(/(`[^`]+`|\*[^*]+\*)/)
+      .filter(Boolean)
+      .map((part) => (part.startsWith('`') ? h('code', {}, part.slice(1, -1)) : part.startsWith('*') ? h('b', {}, part.slice(1, -1)) : part));
+
+  function nameList(options, insert, ask) {
     const schema = state.schema ?? {};
-    const chip = (label, hint, text) =>
-      h('button', { class: 'quiet tiny', type: 'button', title: hint || '', onclick: () => insert(text ?? label) }, label);
-    const group = (what, chips) =>
-      (chips.length ? h('div', { class: chips.length > 20 ? 'long' : null }, h('span', { class: 'what' }, what), ...chips) : null);
 
     // Where a lookup can actually land, read off the config in memory: a service's collections, then
     // whatever else its seed holds — `defaultBalance` and `provisionUnknownAccounts` are as readable
@@ -2465,18 +2530,161 @@
       }
     }
 
-    return h(
-      'div',
-      { class: 'names' },
-      // First, because it is the only one that answers "what do I write" rather than "what is it
-      // called", and somebody who opened this panel at all has usually not got as far as the second
-      // question. Absent when there are no collections to look in, which is a config with no world.
-      sources.length ? sourceRow(sources, options, insert) : null,
-      group('in scope', ((options.channel ? schema.channelScope : schema.scope) ?? []).map((entry) => chip(entry.name, entry.hint))),
-      group('the world', paths.map((entry) => chip(entry.path, entry.hint))),
-      // With their parens, and the cursor left between them: what you type next is the argument.
-      group('functions', (schema.functions ?? []).map((name) => chip(name, '', name + '()'))),
-    );
+    /**
+     * One entry, whichever half of the panel it came from.
+     *
+     * `write` is what goes in the bar and is not always the name: a function arrives with its parens
+     * and the caret between them, so what you type next is the argument. `eg` is what the detail pane
+     * runs — a path gets two written for it here, because "how do I look inside this" is the question
+     * a path raises and there is no per-path prose to answer it with.
+     */
+    const scoped = ((options.channel ? schema.channelScope : schema.scope) ?? [])
+      .map((entry) => ({ name: entry.name, write: entry.name, kind: 'in scope', about: entry.hint, eg: [] }));
+    const data = paths.map((entry) => ({
+      name: entry.path,
+      write: entry.path,
+      kind: 'data',
+      about: entry.hint,
+      call: entry.path,
+      eg: ['len(' + entry.path + ')', 'first(' + entry.path + ')'],
+    }));
+    // Served with a sentence and an example apiece since `functionDocs`; a server from before that
+    // still answers `functions`, and a bare name is what this panel showed for its whole first life.
+    const docs = schema.functionDocs?.length
+      ? schema.functionDocs
+      : (schema.functions ?? []).map((name) => ({ name, group: 'functions', call: name + '()', about: '', eg: [] }));
+    const verbs = docs.map((entry) => ({ ...entry, kind: entry.group, write: entry.name + '()' }));
+
+    const detail = h('div', { class: 'detail' });
+    const list = h('div', { class: 'list' });
+    const chips = [];
+
+    /**
+     * What one name means, on the right — and what it *does*, asked of the server rather than written
+     * down here.
+     *
+     * The examples are run against this build, through the same route the bar's own `Run` uses, so an
+     * example is never a claim about behaviour that has since moved. It is also why they are written
+     * with literal arguments: this fires the moment a chip is clicked, and an example reaching for
+     * `body` would answer null and read as the function being broken.
+     */
+    const show = (entry, button) => {
+      chips.forEach((one) => one.button.classList.toggle('on', one.button === button));
+      // Filtered, because this is `append` and not `h`: a bare null handed to the DOM is the string
+      // "null" printed where the signature would have been.
+      clear(detail).append(...[
+        h('div', { class: 'name' }, entry.name),
+        h('div', { class: 'kind' }, entry.kind ?? ''),
+        // A path is its own signature, so it is not written out twice.
+        entry.call && entry.call !== entry.name ? h('code', { class: 'call' }, entry.call) : null,
+        entry.about ? h('p', {}, ...prose(entry.about)) : null,
+      ].filter(Boolean));
+      if (entry.eg?.length) {
+        detail.append(h('span', { class: 'what' }, entry.eg.length > 1 ? 'examples' : 'example'));
+        for (const source of entry.eg) {
+          const answer = h('samp', {}, entry.run === false ? 'not run here — it reads the disk' : '…');
+          detail.append(
+            h('button', {
+              class: 'quiet tiny eg',
+              type: 'button',
+              title: 'put this in the bar',
+              onclick: () => { insert(source); closeDialog(); },
+            }, h('code', {}, source), answer),
+          );
+          if (entry.run === false) continue;
+          ask(source).then(
+            (result) => {
+              // On one line. The route indents its text for the bar's own result box, which is a
+              // panel-wide `pre`; this is a caption under a line of code in a 340px column, and
+              // `first(state.customers)` across twelve indented lines would bury the example it is
+              // explaining. Still `text` rather than the parsed value — a decimal that lost its
+              // scale on the way through would be the wrong lesson in the worst place for it.
+              answer.textContent = result.ok
+                ? String(result.text ?? JSON.stringify(result.value)).replace(/\s+/g, ' ').trim()
+                : result.error;
+              answer.className = result.ok ? '' : 'bad';
+            },
+            (e) => { answer.textContent = e.message; answer.className = 'bad'; },
+          );
+        }
+      }
+      detail.append(h('button', { class: 'put', type: 'button', onclick: () => { insert(entry.write); closeDialog(); } }, 'Insert ' + entry.write));
+    };
+
+    /** A fold. Open by default — the panel is a reference, and a reference that starts closed is a
+     *  list of headings. `hunt` below is what closes the ones you are not looking at. */
+    const fold = (what, count, ...body) => {
+      const summary = h('summary', {}, what, count === null ? null : h('small', {}, count));
+      return h('details', { open: true }, summary, ...body);
+    };
+
+    const chipsFor = (entries) => {
+      const row = h('div', { class: 'chips' });
+      for (const entry of entries) {
+        const button = h('button', {
+          class: 'quiet tiny',
+          type: 'button',
+          title: entry.about || '',
+          onclick: () => show(entry, button),
+        }, entry.name);
+        chips.push({ button, text: (entry.name + ' ' + (entry.about ?? '')).toLowerCase() });
+        row.append(button);
+      }
+      return row;
+    };
+
+    // One fold per group of the vocabulary, in the order lib/functions.mjs is written in rather than
+    // alphabetically: `cents` and `amount` are one idea and belong next to each other, which is the
+    // whole reason a flat list of ninety-nine was hard to read.
+    const groups = [];
+    for (const entry of verbs) {
+      const found = groups.find((one) => one.name === entry.kind);
+      if (found) found.entries.push(entry);
+      else groups.push({ name: entry.kind, entries: [entry] });
+    }
+
+    const nothing = h('div', { class: 'nothing', hidden: true }, 'No name here matches that.');
+    const folds = [
+      scoped.length ? fold('in scope', scoped.length, chipsFor(scoped)) : null,
+      data.length ? fold('data', data.length, chipsFor(data)) : null,
+      // Not a list of names at all: pickers that write a lookup, and the lookup written out under
+      // them as they go. First in the old strip, and last here — a fold is cheap to reach past, and
+      // what somebody opens this panel for nine times in ten is a name.
+      sources.length ? fold('build a lookup', null, sourceRow(sources, options, insert)) : null,
+      fold('functions', verbs.length, ...groups.map((one) => fold(one.name, one.entries.length, chipsFor(one.entries)))),
+    ].filter(Boolean);
+
+    /** Whether anything under here survived the search — asked of the DOM, so a fold does not have to
+     *  be told which chips are its own. */
+    const alive = (element) => [...element.querySelectorAll('.chips button')].some((button) => !button.hidden);
+
+    const hunt = h('input', {
+      class: 'mono',
+      type: 'search',
+      placeholder: 'find a name',
+      // Ninety-nine of them: the fastest way to the one you half-remember is to type three letters of
+      // it. The description is matched too, so `money` finds `cents` — which is the case where you do
+      // not know the name at all and are looking for it by what it is for.
+      oninput: (event) => {
+        const wanted = event.target.value.trim().toLowerCase();
+        for (const chip of chips) chip.button.hidden = wanted !== '' && !chip.text.includes(wanted);
+        for (const section of folds) {
+          // The lookup builder has no names in it, so a search has nothing to say about it either way.
+          if (!section.querySelector('.chips')) { section.hidden = wanted !== ''; continue; }
+          section.hidden = wanted !== '' && !alive(section);
+          for (const inner of section.querySelectorAll('details')) inner.hidden = wanted !== '' && !alive(inner);
+          if (wanted !== '') {
+            section.open = true;
+            section.querySelectorAll('details').forEach((inner) => { inner.open = true; });
+          }
+        }
+        nothing.hidden = folds.some((section) => !section.hidden);
+      },
+    });
+
+    list.append(h('div', { class: 'hunt' }, hunt), ...folds, nothing);
+    clear(detail).append(h('p', {}, 'Pick a name for what it is, what it takes and an example run against this server. Clicking an example puts it in the bar.'));
+    return h('div', { class: 'vocab' }, list, detail);
   }
 
   /** A single expression, with a button that runs it against the live world, and a list of the names
@@ -2507,6 +2715,27 @@
       onChange(input.value);
     };
 
+    /**
+     * One expression, run in this bar's own scope. `Run` and every example in the names panel go
+     * through here, so what an example demonstrates is what the bar beside it would answer.
+     */
+    const ask = (source) =>
+      api('POST', '/__admin/config/expression', {
+        expression: source,
+        service: options.service ?? null,
+        body: options.sampleBody ?? {},
+        // The two a channel needs and an endpoint has no use for: the answers the form gave, and the
+        // key that puts `i`, `n`, `count` and `seed` in scope on the far side. Left off everywhere
+        // else, so the `values()` *function* still works in a service's expressions — see the route
+        // for why that distinction had to be made at all.
+        //
+        // Read *now* rather than when the bar was built, and it has to be: the answers arrive from a
+        // preview that had not finished — or had not been asked for — at the moment this control was
+        // drawn, and a value captured then is `{}` for the whole life of the panel.
+        ...(answersNow() ? { values: answersNow() } : {}),
+        ...(options.channel ? { channel: options.channel } : {}),
+      });
+
     const run = h(
       'button',
       {
@@ -2515,21 +2744,7 @@
         onclick: async () => {
           if (!input.value.trim()) return;
           try {
-            const result = await api('POST', '/__admin/config/expression', {
-              expression: input.value,
-              service: options.service ?? null,
-              body: options.sampleBody ?? {},
-              // The two a channel needs and an endpoint has no use for: the answers the form gave,
-              // and the key that puts `i`, `n`, `count` and `seed` in scope on the far side. Left off
-              // everywhere else, so the `values()` *function* still works in a service's expressions
-              // — see the route for why that distinction had to be made at all.
-              //
-              // Read *now* rather than when the bar was built, and it has to be: the answers arrive
-              // from a preview that had not finished — or had not been asked for — at the moment this
-              // control was drawn, and a value captured then is `{}` for the whole life of the panel.
-              ...(answersNow() ? { values: answersNow() } : {}),
-              ...(options.channel ? { channel: options.channel } : {}),
-            });
+            const result = await ask(input.value);
             // `text` rather than the parsed value: see the route. A marked decimal has already lost
             // its scale by the time `result.value` is a number in this page — and the indenting is
             // the route's too, for the same reason, so the fallback here indents to match.
@@ -2551,20 +2766,19 @@
       'Run',
     );
 
-    // Built on the first press rather than with the bar: a rules card is five of these bars, and
-    // ninety function chips apiece is DOM nobody has asked to see.
-    let panel = null;
+    // In a dialog rather than under the bar, and built fresh on every press. Inline, the reference
+    // pushed the answer it was supposed to explain off the bottom of a panel that is five of these
+    // bars deep — and a rules card would have carried five copies of a ninety-nine-name list around
+    // whether anybody opened them or not.
     const names = h(
       'button',
       {
         class: 'quiet tiny',
         type: 'button',
         title: 'the names this expression can read',
-        onclick: () => {
-          if (!panel) field.append((panel = nameList(options, insert)));
-          else panel.hidden = !panel.hidden;
-          names.classList.toggle('on', !panel.hidden);
-        },
+        onclick: () => openDialog('What this expression can read', nameList(options, insert, ask), [
+          h('button', { class: 'quiet', type: 'button', onclick: () => closeDialog() }, 'Close'),
+        ], 'wide'),
       },
       'Names',
     );
@@ -7813,8 +8027,11 @@
 
   const dialog = $('dialog');
 
-  function openDialog(title, body, buttons) {
+  function openDialog(title, body, buttons, className) {
     $('dialog-title').textContent = title;
+    // Set every time, including back to nothing: a confirm opening after the vocabulary would
+    // otherwise inherit its two-pane geometry and draw one sentence across a thousand pixels.
+    dialog.className = className ?? '';
     clear($('dialog-body')).append(body);
     clear($('dialog-foot')).append(...buttons);
     dialog.showModal();

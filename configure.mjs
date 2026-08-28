@@ -22,8 +22,8 @@ import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
 import { checkEncoding, deliver } from './lib/channels.mjs';
 import { catalogue } from './lib/behaviors.mjs';
 import { inventorCatalogue } from './lib/invent.mjs';
-import { lazyFunctions, render, roots, run } from './lib/expr.mjs';
-import { standardFunctions } from './lib/functions.mjs';
+import { lazyCatalogue, lazyFunctions, render, roots, run } from './lib/expr.mjs';
+import { functionCatalogue, standardFunctions } from './lib/functions.mjs';
 import { encodeJson, marked } from './lib/money.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
 import { FORMATS, FRAMINGS, IMPLIED_FRAMINGS, KEY_FORMATS, SCHEMA_FORMATS } from './lib/serde.mjs';
@@ -180,6 +180,16 @@ const schema = () =>
     // the rest live in lib/expr.mjs because they evaluate their second argument once per element, and
     // listing only `standardFunctions` here left them out of the vocabulary entirely.
     functions: [...Object.keys(standardFunctions), ...lazyFunctions].sort(),
+    // The same list again, with what each name is for, what it takes, and an example that runs.
+    // Both halves, joined here the way the names above are — see `functionCatalogue` in
+    // lib/functions.mjs for why the prose sits beside the implementations and not in the browser.
+    //
+    // Unsorted, and that is the difference between the two lines. `functions` is a flat set to check
+    // a name against, so alphabetical is the only order it could want; this one is read by a person,
+    // and the order it is written in is `identity, time, text, numbers, money…` — which is an
+    // argument about what the vocabulary is for. Sorting it would file `cents` between `ceil` and
+    // `chance` and lose the only thing the grouping was carrying.
+    functionDocs: [...functionCatalogue(), ...lazyCatalogue()],
     behaviors: catalogue(),
     // What the core's fields hold when nobody has said otherwise, so the designer can show the
     // default in a blanked field as its placeholder rather than writing the string down twice.
