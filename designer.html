@@ -566,6 +566,13 @@
   /* Ninety functions is a reference, not a menu: the one group that can be that long is the only one
      that scrolls, so the two that answer "then what is it called" stay whole above it. */
   .names > div.long { max-height: 104px; overflow-y: auto; align-content: start; }
+  /* The one group in there that is not a list of names: pickers that write a lookup, and the lookup
+     written out under them as they go. Same argument `matchBox` makes one lane over — the fastest way
+     to learn this language is to watch a sentence of it being written for you. */
+  .names > div.src { display: grid; gap: 7px; }
+  .names .inline { margin-bottom: 0; }
+  .names .src .inline > label.field { flex: 1 1 132px; min-width: 0; }
+  .names .src .said { font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--faint); word-break: break-word; }
   input, select, textarea {
     font: inherit;
     font-size: 12.5px;
@@ -2302,6 +2309,113 @@
   }
 
   /**
+   * What a source row can be asked for, and how the language spells each one.
+   *
+   * Narrow first, then take: `filter` on the inside, the shape on the outside. `the first one` is the
+   * one exception, because the language has a word for a narrowed first — `find` — and a different
+   * one for an unnarrowed first, and writing `first(filter(…))` in the panel built to teach this
+   * language would be teaching the long way round.
+   */
+  const SOURCE_WANTS = {
+    all: { label: 'all of them', write: (path, pred) => (pred ? `filter(${path}, ${pred})` : path) },
+    one: { label: 'one at random', write: (path, pred) => `pick(${pred ? `filter(${path}, ${pred})` : path})` },
+    first: { label: 'the first one', write: (path, pred) => (pred ? `find(${path}, ${pred})` : `first(${path})`) },
+    many: { label: 'how many', write: (path, pred) => `len(${pred ? `filter(${path}, ${pred})` : path})` },
+  };
+
+  /**
+   * The first line of a lookup, composed rather than remembered.
+   *
+   * `services.directory.customers` is a name the list below can now find. The sentence a document
+   * actually opens with is `pick(filter(services.directory.customers, it.profile == values.buyer))`,
+   * and nothing in this page ever said that those pieces exist or which order they go in. So: a
+   * collection, what you want out of it, one condition — written out in front of you as you pick, and
+   * put in the box when you ask for it.
+   *
+   * **Deliberately the first line, and not a query builder.** The payload this was built against goes
+   * on to do things no picker will ever reach: ternaries, `merge(pick([…]), { iban: iban('DE') })`,
+   * `chance(0.6)`, a key that renders empty on purpose. A builder that owned the whole expression
+   * would spend most of its life unable to describe what is in the box.
+   *
+   * That is the same bargain `matchBox` makes on the other lane, settled a cheaper way. A table there
+   * may own its expression *because* it can read one back — `readMatch`, and null when it cannot —
+   * since it replaces the text box while it is up. This one never replaces anything: the box is still
+   * there, still says what will be sent, and is still the thing you edit. A composer that only ever
+   * writes forwards needs no reader to stay honest.
+   *
+   * The vocabulary is the other lane's, not a second copy of it: `matchCompareText` writes the
+   * condition, so `the same as` here and `the same as` in a rule's table are the identical `same(…)`.
+   */
+  function sourceRow(sources, options, insert) {
+    // The answer this channel's own form already has, where there is one — `values.city` for a `city`
+    // — and an empty string where there is not, which reads as the blank it is instead of as a name
+    // that was never going to resolve. A service's lane gets `body.<field>`, which is what
+    // `blankMatch` fills its own rows with for the same reason.
+    const answers = options.channel
+      ? ((state.config.channels ?? []).find((entry) => entry.key === options.channel)?.fields ?? [])
+      : null;
+    const against = (field) => (answers ? (answers.some((entry) => entry.name === field) ? 'values.' + field : '""') : 'body.' + field);
+
+    const chosen = { path: sources[0].path, want: 'all', field: '', compare: 'same', request: '' };
+    const controls = h('div', { class: 'inline' });
+    const said = h('code', { class: 'said' });
+    const from = () => sources.find((entry) => entry.path === chosen.path) ?? sources[0];
+    // `matchCompareText` reads `field`, `compare` and `request` off a row, which is three of these.
+    const writing = () => SOURCE_WANTS[chosen.want].write(from().path, chosen.field ? matchCompareText(chosen) : null);
+    const say = () => { said.textContent = writing(); };
+
+    // Rebuilt when the *set* of controls changes and not otherwise, for the reason `matchBox` gives:
+    // a redraw on every keystroke in `Against` would take the caret with it.
+    const draw = () => {
+      clear(controls).append(
+        picker('Searching', chosen.path, sources.map((entry) => ({ value: entry.path, label: entry.label })), (value) => {
+          chosen.path = value;
+          // A field of the collection you have left is not a field of the one you have arrived at.
+          chosen.field = '';
+          draw();
+        }),
+        picker('Wanted', chosen.want, Object.entries(SOURCE_WANTS).map(([value, entry]) => ({ value, label: entry.label })), (value) => { chosen.want = value; say(); }),
+        picker('Record field', chosen.field, [{ value: '', label: 'every record' }, ...matchFields(from().collection)], (value) => {
+          chosen.field = value;
+          chosen.request = value ? against(value) : '';
+          draw();
+        }),
+        ...(chosen.field
+          ? [
+              picker('Compares', chosen.compare, Object.entries(MATCH_COMPARES).map(([value, entry]) => ({ value, label: entry.label })), (value) => { chosen.compare = value; say(); }),
+              h(
+                'label',
+                { class: 'field' },
+                'Against',
+                h('input', { class: 'mono', value: chosen.request, oninput: (event) => { chosen.request = event.target.value; say(); } }),
+              ),
+            ]
+          : []),
+      );
+      say();
+    };
+    draw();
+
+    return h(
+      'div',
+      { class: 'src' },
+      h('span', { class: 'what' }, 'a lookup, built'),
+      controls,
+      h(
+        'div',
+        { class: 'inline' },
+        h('button', {
+          class: 'quiet tiny',
+          type: 'button',
+          title: 'at the cursor, over the selection — the box stays yours',
+          onclick: () => insert(writing()),
+        }, 'Insert'),
+        said,
+      ),
+    );
+  }
+
+  /**
    * What a name in this bar can be — the scope it runs in, the state it can reach, the vocabulary.
    *
    * `service.directory.customers` — singular — now says why it read null (see the route), and the
@@ -2327,17 +2441,23 @@
     // as the rosters, and are the settings a document most often bends around. A key some run has
     // added since is not offered, because the document is what this page knows.
     const paths = [];
+    const sources = [];
     const put = (path, hint) => { if (!paths.some((entry) => entry.path === path)) paths.push({ path, hint }); };
     for (const service of state.config.services ?? []) {
       const mine = options.service === service.key;
       for (const collection of service.collections ?? []) {
         const at = collection.at ?? collection.key;
         if (!at) continue;
+        const named = collection.label ?? collection.key;
         // A service's own state has two names, and inside its own endpoints the short one is the one
         // to write: `state.customers` names no service, so it keeps meaning this one after the card is
         // renamed. That lane is offered the short form and not the long form of the same thing.
-        if (mine) put(`state.${at}`, `${collection.label ?? collection.key} — this service's own`);
-        else put(`services.${service.key}.${at}`, `${service.name} — ${collection.label ?? collection.key}`);
+        const path = mine ? `state.${at}` : `services.${service.key}.${at}`;
+        put(path, mine ? `${named} — this service's own` : `${service.name} — ${named}`);
+        // Collections only, and only for the row that composes: a scalar sitting in a seed —
+        // `defaultBalance`, `provisionUnknownAccounts` — is a name to read, not a list to look
+        // something up in, and `filter` of one would be a sentence about nothing.
+        sources.push({ path, label: `${service.name} \u00b7 ${named}`, collection });
       }
       for (const key of Object.keys(service.seed ?? {})) {
         if (mine) put(`state.${key}`, 'from this service’s seed');
@@ -2348,6 +2468,10 @@
     return h(
       'div',
       { class: 'names' },
+      // First, because it is the only one that answers "what do I write" rather than "what is it
+      // called", and somebody who opened this panel at all has usually not got as far as the second
+      // question. Absent when there are no collections to look in, which is a config with no world.
+      sources.length ? sourceRow(sources, options, insert) : null,
       group('in scope', ((options.channel ? schema.channelScope : schema.scope) ?? []).map((entry) => chip(entry.name, entry.hint))),
       group('the world', paths.map((entry) => chip(entry.path, entry.hint))),
       // With their parens, and the cursor left between them: what you type next is the argument.
@@ -5686,15 +5810,26 @@
   /**
    * Why the form cannot stand in for the JSON, when it cannot — and nothing when it can.
    *
-   * Three answers, and each of them is a real collection somebody has written rather than a defensive
+   * Four answers, and each of them is a real collection somebody has written rather than a defensive
    * check. The mode strip shows the reason where the form would have been, because "the Form button
    * does nothing" is the version of this that wastes an afternoon.
+   *
+   * The reason has to name the way out as well as the way in, which is what read-only broke: the
+   * collection tab drops the fields table on a read-only collection — there is no add form for it
+   * to describe — so "add them on the collection tab" was sending somebody to a tab that had
+   * removed the thing it was sending them for. Read-only is where a seed matters most, since a table
+   * nothing has written to yet is empty until the app gets around to it, so the answer is the JSON
+   * mode standing right beside the button, not a fix to be made elsewhere first.
    */
   function seedFormBlocked(service, collection) {
     if (collection.value) {
       return 'These records are shaped by an expression rather than by the fields, so a form built out of the fields would be describing something else.';
     }
-    if (!collection.fields.length) return 'No fields are declared yet, so there is no form to build one out of. Add them on the collection tab.';
+    if (!collection.fields.length) {
+      return collection.readOnly
+        ? 'Read-only, so the collection tab declares no fields and there is nothing to build a form out of. Write the records as JSON — a seed is what puts anything in a table the app writes to.'
+        : 'No fields are declared yet, so there is no form to build one out of. Add them on the collection tab.';
+    }
     if (seedRecords(service, collection).some((row) => !row.value || typeof row.value !== 'object' || Array.isArray(row.value))) {
       return 'Something in here is not an object of fields — a bare string or a list — and a form would not be able to show it.';
     }
