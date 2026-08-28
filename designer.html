@@ -5537,10 +5537,10 @@
     const derivedColumns =
       collection.readOnly || !collection.fields.length ? null : collection.fields.map((one) => one.name).slice(0, 5).join(', ');
     const columnsHint = collection.readOnly
-      ? 'what the table shows. Read-only, so there is no add form to take them from \u2014 name them here.'
+      ? 'what the table shows. Read-only, so there is no add form to take them from: blank falls back to the first five keys of whatever record turns up first, and naming them here is the only way to choose.'
       : collection.fields.length > 5
-        ? 'what the table shows. Blank shows the first five fields; name them here to show the rest.'
-        : 'what the table shows; blank uses the fields';
+        ? 'what the table shows. Blank shows the first five fields; name them here to reach the ones past the cap, or to put them in another order.'
+        : 'what the table shows; blank uses the fields. Name them here to reorder them, or to leave one out.';
 
     /** The one control that decides whether there is a form at all, so it stands with the form and
      *  not between two expression boxes that have nothing to do with it. */
@@ -5594,13 +5594,13 @@
           expression('Mint an id with', collection.newId ?? '', (value) => { collection.newId = value || null; commit(false); }, {
             service: service.key,
             placeholder: 'derived("' + service.key + '", values.lastName)',
-            hint: 'used when a record is added without one. A derived id is the same on every run; a random one is not.',
+            hint: 'used only when a record arrives without one \u2014 a form or a seed that names an id wins. Blank mints a random uuid, which nothing written down in advance can point at. A derived id comes out the same on every run, so a reference to it survives a reset.',
           }),
           // `The record itself` read like the box the record goes in, which is why its hint had to
           // open by taking the label back. The name says when to reach for it instead.
           jsonArea('The record, when it is not the answers', collection.value, (value) => { collection.value = value; commit(false); }, {
             rows: 2,
-            hint: 'leave blank and a record is the form\'s answers. Set it when a record is not an object of fields \u2014 a list of labels, say.',
+            hint: 'leave blank and a record is the form\'s answers, an object of fields \u2014 almost always what you want. Set it when a record is not an object at all: a list of bare labels, a number, a nesting the inputs do not map onto. The answers are still here to build it from.',
           }),
         ),
       ]),
