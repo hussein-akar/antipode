@@ -28,7 +28,9 @@ curl -X POST localhost:8090/__admin/config/presets/starter/apply
 Then build your own, which is the point of the thing. Every system your service calls is already
 written down in its own repository — in the Feign interfaces, the `WebClient` call sites and the
 `${…base-url}` each of them resolves against — and a skill reads them out and writes the document.
-See [generating one from the service's source](#a-config-from-your-service).
+**That is the way in to reach for first**, and it is not tied to one assistant: the skill is plain
+Markdown any coding agent can follow. See
+[generating one from the service's source](#a-config-from-your-service).
 
 A product that needs more than an answer ships a **behaviour pack** from its own repository and
 mounts it in — a directory under `behaviors/` with an `index.mjs` and, usually, a `preset.json`
@@ -227,11 +229,13 @@ theirs; see `.gitignore`.
 
 ## A config from your service
 
-The first config is the tedious one, and it is already written down in your service's own repository:
-the Feign interfaces, the `WebClient` and `RestTemplate` call sites, the `${…base-url}` each of them
-resolves against, and — for the other direction — the OpenAPI document of everything your service
-publishes. `skill/antipode-config/SKILL.md` is a Claude Code skill that reads all of it and writes
-the document.
+**Approach A, and the recommended one: let an agent read the source.** The first config is the
+tedious one, and it is already written down in your service's own repository: the Feign interfaces,
+the `WebClient` and `RestTemplate` call sites, the `${…base-url}` each of them resolves against,
+and — for the other direction — the OpenAPI document of everything your service publishes.
+`skill/antipode-config/SKILL.md` reads all of it and writes the document. The two ways of writing
+the same file by hand — [the designer and the file itself](#configuring-a-world) — are approaches B
+and C, and they are what you *edit* with afterwards rather than what you start from.
 
 Three things have to be true, and nothing else: Antipode is running, the skill is in your service's
 repository, you run it there.
@@ -256,12 +260,30 @@ One file is the whole install. The worked examples it reads before writing anyth
 server — `GET /__admin/skill/examples` — for the same reason it fetches the schema: what it reads
 comes from the build it is talking to, so there is no second copy to fall behind this one.
 
+**That path is the only Claude-specific thing about it.** What is in the file is a procedure:
+tables of what to grep for, the shape of the document, the traps, and `curl` calls against a running
+Antipode. It names no vendor, no tool call and no SDK, so any coding agent that can read a file,
+search a repository and run a shell command has everything it needs. Save it where yours looks:
+
+| | |
+|---|---|
+| Claude Code | `.claude/skills/antipode-config/SKILL.md`, then `/antipode-config` |
+| Gemini CLI | `GEMINI.md`, or a file beside it that `GEMINI.md` `@`-imports |
+| Cursor | `.cursor/rules/antipode-config.mdc` |
+| anything that reads an `AGENTS.md` | there, or a file it points at |
+| anything else | any path you like, and say *follow `antipode-config.md` in this repository* |
+
+The YAML header at the top — `name` and `description` — is how Claude Code decides when to offer the
+skill without being asked. Everywhere else it is two lines of text at the top of a Markdown file:
+harmless to leave, safe to delete.
+
 ### 3. Run it there
 
-Start Claude Code in that repository and invoke `/antipode-config`. It asks three things, and they
-are the only judgement calls: **which module** is the service under test, **which port** Antipode is
-on, and **which operations** from your OpenAPI document should become inbound channels — it lists
-them rather than importing all sixty.
+Start your agent in that repository and invoke `/antipode-config` — or, where there are no slash
+commands, tell it to follow the file by name. It asks three things, and they are the only judgement
+calls: **which module** is the service under test, **which port** Antipode is on, and **which
+operations** from your OpenAPI document should become inbound channels — it lists them rather than
+importing all sixty.
 
 It fetches `GET /__admin/config/schema` for itself, which is the live list of mutation ops, field
 types, inventors and expression functions for that build, so the skill and the server cannot drift
@@ -283,7 +305,7 @@ change leaves it behind for good.
 
 A committed config is inert until something reads it, and which of these you want is the question the
 next person on the team asks. The repo convention beats any default — a `compose.yaml` that mounts a
-directory, or a `CLAUDE.md` that names one:
+directory, or a `CLAUDE.md`/`AGENTS.md` that names one:
 
 | | |
 |---|---|
@@ -394,11 +416,12 @@ or an object store somewhere else says so in the document.
 
 ## Configuring a world
 
-There are two ways in and they write the same file. **The designer** (`/__admin/designer`) is a
-canvas: drag a card out of the palette onto the right-hand lane and it is a system your service
-calls, onto the left and it is something that calls your service. Click it to name it, give it
-endpoints, declare the records it holds and seed them on the collection's own **Seed** tab. `⌘S`
-saves. Nothing is written to disk until you do, every save
+**Approaches B and C**, after [reading it out of the source](#a-config-from-your-service) — and all
+three write the same file, so what one produces the other two edit. **The designer**
+(`/__admin/designer`) is a canvas: drag a card out of the palette onto the right-hand lane and it is
+a system your service calls, onto the left and it is something that calls your service. Click it to
+name it, give it endpoints, declare the records it holds and seed them on the collection's own
+**Seed** tab. `⌘S` saves. Nothing is written to disk until you do, every save
 keeps the document it replaced under `config/history/`, and the routes are live on the next request —
 only a **port** change needs the server to rebind, which it offers to do without restarting the
 process.

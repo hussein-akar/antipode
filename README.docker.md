@@ -62,16 +62,12 @@ with `--user "$(id -u):$(id -g)"`.
 
 Nobody writes the JSON by hand. Two ways, and both write the same document.
 
-### Option A — the designer
+### Option A (recommended) — have an agent read it out of your service
 
-<http://localhost:8090/__admin/designer>. Drag the map together: the systems, their endpoints, the
-state each starts with, the channels that call you. It saves into the `config/` you mounted.
-
-### Option B — read it out of your service
-
-The container carries a Claude Code skill that writes the document from your service's own source: the
-Feign / `WebClient` call sites and the `${…base-url}` each resolves against for the systems you call,
-and your OpenAPI document for the channels that call you.
+**This is the one to start with.** The container carries a skill that writes the document from your
+service's own source: the Feign / `WebClient` call sites and the `${…base-url}` each resolves
+against for the systems you call, and your OpenAPI document for the channels that call you. It is
+already written down; nobody should be typing it a second time.
 
 ```bash
 cd ~/code/your-service
@@ -83,6 +79,19 @@ Then invoke `/antipode-config` in that repository. It asks three things — whic
 under test, which port Antipode is on, and which of your published operations become inbound channels
 — and writes a file for you to read and commit. Loading it into a running instance is a separate act,
 and deliberately not its job.
+
+**The path above is the only Claude-specific thing about it.** The file itself is plain Markdown —
+a procedure, tables of what to grep for, and `curl` calls against this container. It names no
+vendor, no tool call and no SDK, so any coding agent that can read a file, search a repository and
+run a shell command can follow it. Save it where yours looks: `GEMINI.md` (or a file it `@`-imports)
+for Gemini CLI, `.cursor/rules/antipode-config.mdc` for Cursor, `AGENTS.md` for anything that reads
+one — or any path at all, and tell it *follow `antipode-config.md` in this repository*.
+
+### Option B — the designer
+
+<http://localhost:8090/__admin/designer>. Drag the map together: the systems, their endpoints, the
+state each starts with, the channels that call you. It saves into the `config/` you mounted. This is
+also where you *edit* what Option A generated, which is the usual order.
 
 ## 4. Networking
 

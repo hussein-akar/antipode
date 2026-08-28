@@ -17,6 +17,10 @@ Two directions, and they come from different places:
 
 Run this **in the service's repository**, not in Antipode's. The output is one file the team commits.
 
+Nothing below is tied to one assistant. It asks for a file to be read, a repository to be searched
+and `curl` to be run, and names no tool beyond that — any agent that can do those three things can
+follow it end to end.
+
 ## Before you start
 
 1. Confirm you are in the service repo: a `build.gradle.kts` / `pom.xml` and `src/main/kotlin|java`.
@@ -32,7 +36,8 @@ Run this **in the service's repository**, not in Antipode's. The output is one f
    the shape; the server carries the vocabulary. Where the two disagree on a *fact* rather than a name,
    say so rather than silently picking one — that is a bug in whichever is wrong.
 3. Decide where the output goes, and check the repo for an existing convention first: a `compose.yaml`
-   that mounts a directory into Antipode, or a `CLAUDE.md`/README that names one, beats any default.
+   that mounts a directory into Antipode, or a `CLAUDE.md`/`AGENTS.md`/README that names one, beats
+   any default.
    Absent that, `antipode/antipode.json` in the repo root.
 
    Then say **how the file gets loaded**, because a committed config is inert until something reads it,
