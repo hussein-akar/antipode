@@ -4,6 +4,9 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "description": "A stateful stand-in for every external system your service calls, and for the channels that call it. Configured, not compiled: see config/antipode.json and /__admin/designer. No dependencies on purpose — see README.md.",
   "scripts": {
     "start": "node server.mjs",

@@ -1,8 +1,13 @@
-# Build the image, prove it answers, then publish it.
+# Run the tests, build the image, prove it answers, then publish it.
 #
-# The smoke test is the point of the first job. A mock server that builds but boots into a broken
-# config is an image somebody pulls into their compose and debugs for an hour, so nothing is pushed
-# until a container made from it has served a real request.
+# Two gates, and they check different things. The **suite** is every wire format and every rule this
+# server holds by hand — a Kafka record batch, Avro binary, a SigV4 signature, the expression
+# language — none of which is checked by the thing booting. The **smoke test** is the opposite: it
+# says nothing about correctness and everything about the image, because a mock server that builds
+# and boots into a broken config is one somebody pulls into their compose and debugs for an hour.
+#
+# Both gate `publish`, and neither gates the other: they run side by side so a pull request gets both
+# answers at once, rather than learning about the image only after the suite has gone green.
 
 name: image
 
@@ -17,6 +22,37 @@ env:
   IMAGE: husseinakar/antipode
 
 jobs:
+  # The suite, on every version somebody might run this on.
+  #
+  # There is no `npm ci` here and there never will be: this server has no dependencies, which is the
+  # whole argument of the repository and is also why the matrix is cheap. A checkout and a Node is
+  # the entire setup.
+  #
+  # Three versions rather than one, because the floor and the ceiling fail differently. **22** is
+  # what the image ships (`node:22-alpine`), so it is the one that has to pass — a green suite on a
+  # newer Node while the published container is broken is the worst outcome available here. The two
+  # above it are the forward signal: `node --test`'s reporter and the odd standard-library edge move
+  # between majors, and finding that out on somebody's laptop is finding out late.
+  #
+  # `fail-fast: false` on purpose. When one version goes red the first thing worth knowing is whether
+  # the others did too — one red is a version problem, three is a bug — and a cancelled matrix
+  # answers neither.
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24', '26']
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: node --test
+        run: npm test
+
   # One architecture, loaded into the runner's daemon, because you cannot `docker run` a multi-arch
   # manifest. This is the gate; the matrix build below is the artefact.
   build:
@@ -59,7 +95,9 @@ jobs:
         run: docker logs antipode
 
   publish:
-    needs: build
+    # Both gates. The image being publishable says nothing about whether the code in it is right, and
+    # a release is the one moment where that distinction stops being academic.
+    needs: [test, build]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # The last step writes a tag back. Nothing else here needs more than the default read.
