@@ -1343,9 +1343,9 @@
      ink colour rather than the ok green — the green says the expression ran, and the label says it. */
   .reading > pre.out { margin-top: 4px; color: var(--ink); }
   .reading > .why { display: block; margin-top: 4px; font-weight: 400; color: var(--muted); }
-  /* The one reading that is not an answer: a name this scope does not have. `Result:` and the line
-     under the box both take the warn colour, and the value keeps the ink — `null` is a perfectly good
-     answer to a great many expressions, so the colour is the whole of what separates the two. */
+  /* The one reading that is not an answer: a name this scope does not have. The line under the box
+     takes the warn colour and the value keeps the ink — `null` is a perfectly good answer to a great
+     many expressions, so the sentence saying why this one is not is the thing to colour. */
   .reading.warn > .why { color: var(--warn); }
 
   .problems { display: grid; gap: 5px; margin-bottom: 10px; }
