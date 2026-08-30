@@ -2694,7 +2694,7 @@
     });
 
     list.append(h('div', { class: 'hunt' }, hunt), ...folds, nothing);
-    clear(detail).append(h('p', {}, 'Pick a name for what it is, what it takes and an example run against this server. Clicking an example puts it in the bar.'));
+    clear(detail).append(h('p', {}, 'Pick a name or a function for what it is, what it takes and an example run against this server. Clicking an example puts it in the bar.'));
     return h('div', { class: 'vocab' }, list, detail);
   }
 
@@ -2786,12 +2786,12 @@
       {
         class: 'quiet tiny',
         type: 'button',
-        title: 'the names this expression can read',
-        onclick: () => openDialog('What this expression can read', nameList(options, insert, ask), [
+        title: 'what you can write here — names, functions, lookups',
+        onclick: () => openDialog('What you can write here', nameList(options, insert, ask), [
           h('button', { class: 'quiet', type: 'button', onclick: () => closeDialog() }, 'Close'),
         ], 'wide'),
       },
-      'Names',
+      'Expressions',
     );
 
     const field = h('label', { class: 'field' }, label, h('div', { style: { display: 'flex', gap: '6px' } }, input, run, names), out);
