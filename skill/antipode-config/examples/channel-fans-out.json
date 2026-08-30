@@ -16,7 +16,7 @@
     {
       "key": "order-events",
       "name": "Order events",
-      "sub": "SNS · fan-out",
+      "sub": "fan-out",
       "enabled": true,
       "kind": "sns",
       "adhoc": false,

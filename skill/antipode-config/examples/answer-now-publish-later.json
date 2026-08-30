@@ -1,7 +1,7 @@
 {
   "key": "surcharges",
   "name": "Surcharges",
-  "sub": "fees → AMQP",
+  "sub": "surcharges.base-url",
   "enabled": true,
   "behavior": null,
   "layout": {

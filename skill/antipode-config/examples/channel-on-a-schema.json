@@ -96,7 +96,7 @@
     {
       "key": "queue-dispatch",
       "name": "Dispatch feed",
-      "sub": "Kafka · Avro · consignments",
+      "sub": "",
       "enabled": true,
       "kind": "kafka",
       "adhoc": false,

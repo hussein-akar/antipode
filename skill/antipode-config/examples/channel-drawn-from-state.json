@@ -11,7 +11,7 @@
     {
       "key": "ops-feed",
       "name": "Ops feed",
-      "sub": "Kafka · account operations",
+      "sub": "account operations",
       "enabled": true,
       "kind": "kafka",
       "adhoc": false,

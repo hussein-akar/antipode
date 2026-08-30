@@ -3,7 +3,7 @@
     {
       "key": "scan-upload",
       "name": "Scan upload",
-      "sub": "REST multipart · a file out of the store",
+      "sub": "a stored file",
       "enabled": true,
       "kind": "http",
       "adhoc": false,

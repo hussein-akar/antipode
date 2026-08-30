@@ -10,7 +10,7 @@
     {
       "key": "agent-upload",
       "name": "Agent upload",
-      "sub": "REST · presign, upload, register",
+      "sub": "presign, upload, register",
       "enabled": true,
       "kind": "http",
       "adhoc": false,

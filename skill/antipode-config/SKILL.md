@@ -1,6 +1,6 @@
 ---
 name: antipode-config
-description: Build an Antipode config from a Spring Boot service — read the outbound call sites to generate the systems the service calls, and import chosen operations from its OpenAPI document as inbound channels. Use when someone wants to stand up Antipode for their service, generate antipode.json, refresh it after the code changed, or add a channel for an endpoint their service publishes.
+description: Build an Antipode config from a Spring Boot service — read the outbound call sites to generate the systems the service calls, and read the service's own controllers, listeners and OpenAPI document — whichever of them it has — to generate the channels that call it. Use when someone wants to stand up Antipode for their service, generate antipode.json, refresh it after the code changed, or add a channel for an endpoint their service publishes.
 ---
 
 # An Antipode config, from the source
@@ -13,7 +13,7 @@ Two directions, and they come from different places:
 | | read from | becomes |
 |---|---|---|
 | **outbound** — what the service calls | Feign / `WebClient` / `RestTemplate` / `@HttpExchange` call sites, plus `application*.yml` | `services[].endpoints[]` |
-| **inbound** — what calls the service | the service's own OpenAPI document | `channels[]` |
+| **inbound** — what calls the service | the service's own `@RestController`s and listeners; its OpenAPI document when it has one | `channels[]` |
 
 Run this **in the service's repository**, not in Antipode's. The output is one file the team commits.
 
@@ -134,6 +134,34 @@ Six things in there are load-bearing and easy to get wrong:
   A delivery carrying something the service minted needs them; most channels have none. Phase 2.4 has
   the shape.
 
+### Names, and what the card already says
+
+Every `name` and `sub` you write lands on a card 214 pixels wide — 280 for a system — beside a tag
+the console fills in for you. Both surfaces measure the text and **clip what does not fit**, so a long name is not a fuller
+description — it is a truncated one, with the rest of it hidden in a tooltip nobody hovers.
+
+- **`name` is two or three words, in the domain's own language, saying what happens.** `Place an
+  order`. `Order feed`. `Ledger`. It is a label, not a sentence, and never a restatement of the
+  route — `Place an order`, not `Create a new order via POST /api/orders`.
+- **`sub` is a short clarifier, or nothing at all.** Three or four words that tell this card apart
+  from the one under it — `bulk, up to 50`, `after settlement`, `two-day retry` — and nothing else.
+  Most channels have nothing to say here, and saying nothing is the right answer.
+- **Never the transport.** The card already carries a tag with the kind on it, spelled the way a
+  person says it: **HTTP**, **Kafka**, **RabbitMQ**, **SQS**, **SNS**. A `sub` of `Kafka · orders`
+  prints the word Kafka twice on one card. The same holds for a system: it is `Ledger`, not
+  `Ledger REST API` and not `Ledger (Feign client)`.
+- **Never the method, the path, the URL, the topic, the format or the schema.** The channel's own
+  panel already lists `method`, `url` and `sends` for an HTTP channel, and `transport`,
+  `topic`/`queue`, `key`, `body`, `schema` and `framed` for the rest. Anything copied up onto the card
+  is a second copy of a fact that can now go stale.
+- **An empty `sub` is better than a redundant one**, and it is not blank: the console falls back to the
+  kind label, and to `kafka · avro` once a message has a format — the one line on the map that can say
+  a message is not a JSON document, which is worth more than most sentences you would put there.
+
+The single exception is a **system's `sub`**, which is a breadcrumb of the property names that resolve
+to it (1.3) rather than a description of it. Property names only: no host, no client class, no
+transport word.
+
 ### Configs that already run
 
 Excerpts lifted verbatim out of a world that loads — one per shape you are likely to need, each with
@@ -174,11 +202,115 @@ Two keys this file does not otherwise cover, so you recognise them rather than i
 
 ---
 
+## Searching a repository you have not read
+
+Both phases begin the same way: this file names a Spring annotation, and you have to find every place
+the repository spells it. That search is where a generated config is usually wrong, and it is wrong by
+**omission** — a second client nobody grepped for, a listener under the first one, half a path that
+lives in another file. None of those look like failures. They look like a smaller service.
+
+**Read the build file first.** `build.gradle.kts`, `build.gradle`, `pom.xml`, and the version catalog
+at `gradle/libs.versions.toml`. Nothing can be in the source that is not on the classpath, so the
+dependency list decides which of 1.1's six client rows and which of 2.2's listener kinds can exist at
+all. Two minutes here saves six empty searches and, more usefully, tells you when an empty search is
+the truth:
+
+| what the build has | what to go looking for |
+|---|---|
+| `spring-cloud-starter-openfeign` | `@FeignClient` |
+| `spring-boot-starter-webflux`, or `spring-web` on its own | `WebClient`, `RestClient`, `@HttpExchange` |
+| `spring-boot-starter-web` | `RestTemplate`, and Phase 2's `@RestController`s |
+| `retrofit` | `@GET(` / `@POST(` |
+| `spring-kafka`, `spring-cloud-stream-binder-kafka` | `@KafkaListener`, `spring.cloud.stream.bindings` |
+| `spring-boot-starter-amqp` | `@RabbitListener` |
+| `spring-cloud-aws-starter-sqs` | `@SqsListener`, `SqsMessageDrivenChannelAdapter` |
+| `springdoc-openapi` | a spec at `/v3/api-docs` — 2.1's first rung |
+| the `avro` or `protobuf` plugin | `src/main/avro`, `src/main/proto` — 2.6 |
+
+A build with no messaging line in it is a service with no listeners. That is an answer, not a search
+that failed.
+
+**Search for the word that cannot be renamed.** `@FeignClient` is spelled one way in every repository
+that has ever existed; the interface under it is `LedgerClient` here, `LedgerGateway` there and
+`AccountsPort` in the next one. Grep the framework's own annotations and types — every table in 1.1,
+2.1 and 2.2 is that shape on purpose — and never the domain word you are hoping for. A search for
+`ledger` finds the four places that happen to say it and misses the client that does not.
+
+**Count first, then read.**
+
+```bash
+rg -c -F -e '@FeignClient' -e '@HttpExchange' -e 'RestTemplate' -e 'WebClient' -e 'RestClient' -e '@GET('
+```
+
+`-F` because these are literals and `@GET(` carries a bracket a regex would read. `-c` counts per
+file rather than per pattern, so this one request is the map — which files call out, and how loudly —
+and the files it names are the ones to open. Opening files one at a time to find out whether they
+contain anything is how a search becomes twenty requests and still misses the last one.
+
+**Do not stop at the first client you find.** A service with a Feign interface *and* a hand-rolled
+`WebClient` for the one call Feign could not express is the ordinary shape of a codebase two years
+old, and the second one is always the interesting call.
+
+**Follow the symbol; never guess its value.** Three things are routinely written somewhere other than
+where they are used, and each is its own second search:
+
+| you found | search next |
+|---|---|
+| `.uri("$ACCOUNTS/$id")` | `rg -n 'ACCOUNTS\s*='` — a `const val` in a companion object or a `Paths` object |
+| `@KafkaListener(topics = ["${app.topics.orders}"])` | the property, as below |
+| an `@HttpExchange` interface with no host in it | `rg -n 'HttpServiceProxyFactory'` — the `@Configuration` that hands it a `WebClient` |
+
+**A dotted property is not spelled that way in the YAML.** `ledger.base-url` is three nested lines in
+`application.yml`, so a grep for the dotted form finds nothing and the honest-sounding conclusion —
+"no base URL is configured" — is wrong. Search the **last segment**, across every resource file at
+once, and read the indentation around the hit:
+
+```bash
+rg -n --glob '**/application*.{yml,yaml,properties}' 'base-url|baseUrl|topics|queue'
+```
+
+An `application.properties` *does* spell it dotted, and a `.yml` and a `.properties` in one repository
+disagreeing about a property is a thing that happens. Read every profile variant, as 1.2 says —
+`-local`, `-dev`, `-test`, `-docker` — and then the files that are not resources at all: a
+`compose.yaml`, a `.env`, a chart's `values.yaml` and the `environment:` block of a test container all
+set the same properties under their environment-variable spelling, `LEDGER_BASE_URL`.
+
+**Read the test sources.** They are the highest-value directory in the repository for Phase 1 and the
+one most often skipped, because whatever the service calls, somebody has already had to fake it:
+
+- A **WireMock or MockServer stub** — `stubFor(get(urlPathMatching(…)))`, or a JSON file under
+  `src/test/resources/mappings/` — is an outbound endpoint with its path, its status and a real
+  response body already written down. That is 1.4 and 1.5 done for you, by somebody who ran it.
+- **`@SpringBootTest(properties = …)`** and `src/test/resources/application*.yml` resolve the
+  placeholders the main resources leave empty.
+- **Recorded payloads** under `src/test/resources` are what a `seed` should look like, in the domain's
+  own vocabulary, instead of the `foo`/`bar` 1.5 warns you off.
+- A **`@WebMvcTest`** names the controller it stands up, which is a list of Phase 2's entry points.
+
+**Widen by taking words away.** A search that comes back empty is either a fact or a spelling
+mistake, and one more search says which: drop `@KafkaListener` to `Listener`, `@FeignClient` to
+`Feign`, `base-url` to `url`; add `-i`, drop `-w`. If the loosened search is empty too, the build file
+already told you why.
+
+**Search the whole repository, then narrow.** Ripgrep honours `.gitignore`, which is what you want —
+`build/` and `target/` hold generated Avro and Protobuf classes that are copies of a `.avsc` you would
+rather read directly. But a multi-module build hides things one directory further out than you expect,
+so run the first pass from the repository root rather than from the module, and only then narrow with
+a path.
+
+**Say what you did not find.** An empty result is a finding, and Phase 3 asks you to report it. A
+plausible endpoint invented to close the gap is the single outcome this whole file is arranged
+against.
+
+---
+
 ## Phase 1 — the systems the service calls
 
 ### 1.1 Find every call site
 
-Search for all of these. Each row is a real pattern; do not stop at the first one that hits.
+Search for all of these, the way *Searching a repository you have not read* asks: the build file
+first, then one counting pass, then the files it named. Each row is a real pattern; do not stop at the
+first one that hits.
 
 | Client | What to grep | Where the method and path are |
 |---|---|---|
@@ -230,10 +362,13 @@ That is **one** service, `ledger`, called from two places. Two services would me
 hold taken through one would be invisible to the other.
 
 - `key`: slug of the system's name — `ledger`.
-- `name`: title case of the key.
+- `name`: title case of the key, and nothing after it. `Ledger` — not `Ledger API`, not
+  `Ledger (Feign client)`, not `Ledger REST Service`. *Names, and what the card already says.*
 - `sub`: **every** property that resolves to it, joined with ` · `, so a reader can trace it back. It
   is a free-text breadcrumb, not a single property, and listing all of them is how the doubling stays
-  visible instead of looking like something you missed.
+  visible instead of looking like something you missed. Property names only — the host, the client
+  class and the word HTTP each belong somewhere else, and this is the one card line with no room to
+  spare.
 
 ### 1.4 Turn each call site into an endpoint
 
@@ -242,7 +377,7 @@ hold taken through one would be invisible to the other.
   "method": "POST",
   "path": "/api/accounts/{accountId:uuid}/holds",
   "caller": "LedgerGateway.placeHold",
-  "note": "write · honours Idempotency-Key; a retry gets the first answer back, unchanged"
+  "note": "write · honours Idempotency-Key"
 }
 ```
 
@@ -250,7 +385,8 @@ hold taken through one would be invisible to the other.
   `{id:int}`, a slug-like `String` → `{sku:word}`, anything else → `{name}`. This matters: an endpoint
   that answers a malformed id is a mock teaching the app a lesson the real system would not.
 - `caller` is the class and function that makes the call. It is the only breadcrumb back to the code.
-- `note` starts `read ·` or `write ·` — it is what the designer shows on the card.
+- `note` starts `read ·` or `write ·` and then a handful of words. It is a line on a card, not a
+  sentence about one; the same rule the rest of the document's names follow.
 - If the call sends an `Idempotency-Key` header, add the `idempotency` block. It is the single most
   valuable thing a generated endpoint can carry, because it is what makes "the retry was recognised"
   distinguishable from "we just did it again":
@@ -305,11 +441,82 @@ and `mutate` when a refusal does need to record something.
 
 ## Phase 2 — what calls the service
 
-### 2.1 Get the spec
+### 2.1 Find what the service publishes
 
-In order of preference: a running app (`curl localhost:8080/v3/api-docs`), a committed
-`openapi.json`, or the springdoc gradle task (`./gradlew generateOpenApiDocs`). If none is available,
-read the `@RestController` classes directly — the controller *is* the spec.
+**Most repositories have no OpenAPI document, and that is not a blocker.** A spec is a convenience: it
+hands you paths, parameter names and schemas already collated. The controllers hold the same facts and
+hold them more exactly — a spec loses the validation constraints, and a generated one is only as
+honest as its annotations. Work down this ladder and stop at the first rung that answers:
+
+1. **A running app.** `curl -s localhost:8080/v3/api-docs`. Only when `springdoc-openapi` is in the
+   build, and the path moves: `springdoc.api-docs.path` relocates it and `server.servlet.context-path`
+   prefixes it, both in `application.yml`.
+2. **A committed spec.** `rg -l -g '*openapi*' -g '*swagger*' -g '*api-docs*'` over the repository,
+   for `.json`, `.yml` and `.yaml` alike. A contract-first repository keeps one under
+   `src/main/resources`, `api/` or `contracts/`, and there it is authoritative — the code is generated
+   from it.
+3. **A generator.** `./gradlew generateOpenApiDocs`, `mvn springdoc-openapi:generate` — only when the
+   plugin is actually in the build, and knowing that most of them start the app to do it.
+4. **The controllers.** The normal case, and the rest of this section.
+
+Whichever rung answered, set `core.openApi` to the path a browser can fetch the spec from and
+`core.swaggerUi` to the UI's path if there is one: those two are what the console's link to the
+service's own documentation is made of. **When there is no spec, write `"openApi": ""`.** It defaults
+to `/v3/api-docs`, so leaving the key out publishes a documentation link that 404s, and the ad-hoc
+card offers a path list it cannot fetch.
+
+#### When there is no spec, read the controllers
+
+```bash
+rg -c -F -e '@RestController' -e '@RequestMapping' -e '@GetMapping' -e '@PostMapping'
+```
+
+Then open every file that hit. Two entry points a grep for `@RestController` misses on its own:
+
+- **A `@Controller` with `@ResponseBody`**, on the class or on each method — the older spelling of the
+  same thing, and still what a service written before 2016 looks like.
+- **A functional route.** A `RouterFunction<ServerResponse>` bean, or Kotlin's `coRouter { }`, carries
+  no annotation at all: the method and the path are arguments, `GET("/api/orders", handler::list)`.
+  `rg -n -e 'RouterFunction' -e 'coRouter'` finds them. A WebFlux service is about as likely to be
+  written this way as with annotations, and a grep that only knows about annotations reports it as a
+  service with no API.
+
+Then read out of each handler the things a spec would have collated for you:
+
+| in the code | becomes |
+|---|---|
+| the class's `@RequestMapping("/api/orders")` | the prefix on **every** path below it |
+| `@GetMapping("/{id}")`, or `@PostMapping` with no argument at all | `request.method`, and the rest of `request.url` |
+| `@PathVariable id: UUID` | a field, and the `{{ values.id }}` in the URL |
+| `@RequestParam(required = false) status: String?` | a field the URL has to be able to **omit** — 2.4 |
+| `@RequestHeader("Idempotency-Key")` | an `advanced` field with an `invent` |
+| `@RequestBody order: PlaceOrder` | `request.body`, one entry per property of that class |
+
+Five things to get right, and the first is the one that quietly ruins a whole config:
+
+- **Half the path lives somewhere else, exactly as in 1.1.** A class-level `@RequestMapping`, a
+  `const val BASE = "/api/orders"` interpolated into the annotation, and — the one no controller
+  mentions at all — `server.servlet.context-path` or `spring.webflux.base-path`, which prefixes every
+  route in the service. Read `application.yml` for those two before you write a single URL.
+- **The `@RequestBody` class is the body template.** Read the data class: one field per top-level
+  property, and keep a nested object nested rather than flattening it into dotted field names. An enum
+  property becomes a `select` over that enum's constants — which is *better* than a spec would have
+  given you, because you can read the constants where they are declared.
+- **The validation annotations decide whether a generated channel works at all.** `@field:NotBlank`,
+  `@Size(min = 8)`, `@Pattern`, `@Positive`, `@Email`, `@Past` are what the service rejects on, and a
+  channel whose invented value violates one is a card that answers 400 every single time it is
+  pressed. Choose the `invent` and its arguments to satisfy them, and where nothing can — a
+  `@Pattern` of somebody's internal reference format — say so and put a `hint` on the field.
+- **Check for authentication before you generate twenty channels that all answer 401.**
+  `rg -n -e 'SecurityFilterChain' -e 'WebSecurityConfigurerAdapter' -e '@PreAuthorize'`. A service behind
+  a bearer token needs an `Authorization` field on every channel — `"advanced": true`, with a `hint`
+  saying where a token comes from — and it is worth saying in your report that somebody has to supply
+  one, because it is the one value here you cannot invent.
+- **A `@RestControllerAdvice` is the error half of the contract**, and it is where the status codes
+  the app really answers are written down. Worth a read when a channel is meant to exercise a refusal.
+
+A service with no controllers at all is a legitimate answer, not a failed search. A pure consumer's
+`channels[]` is topics and queues, and 2.2 is the whole of Phase 2 for it.
 
 ### 2.2 Find the listeners
 
@@ -343,13 +550,61 @@ outside this repository.
 
 ### 2.3 Let the user choose
 
-**Do not import everything.** List the operations grouped by tag, as `METHOD /path — summary`, and
-the topics beneath them as `topic — the type it carries`, and ask which to build channels for. A
-service with sixty operations and nine topics needs four channels; the rest are noise on the map. Use
-the adhoc card (`POST /__admin/call`) for one-offs — it already offers every path in the spec.
+**Do not import everything.** A service with sixty operations and nine topics needs four channels; the
+rest are noise on a map somebody has to read across. So this is a question, and how you ask it decides
+whether the answer is any use.
 
-A topic is usually the more valuable half of that list, because a REST call can be made by hand with
-curl and a message on a topic cannot.
+**Do not group by tag, or by controller, or by package.** An OpenAPI tag is the controller class's
+name with the punctuation moved — `customer-operations`, `order-controller`, `default` — and a heading
+like that describes how the *code* is filed, not anything a person wants to do. Asked under those
+headings, a reader has to translate every line before they can answer, and what they answer is "all of
+them".
+
+**Group by shape instead, into exactly two lists.**
+
+- **Workflows** — one thing a person wants to do that is *several calls*. The test is exact and
+  mechanical: the second call **cannot be made** without something the first one answered — a
+  `storageKey`, an upload URL, a session handle, a draft id. A presigned upload is the standard
+  example. Each of these is **one** channel with `request.steps` (2.4), and they are the half of the
+  service worth the most here, because nobody can exercise them by hand.
+- **Channels** — one call, one delivery. Every operation that stands alone, and every topic and queue
+  from 2.2.
+
+Two calls a person happens to make one after the other are two channels. Only a data dependency makes
+a workflow, and inventing one where there is none produces a card whose first step is pointless.
+
+Give each candidate the **name you would put on the card** — the two or three words of *Names, and
+what the card already says* — and put the route or the topic beside it only so the reader can tell
+which one you mean:
+
+```
+Workflows
+  1. Upload a scan           POST /api/files/upload-url → PUT → POST /api/intake/manual
+  2. Order with a document   POST /api/orders/draft → POST /api/orders/{id}/confirm
+
+Channels
+  3. Place an order          POST /api/orders
+  4. Cancel an order         POST /api/orders/{id}/cancel
+  5. Order feed              Kafka · myservice.intake.orders
+  6. Payment results         SQS · payments-results
+
+Which of these should I build? Numbers are fine.
+```
+
+**That second column is for picking, not for the card.** It does not become the `name` and it does not
+become the `sub` — writing it into either is exactly the duplication the naming rules are about.
+
+**Number the list and say numbers are fine.** A reader picking from names has to retype them; `1, 3, 5`
+is an answer somebody gives in four seconds, which is the difference between a choice and a rubber
+stamp.
+
+A topic is usually the more valuable half of the Channels list, because a REST call can be made by
+hand with curl and a message on a topic cannot. Put the topics where they will be read rather than
+under sixty routes, and say why they are worth taking.
+
+Use the ad-hoc card (`POST /__admin/call`) for one-offs — it takes any method and any path, and
+offers the spec's own path list when the service has a spec — so an operation somebody wants to press
+once is not a reason to add a card.
 
 ### 2.4 Build a channel per chosen operation
 
@@ -357,7 +612,6 @@ curl and a message on a topic cannot.
 {
   "key": "place-order",
   "name": "Place an order",
-  "sub": "POST /api/orders",
   "kind": "http",
   "request": {
     "method": "POST",
@@ -384,6 +638,9 @@ form's other answers, `"showWhen": "values.status == \"CLOSED\""`, for a field t
 sometimes makes nonsense of. The console does not ask it while that is false and does not send what
 it did not ask. Operators only, no functions.
 
+- **There is no `sub` in that example, and that is the shape to copy.** The card's tag already says
+  HTTP and its panel already says `POST` and the URL. A `sub` here earns its line only when two cards
+  would otherwise read alike, and then it says the difference between them and nothing else.
 - The URL is always `{{ core.baseUrl }}` + the path, with `{param}` replaced by `{{ values.param }}`.
 - **An optional query parameter must be able to vanish**, or the service receives `status=`:
   `…/api/orders?customerId={{ values.customerId }}{{ values.status ? '&status=' + values.status : '' }}`
@@ -436,10 +693,10 @@ it did not ask. Operators only, no functions.
   base64 literal when you are generating a config from a spec, because the file it names has to exist
   on the machine that runs it, and whoever wants a real one swaps it in the designer.
 
-- **An operation whose input the service mints is a channel with `steps`.** The tell in a spec is a
-  request body carrying an id the caller cannot invent — a `storageKey`, an upload token, a session
-  handle — with a *second* operation next to it that hands one out. A presigned upload is the usual
-  shape, and it is three calls, not one:
+- **A workflow off 2.3's first list is a channel with `steps`** — several calls, one card, one name.
+  The tell is a request body carrying an id the caller cannot invent — a `storageKey`, an upload
+  token, a session handle — with a *second* operation next to it that hands one out. A presigned
+  upload is the usual shape, and it is three calls, not one:
 
   ```json
   "request": {
@@ -481,7 +738,6 @@ A topic channel is the same object as an HTTP one with the `request.url` unused 
 {
   "key": "queue-orders",
   "name": "Order feed",
-  "sub": "Kafka · orders",
   "kind": "kafka",
   "request": {
     "body": { "orderReference": "{{ values.orderReference }}", "placedAt": "{{ now() }}" }
@@ -496,6 +752,11 @@ A topic channel is the same object as an HTTP one with the `request.url` unused 
   ]
 }
 ```
+
+**No `sub` again**, and on a topic channel writing one actively costs you something. A channel that
+leaves it empty gets `Kafka` from the console — and `kafka · avro` once 2.6 has given it a format,
+which is the only line on the map that can say a message is not a JSON document. A hand-written
+`Kafka · orders` overwrites that with the word the tag beside it is already showing.
 
 `kind` is `kafka`, `amqp`, `sqs` or `sns`, and `transport` names an entry in the top-level
 `transports` — the broker, not the topic. `target` is the topic or the queue: a name, not a URL, and
