@@ -2248,6 +2248,24 @@
    * around the newcomer, and a fan that replayed its own arrival every time a neighbour opened
    * would say a call had just appeared when nothing about it had changed.
    */
+  /**
+   * Everything hanging off the fan, gone — the dots on its wires and the queues still feeding them.
+   *
+   * `paintKids` rebuilds `kidLayer` whole, so every `kid-wire-*` element a dot is following is
+   * destroyed and, at best, replaced by a different element with the same id. An `<mpath>` whose
+   * target goes away resolves to no path at all and the dot it was moving collapses to the SVG
+   * origin — a stray sitting in the corner of the map for up to 3.2 seconds, saying nothing about
+   * anything. Replaced, it re-binds and jumps to the same fraction of a curve somewhere else.
+   *
+   * Neither is worth keeping, and the count does not care: a kid wire is nobody's, and its dots are
+   * calls the parent beam has already carried the count of. So they are dropped, and the queues that
+   * would go on beating into a fan that is no longer there are dropped with them.
+   */
+  const dropKidDots = () => {
+    for (const dot of pulseLayer.querySelectorAll('[data-wire^="kid-wire-"]')) dot.remove();
+    forgetWires((edgeId) => edgeId.startsWith('kid-wire-'));
+  };
+
   function paintKids(entering) {
     // Off the stacks rather than off the set: a system with nothing to fan out is a system with
     // nothing to show, and it used to widen the frame onto an empty column and light its own card
@@ -2259,6 +2277,7 @@
     kidsLane.setAttribute('opacity', open.size ? 1 : 0);
     // Two of them and the lane is no longer about one system, which is the whole of what changed.
     kidsLane.textContent = 'the calls we make on ' + (open.size > 1 ? 'them' : 'it');
+    dropKidDots();
     if (!open.size) {
       kidLayer.innerHTML = '';
       litWire();
@@ -2361,7 +2380,28 @@
   let polling = true;
   let watermark = 0; // the last log entry adopted, by sequence number
   let counts = {}; // service -> { in, out }, straight from the server's counters
-  let seen = {}; // the same, as of the previous tick — the difference is what to draw
+  /**
+   * Everything the picture has already been handed, per service. Only ever grows.
+   *
+   * This used to be the *counters* as of the previous tick, and the burst arithmetic below was the
+   * difference between those and these — minus the rows of this tick, which were assumed to be the
+   * calls that difference was made of. They are not the same reading. `GET /__admin/requests` and
+   * `GET /__admin/stats` are two round trips answered at two different instants (see `readTopo`),
+   * so a call that settles between them is in the rows and not yet in the counters. Its own tick
+   * therefore drew it and credited it, and the *next* tick — where the counters had caught up but
+   * `seen` still held the older reading — found it missing all over again and sprayed it a second
+   * time as a burst that had outrun the window. Every call caught in the skew was drawn twice, and
+   * the numbers under the core said so: three deliveries and fifteen calls arrived on the map as
+   * six and thirty.
+   *
+   * Counting what we have been told instead of differencing what the server said closes it. A row
+   * bumps it, a burst bumps it, and `missed` is whatever the counters have beyond it — so a tick
+   * whose rows ran ahead of the counters simply finds nothing missing, and the tick after it finds
+   * nothing missing either, because the tally already covers what the counters have just caught up
+   * to. It is the same arithmetic in the case that always worked, and self-correcting in the one
+   * that did not.
+   */
+  let told = {};
   let lastSeq = -1;
   const totals = { in: 0, out: 0 };
 
@@ -2411,9 +2451,37 @@
    */
   let shown = { in: 0, out: 0 };
   let shownCounts = {};
+  /** One service's share of what the picture has been told about, ready to be added to. */
+  const toldOf = (service) => told[service] ?? (told[service] = { in: 0, out: 0 });
+
   const snapTelemetry = () => {
     shown = { ...totals };
     shownCounts = Object.fromEntries(Object.entries(counts).map(([key, bucket]) => [key, { ...bucket }]));
+  };
+
+  /**
+   * Pull back whatever has gone *past* the counters, and nothing else.
+   *
+   * Lagging is the point and leading is the bug, but the repair used to be `snapTelemetry` — the
+   * whole picture, both directions, every card — fired by an overshoot in either one of them. So a
+   * single inbound call credited a step early dragged the *outbound* tally up to the counters with
+   * it, crediting every call still queued on the out wires. Those dots then landed on top, put the
+   * number past the counters again, and the next tick did the same thing: from the outside the out
+   * counter had stopped answering to the dots arriving under it, pinned to the server's total and
+   * jumping. The two directions are separate numbers about separate wires and one is not evidence
+   * about the other, so each is trimmed on its own, and so is each card.
+   */
+  const trimTelemetry = () => {
+    for (const direction of ['in', 'out']) {
+      if (shown[direction] > totals[direction]) shown[direction] = totals[direction];
+    }
+    for (const [key, bucket] of Object.entries(shownCounts)) {
+      const truth = counts[key];
+      if (!truth) continue;
+      for (const direction of ['in', 'out']) {
+        if (bucket[direction] > truth[direction]) bucket[direction] = truth[direction];
+      }
+    }
   };
   const lastCall = new Map();
   const endpointStats = new Map(); // endpoint id -> { count, last }
@@ -2546,18 +2614,24 @@
    * of those dots credited a call that had been deleted. What was drawn afterwards was the new run
    * plus the tail of the old one, which is the one thing the counts on this map are for.
    */
-  const forgetWires = () => {
-    for (const wire of wires.values()) {
+  const forgetWires = (which = () => true) => {
+    for (const [edgeId, wire] of wires) {
+      if (!which(edgeId)) continue;
       clearInterval(wire.timer);
       wire.timer = null;
       wire.queue.length = 0;
       wire.waiting = 0;
       wire.solo = 0;
+      // The budget is released on a timer per dot, and dropping the queue does not cancel those.
+      // Zeroing `solo` under ten of them in the air left it at minus ten, and a wire with a negative
+      // budget draws twenty single dots before it starts combining — the one thing the budget is
+      // there to stop. A generation the release checks is cheaper than tracking ten timer ids.
+      wire.gen += 1;
     }
   };
 
   const wireFor = (edgeId) => {
-    const wire = wires.get(edgeId) ?? { queue: [], waiting: 0, solo: 0, timer: null };
+    const wire = wires.get(edgeId) ?? { queue: [], waiting: 0, solo: 0, timer: null, gen: 0 };
     wires.set(edgeId, wire);
     return wire;
   };
@@ -2634,11 +2708,21 @@
     const flight = flightMs(load.took);
     if (load.n === 1) {
       wire.solo += 1;
+      const generation = wire.gen;
       setTimeout(() => {
-        wire.solo -= 1;
+        if (wire.gen === generation) wire.solo -= 1;
       }, flight);
     }
-    topoPulse(edgeId, load.outcome, load.took, load.n);
+    // What is painted is what has landed — but only where something is going to land. A dot the map
+    // declined to draw has no flight to finish, and waiting out a flight that is not happening is
+    // how the core counter came to sit hundreds of calls behind the counters and stay there, with
+    // nothing on the wires to explain the gap. Anything the picture will never draw is snapped
+    // across instead, which is the rule the telemetry note at the top of this section states and
+    // this is the line that was not keeping it.
+    if (!topoPulse(edgeId, load.outcome, load.took, load.n)) {
+      land(edgeId, load.lands);
+      return;
+    }
     // The era it left in: a dot still travelling when the counts were emptied belongs to the picture
     // that was emptied, and crediting the new one with it is where `Reset counts` used to go wrong.
     const asked = era;
@@ -2682,7 +2766,7 @@
     if (stats.seq < watermark) {
       watermark = 0;
       primed = false;
-      seen = {};
+      told = {};
       inFlight.clear();
     }
     // Where the mark stood when this tick was asked for: everything at or under it is a row this
@@ -2700,7 +2784,19 @@
     // Nothing new *and* nothing counted. A delivery settles in place — it writes no row, so `seq`
     // does not move — and returning on the sequence number alone would leave the totals a call short
     // until something unrelated happened to write one.
-    if (!entries.length && stats.seq === lastSeq && stats.in === totals.in && stats.out === totals.out) return;
+    if (!entries.length && stats.seq === lastSeq && stats.in === totals.in && stats.out === totals.out) {
+      // Quiet is exactly when the repair matters. Dots land after the tick that sprayed them, so the
+      // last of a run arrives on a map where nothing else is happening — and every tick from there
+      // on takes this return, which used to be *before* the check for a tally standing above the
+      // counters. So a number that had overshot stayed overshot for the rest of the session, on the
+      // one screen whose whole purpose is to be past doubting. The counters have not moved, so
+      // `totals` and `counts` still describe this instant and the trim is sound.
+      if (primed) {
+        trimTelemetry();
+        paintTelemetry();
+      }
+      return;
+    }
     lastSeq = stats.seq;
 
     totals.in = stats.in;
@@ -2708,7 +2804,6 @@
     counts = stats.services;
 
     const groups = new Map();
-    const rows = new Map(); // service|direction -> how many of them we were actually shown
     const add = (edgeId, outcome, took, n, member) => {
       const group = groups.get(edgeId) ?? { n: 0, outcome: 'pending', took: 0, members: [], endpoints: new Map() };
       group.n += n;
@@ -2732,12 +2827,11 @@
       const inbound = entry.direction === 'in';
       const settled = entry.status !== null;
       if (!known && inbound && !settled && !entry.noAnswer) inFlight.add(entry.seq);
-      const bucket = entry.service + '|' + entry.direction;
       // Only what the *counters* have. A delivery still in the app is a row the server has not
       // counted either (see `count` in lib/log.mjs), and one that got no answer it never will — so
       // counting them here would make the burst arithmetic below think it had already drawn calls
       // that nothing on the server ever added up.
-      if (settled) rows.set(bucket, (rows.get(bucket) ?? 0) + 1);
+      if (settled) toldOf(entry.service)[entry.direction] += 1;
       // The spark is calls that *happened*, one beat each: the same row read twice — going in, and
       // again with its answer — is one call, and a delivery that never landed is none.
       if (settled) beats.push(Date.parse(entry.at) || Date.now());
@@ -2776,11 +2870,14 @@
       }
     }
 
-    // The burst that outran the window. It has no rows, so it has no detail — only a size.
+    // The burst that outran the window. It has no rows, so it has no detail — only a size: whatever
+    // the counters have beyond everything this page has already been handed. See `told` — the tally
+    // is what makes this safe against the two reads disagreeing about the moment they describe.
     for (const [service, bucket] of Object.entries(counts)) {
       for (const direction of ['in', 'out']) {
-        const missed = bucket[direction] - (seen[service]?.[direction] ?? 0) - (rows.get(service + '|' + direction) ?? 0);
+        const missed = bucket[direction] - (toldOf(service)[direction] ?? 0);
         if (missed <= 0) continue;
+        toldOf(service)[direction] += missed;
         const inbound = direction === 'in';
         const group = add(edgeIdFor(service, inbound), 'ok', 0, missed);
         group.inbound = inbound;
@@ -2791,8 +2888,6 @@
         for (let i = 0; i < missed; i += 1) beats.push(Date.now());
       }
     }
-    seen = Object.fromEntries(Object.entries(counts).map(([key, bucket]) => [key, { ...bucket }]));
-
     // The first tick after a reload inherits a log that is history: adopt it, do not replay it.
     if (primed) {
       /**
@@ -2817,10 +2912,18 @@
        */
       const arrivals = [...groups.values()].filter((group) => group.inbound && group.fresh).map((group) => flightMs(group.took) * 0.9);
       const handoff = arrivals.length ? Math.min(HANDOFF, Math.max(...arrivals)) : 0;
+      // The picture these beams belong to. A spray is scheduled up to `HANDOFF` plus its share of
+      // the stagger into the future — 1.6s, against a 1.2s poll — so **Reset counts** almost always
+      // lands with one of these pending. `forgetWires` empties the queues and then the pending
+      // timer refilled them with the traffic that had just been deleted, and `beat` read `era` at
+      // its own, post-reset value, so the guard on the landing waved it through: the counters
+      // climbed off zero with the tail of a run that no longer existed.
+      const drawnFor = era;
       let i = 0;
       for (const [edgeId, group] of groups) {
         const flight = flightMs(group.took);
         setTimeout(() => {
+          if (drawnFor !== era) return;
           spray(edgeId, group.outcome, group.took, group.n, group.members);
           // Where the beam goes when a system is open: on down the wire of the call it was for. Not
           // for a 5xx — that dot bursts halfway, and a card lighting up behind it would say the call
@@ -2841,7 +2944,8 @@
     // Numbers no dot will ever bring: the tick a reload inherits is history and is adopted rather
     // than replayed, a reduced-motion session has no dots at all, and a tally standing above the
     // counters is one still being credited by dots from before a reset emptied them.
-    if (!primed || reducedMotion || shown.in > totals.in || shown.out > totals.out) snapTelemetry();
+    if (!primed || reducedMotion) snapTelemetry();
+    else trimTelemetry();
     paintTelemetry();
     primed = true;
   }
@@ -3026,16 +3130,30 @@
    *
    * How many a dot carries is the wire's decision and not this one's: `beat` works out what is
    * waiting and this draws whatever it is handed.
+   *
+   * Answers whether a dot was actually put on the map, because the wire has to know. Everything
+   * below is a reason there will be no flight to wait for — a wire whose card is folded away, a
+   * map that is paused, a session with no motion in it — and a number that waits for one of those
+   * anyway is a number that stops moving while the calls it counts go on happening. See `beat`.
    */
   function topoPulse(edgeId, outcome, took, count = 1) {
     const path = document.getElementById(edgeId);
-    if (!path || reducedMotion || !polling) return;
+    if (!path || reducedMotion || !polling) return false;
+    // A folded card is `display: none`, and a wire to one is still a wire: its dots used to fly the
+    // whole way down it, unseen, and — in a packed lane, where a folded card is given the seat of
+    // the last one still showing — arrive exactly on top of a card that *is* drawn. So the call
+    // that was made on a system nobody is looking at is either invisible or somebody else's.
+    const at = wireAt(edgeId);
+    if (at && folded(at.service)) return false;
     // A call that never arrived stops where it died; one that was refused still made it there.
     const stop = outcome === 'bad' ? 0.58 : 1;
     const flight = flightMs(took);
     const many = count > 1;
     const dot = document.createElementNS(SVGNS, many ? 'g' : 'circle');
     dot.setAttribute('class', 'pulse' + (outcome === 'ok' ? '' : ' ' + outcome) + (many ? ' many' : ''));
+    // Which wire it is following. A dot lives in `pulseLayer` rather than beside its wire, so when a
+    // wire is thrown away nothing about the dot says it should go too — see `dropKidDots`.
+    dot.setAttribute('data-wire', edgeId);
     if (many) {
       const disc = document.createElementNS(SVGNS, 'circle');
       disc.setAttribute('r', String(Math.min(14, 5.4 + Math.log2(count) * 2.1)));
@@ -3066,6 +3184,7 @@
       if (outcome === 'bad') burst(path, stop);
       dot.remove();
     }, flight);
+    return true;
   }
 
   /** Where the call stopped, drawn as the ring it deserves. */
@@ -4838,7 +4957,7 @@
     totals.in = 0;
     totals.out = 0;
     counts = {};
-    seen = {};
+    told = {};
     lastSeq = -1;
     watermark = 0;
     inFlight.clear();
@@ -4852,6 +4971,26 @@
     await topoTick();
   });
 
+  /**
+   * Stop drawing, and let the numbers tell the truth on the way out.
+   *
+   * A wire beats its queue out on its own timer, and that timer knows nothing about pausing or about
+   * the tab going to the back. Both used to leave it running: the queue went on emptying, every dot
+   * it produced was refused by `topoPulse`, and the counters climbed anyway — the map's own account
+   * of hundreds of calls nobody was shown. Chrome makes the hidden case worse than the paused one,
+   * because it suspends SMIL wholesale while leaving `setTimeout` on the wall clock, so the dots
+   * that were already out froze where they stood while their arrivals went on being credited.
+   *
+   * So the queues are dropped and the numbers are snapped to what the counters say. Nothing is lost:
+   * `shown` is only ever the landed half of `totals`, and going quiet is exactly the moment there is
+   * no longer any difference between them worth drawing.
+   */
+  function goQuiet() {
+    forgetWires();
+    snapTelemetry();
+    paintTelemetry();
+  }
+
   const pauseButton = document.getElementById('topo-pause');
   pauseButton.addEventListener('click', () => {
     polling = !polling;
@@ -4859,6 +4998,20 @@
     pauseButton.setAttribute('aria-pressed', String(!polling));
     topoSection.classList.toggle('paused', !polling);
     if (polling) topoTick();
+    else goQuiet();
+  });
+
+  /**
+   * The tab going away, and coming back.
+   *
+   * The tick has always been gated on `document.hidden` — there is no sense polling a map nobody is
+   * looking at — but nothing used to *notice* the change, so the map sat on whatever it had been
+   * left holding and then waited out the rest of a 1.2s interval before catching up. Reading on the
+   * turn is the whole fix for the coming back; going quiet is the fix for the going away.
+   */
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) goQuiet();
+    else if (polling) topoTick();
   });
 
   // ---- the tick ------------------------------------------------------------------------------
