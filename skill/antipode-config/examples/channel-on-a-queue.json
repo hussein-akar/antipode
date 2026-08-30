@@ -17,7 +17,7 @@
     {
       "key": "notice-queue",
       "name": "Notice queue",
-      "sub": "SQS FIFO · ordered per order",
+      "sub": "ordered per order",
       "enabled": true,
       "kind": "sqs",
       "adhoc": false,
