@@ -436,6 +436,7 @@ and because the paths below name where the document itself lives, which the docu
 | `ANTIPODE_DATA_DIR` | `./data` | where live state is written |
 | `ANTIPODE_BEHAVIOR_DIR` | `./behaviors` | the packs to load |
 | `ANTIPODE_REQUEST_LOG_LIMIT` | the config's `server.requestLogLimit` | wins over it, the way the port does |
+| `ANTIPODE_PARALLEL` | the config's `server.parallel` | wins over it the same way — how many deliveries of one run are in flight at once |
 | `ANTIPODE_RABBIT_URL` | `http://rabbitmq:15672` | the fallback for an `amqp` transport that names none |
 | `ANTIPODE_RABBIT_USER` / `ANTIPODE_RABBIT_PASS` / `ANTIPODE_RABBIT_VHOST` | `myuser` / `secret` / `/` | the same, for the credentials |
 | `ANTIPODE_KAFKA_BROKER` | `kafka:9092` | the fallback for a `kafka` transport that names none |
@@ -863,6 +864,16 @@ so that is two hundred different messages rather than one message sent two hundr
 idempotency guard would accept and no listener would show you anything interesting about.
 `{"dryRun": true}` renders them and sends nothing, and `{"files": {…}}` hands the run a document to
 carry without keeping it — see [the files a delivery carries](#the-files-a-delivery-carries).
+
+Those two hundred go out **eight at a time**. Eight is wide enough to be traffic and narrow enough
+that what comes back is your app's behaviour rather than its accept queue — sending them one after
+another would measure your app's round trip rather than the channel, and all two hundred at once
+measures nothing at all, because an app holding fifteen database connections does not answer them
+faster, it answers them with 500s. Eight is a **default**, not a ceiling: `{"parallel": 100}` on the
+call asks what a hundred at once does, `ANTIPODE_PARALLEL=100` says it for a whole container, and
+`server.parallel` says it for a whole world — in that order of precedence, clamped to the channel's
+`maxCount`. The width a run actually used comes back in the result beside its `seed`, so a sweep —
+two hundred at 8, at 32, at 100 — can label the point it is reading.
 
 A channel's expressions also see `services` — every service's state, read-only — so a delivery can
 name somebody who genuinely exists rather than dead-ending on the first lookup the app makes.
