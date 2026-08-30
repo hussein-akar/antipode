@@ -7104,10 +7104,18 @@
         }),
         field('Latency', endpoint.latencyMs, (value) => { endpoint.latencyMs = value; commit(false); }, {
           type: 'number',
-          // The behaviour check in lib/engine.mjs returns before the sleep, so this is one of the
-          // things a code-backed endpoint stops honouring. Saying `ms before it answers` there is
-          // the same lie the picker below used to tell.
-          hint: endpoint.behavior ? 'not applied — the pack times its own answer' : 'ms before it answers',
+          // Two things in lib/engine.mjs return before the sleep, and each of them makes a bare
+          // `ms before it answers` a lie. A code-backed endpoint never reaches it at all. A
+          // replayed key is the subtler one and matters more: the shelved answer comes straight
+          // back at full speed, which is the point rather than a hole — the first attempt times
+          // out on this latency and the retry is *visibly* recognised. Someone reaching for this
+          // field to drive that timeout should read it here rather than find it with a stopwatch.
+          // A hold from the console sleeps in the router, ahead of both, and has neither gap.
+          hint: endpoint.behavior
+            ? 'not applied — the pack times its own answer'
+            : endpoint.idempotency
+              ? 'ms before it answers — a replayed key skips it and comes back at once'
+              : 'ms before it answers',
         }),
       ),
       h(

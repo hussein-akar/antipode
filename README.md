@@ -510,6 +510,12 @@ next to it, so `vim` and save is a working edit loop.
   `respond` is what happens when none of them do. This is where the interesting branches live — not
   found, would not fit, already exists.
 - **`latencyMs`** on the endpoint, or `delayMs` on one answer, makes it slow without a fault rule.
+  Both sleep after the world has been read and the rule chosen — and after a replay has been
+  answered, so a second call carrying a key this endpoint already knows comes back at once. That is
+  the pairing an ambiguous timeout wants: the first attempt times out on the latency, the retry is
+  *visibly* recognised. A [fault](#fault-injection) rule's `delayMs` sleeps in the router ahead of
+  all of it and knows nothing about replays, which is why the rule that drives the same story there
+  spends a `times` budget on the first call.
 - **`enabled: false`** unmounts something without deleting it, and every level takes it: a whole
   service, one endpoint, one rule, or a channel. The card stays on the map reading `off`, an
   unmounted route 404s like a path nobody configured, a skipped rule leaves the next one to
@@ -1400,8 +1406,11 @@ So a module under `behaviors/` publishes named handlers, and an endpoint can nam
 { "method": "POST", "path": "/api/documents", "behavior": "mine/documents.upload" }
 ```
 
-The endpoint's *topology* still comes from the config — its path, its latency, where it sits on the
-map, which faults hit it, what the console says about it. Only the answer comes from code. A pack may
+The endpoint's *topology* still comes from the config — its path, where it sits on the map, which
+faults hit it, what the console says about it. Only the answer comes from code, and its timing with
+it: `latencyMs` is *not* applied to a behaviour-backed endpoint, because the pack times its own
+answer. A fault rule's delay still lands, since that one sleeps in the router ahead of the handler.
+A pack may
 also publish **generators** — a channel's payload maker — and admin routes of its own, which are
 mounted only for a config that actually uses that pack.
 
