@@ -510,12 +510,16 @@
      already on the server by the time it lights up, so blue read as a selection waiting for a save
      that does not exist. These wear what the map paints the card behind them, red for broken and
      amber for held, and then the chip and the lamp are saying one thing rather than two. */
-  section.topo .pop.fault-down .presets button:not(.heal)[aria-pressed="true"] {
+  /* `.budget` is excluded from both for the reason the paragraph above gives, read the other way
+     round: those chips have *not* reached the server when they light up. They are the one thing in
+     this panel that is still a selection waiting for a press, so blue is exactly the right word for
+     them and the fault colours would be a lie about what is live. */
+  section.topo .pop.fault-down .presets button:not(.heal):not(.budget)[aria-pressed="true"] {
     color: var(--down);
     border-color: rgba(255, 93, 110, 0.55);
     background: rgba(255, 93, 110, 0.09);
   }
-  section.topo .pop.fault-slow .presets button:not(.heal)[aria-pressed="true"] {
+  section.topo .pop.fault-slow .presets button:not(.heal):not(.budget)[aria-pressed="true"] {
     color: var(--slow);
     border-color: rgba(255, 194, 92, 0.55);
     background: rgba(255, 194, 92, 0.09);
@@ -3122,9 +3126,13 @@
 
   /** A break, and a slowness, as the rule the server wants. Both take the answer they are made with
    *  rather than reading it off a switch somewhere: the same press can be a gateway timeout or a
-   *  refusal the app is meant to accept, and which it is was decided in the panel that called this. */
-  const brokenWith = (status) => ({ status, body: 'Injected ' + status + ' from Antipode' });
-  const slowWith = (delayMs) => ({ delayMs });
+   *  refusal the app is meant to accept, and which it is was decided in the panel that called this.
+   *
+   *  `times` travels the same way and for the same reason — it is part of the rule that press meant,
+   *  not a mode the console is in. Left out of the document entirely when there is no budget, so an
+   *  unlimited rule is the one it has always been rather than one carrying an explicit nothing. */
+  const brokenWith = (status, times) => ({ status, body: 'Injected ' + status + ' from Antipode', ...(times ? { times } : {}) });
+  const slowWith = (delayMs, times) => ({ delayMs, ...(times ? { times } : {}) });
 
   /**
    * Delete rules one at a time, the last one through `send` when it is the one worth reading.
@@ -3141,10 +3149,10 @@
   }
 
   /** Put one whole system into a state, by leaving exactly the rules that state means. */
-  async function setService(key, next, how) {
+  async function setService(key, next, how, times) {
     await drop(stateOf(key).broad, next === 'live');
-    if (next === 'down') await send('POST', '/__admin/faults', { service: key, ...brokenWith(how) });
-    if (next === 'slow') await send('POST', '/__admin/faults', { service: key, ...slowWith(how) });
+    if (next === 'down') await send('POST', '/__admin/faults', { service: key, ...brokenWith(how, times) });
+    if (next === 'slow') await send('POST', '/__admin/faults', { service: key, ...slowWith(how, times) });
     await topoTick();
   }
 
@@ -3155,11 +3163,11 @@
    * its neighbours, since leaving it would leave this one broken. A whole-system rule is never
    * touched from here: that switch is on the system's own card, where you can see it.
    */
-  async function setEndpoint(endpoint, next, how) {
+  async function setEndpoint(endpoint, next, how, times) {
     await drop(rulesClaiming(endpoint).filter((rule) => rule.path || rule.method), next === 'live');
     const rule = { service: endpoint.service, method: endpoint.method, path: endpoint.match };
-    if (next === 'down') await send('POST', '/__admin/faults', { ...rule, ...brokenWith(how) });
-    if (next === 'slow') await send('POST', '/__admin/faults', { ...rule, ...slowWith(how) });
+    if (next === 'down') await send('POST', '/__admin/faults', { ...rule, ...brokenWith(how, times) });
+    if (next === 'slow') await send('POST', '/__admin/faults', { ...rule, ...slowWith(how, times) });
     await topoTick();
   }
 
@@ -4194,6 +4202,27 @@
   const msLabel = (ms) => (SLOW_DELAYS.find(([value]) => value === ms) ?? [ms, ms + 'ms'])[1];
 
   /**
+   * How many calls a rule claims before it takes itself off.
+   *
+   * `times` has been in `POST /__admin/faults` since fault injection was written, and until now the
+   * only way to reach it was curl — so this panel could arm a fault and could not arm one that
+   * *ends*. Those are two different demonstrations. A rule with no budget is a system that is down
+   * until somebody says otherwise, which is a state you put a world into; a rule with one is a
+   * system that fails twice and then works, which is the shape every retry policy in the app was
+   * written against and the only shape that shows the policy converging rather than just firing.
+   *
+   * The server spends one on each call the rule claims and drops the rule when the budget runs out,
+   * so the card heals on the next poll with nobody touching it — which is the whole point, and is
+   * also why nothing here has to clean up after it.
+   *
+   * `undefined` is the unlimited one and is the default, because it is what these two buttons have
+   * always meant and a budget is the thing you go out of your way to ask for.
+   */
+  const FAULT_BUDGETS = [[1, 'once'], [2, 'twice'], [5, '5 calls'], [undefined, 'until I stop']];
+
+  const budgetPhrase = (times) => (times === 1 ? 'the next call' : 'the next ' + times + ' calls');
+
+  /**
    * The panel behind the power button and the clock: what to break it with, or how long to hold it.
    *
    * Every chip writes to the server the moment it is pressed — there is no save, because there is no
@@ -4203,7 +4232,14 @@
   function faultPanel(target) {
     const body = el('div');
     const chips = [];
+    const budgetChips = [];
     const summary = el('p', 'runsum');
+
+    /** The budget the next press will carry, for as long as this panel is open and no longer.
+     *  A setting that outlived the press is the thing this whole section was rewritten to stop —
+     *  see the note above `FAULT_STATUSES` — and one carried to the next card you opened would be
+     *  exactly that mistake again, wearing a new field. */
+    let budget;
 
     /** The rule this panel is about, as the server currently has it — a status one for the power
      *  button, a delay one for the clock, since a system can be both at once. */
@@ -4226,8 +4262,8 @@
      */
     async function press(how) {
       const already = chips.find((entry) => entry.is(ruleNow()) && entry.how === how);
-      if (target.endpoint) await setEndpoint(target.endpoint, already ? 'live' : target.kind, how);
-      else await setService(target.key, already ? 'live' : target.kind, how);
+      if (target.endpoint) await setEndpoint(target.endpoint, already ? 'live' : target.kind, how, budget);
+      else await setService(target.key, already ? 'live' : target.kind, how, budget);
       closePop();
     }
 
@@ -4242,6 +4278,26 @@
       }
       return row;
     };
+
+    /** Chips that choose rather than do: nothing reaches the server until one of the chips *below*
+     *  them is pressed. Above the list for that reason — a qualifier read after the press it
+     *  qualifies is one nobody would have set — and the default is marked, so a panel opened by
+     *  somebody who has never wanted a budget still says what it is about to do. */
+    const budgetRow = () => {
+      const row = el('div', 'presets');
+      for (const [times, label] of FAULT_BUDGETS) {
+        const chip = el('button', 'tbtn budget', label);
+        chip.type = 'button';
+        chip.addEventListener('click', () => { budget = times; paint(); });
+        budgetChips.push({ times, chip });
+        row.append(chip);
+      }
+      return row;
+    };
+
+    const budgetHead = el('p', 'group', 'for how many calls');
+    budgetHead.title = 'a rule with a budget spends it and takes itself off, so the card heals without you';
+    body.append(budgetHead, budgetRow());
 
     if (target.kind === 'down') {
       for (const band of FAULT_STATUSES) {
@@ -4273,13 +4329,24 @@
       // what it says of an unbroken card is about *this* button only — a system with one call
       // narrowed is not "answering normally", and the clock has no business saying it is.
       const all = target.endpoint ? '' : ' to everything the app asks of it';
+      for (const entry of budgetChips) entry.chip.setAttribute('aria-pressed', String(entry.times === budget));
+      // A live rule's `times` is what it has *left*, not what it was armed with — the server spends
+      // one on every call it claims. Which makes it the number worth printing: it is counting down,
+      // and once the panel that set it has closed this line is the only place the budget is legible
+      // at all. The card's lamp says broken; it cannot say "twice more".
+      const left = rule?.times === undefined ? '' : ', for ' + budgetPhrase(rule.times);
+      // Said before the press rather than after it, because a budget is the one answer in here whose
+      // effect is invisible until it runs out.
+      const armed = budget === undefined
+        ? 'the rule is on the server'
+        : (target.kind === 'down' ? 'it fails ' : 'it holds ') + budgetPhrase(budget) + ', then heals itself';
       summary.textContent = !rule
         ? target.kind === 'down'
-          ? what + ' is not broken. Pick what it should answer with — one press, and the rule is on the server.'
-          : what + ' is not being held. Pick how long — one press, and the rule is on the server.'
+          ? what + ' is not broken. Pick what it should answer with — one press, and ' + armed + '.'
+          : what + ' is not being held. Pick how long — one press, and ' + armed + '.'
         : target.kind === 'down'
-          ? what + ' answers ' + rule.status + all + '. Press it again to heal it.'
-          : what + ' is held ' + msLabel(rule.delayMs) + ' before it answers. Press it again to heal it.';
+          ? what + ' answers ' + rule.status + all + left + '. Press it again to heal it.'
+          : what + ' is held ' + msLabel(rule.delayMs) + ' before it answers' + left + '. Press it again to heal it.';
     }
 
     const why = el('p', 'hint');
