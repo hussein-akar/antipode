@@ -97,6 +97,19 @@
   }
   header .sub { color: var(--muted); }
   header a { color: var(--accent); }
+  /* The core's name, beside the link to its docs rather than inside it. `MyService · Swagger UI` was
+     one link and so read as one thing, and only half of it was true: the name is what this whole
+     world is standing in for, and Swagger UI is a page on it. So the name is text — weighted, in the
+     page's own ink, because it is the subject of every card below — and the link is the label of
+     whatever the config actually publishes, which is Swagger UI, OpenAPI, or the host itself. */
+  header .core { font-weight: 600; color: var(--ink); }
+  /* Inherits the strap line's grey, which is quieter than either of the things it stands between —
+     which is the whole job of a separator. */
+  header .core-sep { font-style: normal; padding: 0 6px; }
+  /* A service that publishes no docs. Not a link, and it has to *look* like not a link: an anchor
+     with no href already stops being one, but the accent colour is on `header a` and would have
+     gone on saying otherwise. */
+  header a.unset { color: var(--muted); font-style: italic; text-decoration: none; cursor: default; }
   /* One thing below the map, and it is the answer to whatever the map just sent. Everything else
      that used to live here was a second way of doing something the map already does: a channel's
      form is in its panel, a system's outage is its power button, an endpoint's detail is a click on
@@ -627,10 +640,16 @@
   .topo.packed .node:hover .btn, .topo.packed .node:focus-within .btn,
   .topo.packed .node.open .btn, .topo.packed .node:hover .ctl-fade,
   .topo.packed .node:focus-within .ctl-fade, .topo.packed .node.open .ctl-fade { opacity: 1; }
-  /* Except the one that carries a number. An armed loop is a *setting* — `×250` on the card is the
-     only place the map says the triangle is about to send two hundred and fifty of something — and
-     a setting you can only see by hovering is a setting you will press without seeing. */
-  .topo.packed .node .btn.repeat.armed { opacity: 1; }
+  /* An armed loop is no exception to that, and it took two tries to see why it did not need to be.
+     `×250` is the only place the map says the triangle beside it is about to send two hundred and
+     fifty of something, which sounded like a setting you would press without seeing — so the loop
+     button was left standing when the others stood down. It came out in the middle of the card's
+     second line with the words showing through it, because the tray it sits on had stood down with
+     the rest. Bringing the tray back brought the other three with it, and turned every armed card
+     into a card permanently wearing its controls.
+     Neither was needed. The triangle is in the same row: nothing can fire a loop without hovering
+     the card first, and by then the number is on the screen an inch from the button about to obey
+     it. A packed card goes clean, whatever is set on it. */
   .topo .btn circle { fill: rgba(140, 180, 220, 0.07); stroke: rgba(126, 166, 204, 0.22); }
   .topo .btn .ic { fill: none; stroke: var(--tmuted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .topo .btn:hover circle { fill: rgba(140, 180, 220, 0.18); }
@@ -731,13 +750,25 @@
 
 <header>
   <h1><span class="mark" aria-hidden="true"></span>Antipode</h1>
-  <span class="sub" id="header-sub">every external system your service calls, plus the channels that call it</span>
-  <!-- `route index` and the app are documentation: other pages, read once, that say nothing about
-       what is on this one. The designer is not — it is where this map is *edited*, so it belongs to
-       the map and sits on it, at the end of the row of things you press. -->
+  <!-- The line this whole server is for, and the one the README opens with. What it replaced —
+       `every external system X calls, plus the channels that call it` — was an inventory of the map
+       directly underneath it, which the map says better by being the map. This says what the map is
+       *for*.
+
+       It is fixed text, and `your service` stays `your service` even though the name is right there
+       to substitute. The sentence is the product's, not this world's: it reads the same on every
+       config anyone opens, which is what makes it a name for the thing rather than a caption for
+       whatever happens to be loaded. The core's own name is already on the line beside it, on the
+       link that goes to it, and in the middle of the map. -->
+  <span class="sub">The world your service thinks is real.</span>
+  <!-- The app is documentation: another page, read once, that says nothing about what is on this
+       one. The designer is not — it is where this map is *edited*, so it belongs to the map and
+       sits on it, at the end of the row of things you press.
+       `route index` used to sit here too, and it was the one link nobody followed twice: a list of
+       every route this server answers, which is the same thing the map draws with the endpoints
+       named and the state attached. It is still at /__admin for anything that wants it. -->
   <span class="sub">
-    <a href="/__admin" target="_blank">route index</a> ·
-    <a id="header-app" href="#" target="_blank">the service</a>
+    <b class="core" id="header-core"></b><i class="core-sep" aria-hidden="true">·</i><a id="header-app" href="#" target="_blank"></a>
   </span>
 </header>
 
@@ -795,9 +826,9 @@
            everything before it acts on the map you are looking at, and this opens the document that
            map is drawn from. It had the heading's line to itself while the bar was two rows deep;
            one row means the corner is here, and the rule is what keeps it from reading as a fourth
-           verb beside `All live`. It was a word in the header before either, among links to the
-           route index and the app's docs, which is where you look for pages to read and not for the
-           thing that put these cards where they are. -->
+           verb beside `All live`. It was a word in the header before either, beside the link to the
+           app's docs, which is where you look for pages to read and not for the thing that put
+           these cards where they are. -->
       <i class="sep"></i>
       <a class="tbtn cog" href="/__admin/designer" target="_blank" title="the designer — where these cards, their endpoints and their state are configured" aria-label="designer">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.21 10.02L22.21 13.98L19.65 13.98L18.81 16.01L20.62 17.82L17.82 20.62L16.01 18.81L13.98 19.65L13.98 22.21L10.02 22.21L10.02 19.65L7.99 18.81L6.18 20.62L3.38 17.82L5.19 16.01L4.35 13.98L1.79 13.98L1.79 10.02L4.35 10.02L5.19 7.99L3.38 6.18L6.18 3.38L7.99 5.19L10.02 4.35L10.02 1.79L13.98 1.79L13.98 4.35L16.01 5.19L17.82 3.38L20.62 6.18L18.81 7.99L19.65 10.02Z"/><circle cx="12" cy="12" r="3.3"/></svg>
@@ -971,8 +1002,13 @@
    * docs are what a reader clicking the service's name is after, so the config's two doc paths are
    * tried in the order a human wants them: the browsable UI first, the spec second, because
    * `core.openApi` is JSON (this console reads it live for the custom call's path list) and a wall
-   * of it in a tab is not what was being asked for. A service publishing neither leaves both blank,
-   * and the link falls back to the base URL, named by its host as it always was.
+   * of it in a tab is not what was being asked for.
+   *
+   * A service publishing neither leaves both blank, and there is then no link to make. It used to
+   * fall back to the base URL under the host's own name, which put `localhost:8080` in blue beside
+   * the core — a link that looked like documentation and opened whatever the service answers `/`
+   * with, usually a 404. `null` here, and the header says the config is missing rather than
+   * offering a door that goes nowhere.
    *
    * The name is the destination rather than the URL. `localhost:8080/swagger-ui/index.html` is a
    * path spelled out to somebody who has to click it to find out what it is, and every character
@@ -986,7 +1022,7 @@
     if (swagger) return { url: coreUrl() + swagger, label: 'Swagger UI' };
     const spec = path(CONFIG.core.openApi);
     if (spec) return { url: coreUrl() + spec, label: 'OpenAPI' };
-    return { url: coreUrl(), label: coreHost() };
+    return null;
   }
 
   const reqEl = document.getElementById('req');
@@ -1083,21 +1119,38 @@
   /**
    * The page, told what world it is looking at.
    *
-   * Three things here were written into the markup while this served one product: the strap line,
-   * the link to the app, and the list of systems in the three dropdowns. All three are now the
-   * config's, which is what stops the console and the server disagreeing about which systems exist.
+   * Two things here were written into the markup while this served one product: the link to the app
+   * and the list of systems in the three dropdowns. Both are the config's now, which is what stops
+   * the console and the server disagreeing about which systems exist.
+   *
+   * The strap line was a third, and it went back — see the header. It names the product rather than
+   * the world, so a config's name in it would have been the one line on the page that changed
+   * without saying anything.
    *
    * The product-specific cards are the fourth. They post to routes a behaviour pack provides
    * (`/__admin/customers`, `/__admin/rewind`, the fee notifications), so a config that does not use
    * that pack has nothing behind them — they are hidden rather than left to answer 404.
    */
-  document.getElementById('header-sub').textContent =
-    'every external system ' + CONFIG.core.name + ' calls, plus the channels that call it';
+  document.getElementById('header-core').textContent = CONFIG.core.name;
   const appLink = document.getElementById('header-app');
   const docs = coreDocs();
-  appLink.href = docs.url;
-  appLink.title = docs.url;
-  appLink.textContent = CONFIG.core.name + ' · ' + docs.label;
+  if (docs) {
+    appLink.classList.remove('unset');
+    appLink.href = docs.url;
+    // The name is beside it in plain text, so the link's own title says what it opens rather than
+    // repeating the label under the pointer.
+    appLink.title = docs.url;
+    appLink.textContent = docs.label;
+  } else {
+    // Nothing to open, so nothing that looks like it opens: the anchor loses its href, which is
+    // what takes it out of the tab order and out of the accent colour, and says what is missing
+    // instead of naming a host. The tooltip says where to put it, because the reader who notices
+    // this line is the reader who wants it filled in.
+    appLink.removeAttribute('href');
+    appLink.classList.add('unset');
+    appLink.title = 'set core.swaggerUi or core.openApi in the config, or in the designer';
+    appLink.textContent = 'no API docs configured';
+  }
   document.title = 'Antipode — ' + CONFIG.core.name;
   for (const slot of document.querySelectorAll('[data-core-name]')) slot.textContent = CONFIG.core.name;
 
@@ -1897,8 +1950,8 @@
     // open, and on that card it is the fill it is drawn over.
     '<linearGradient id="topo-tray" x1="0" x2="1" y1="0" y2="0">' +
     '<stop offset="0" stop-color="#1b2530" stop-opacity="0"/>' +
-    '<stop offset="0.24" stop-color="#1b2530" stop-opacity="0.95"/>' +
-    '<stop offset="1" stop-color="#1b2530" stop-opacity="0.97"/></linearGradient>' +
+    '<stop offset="0.22" stop-color="#1b2530" stop-opacity="0.99"/>' +
+    '<stop offset="1" stop-color="#1b2530" stop-opacity="1"/></linearGradient>' +
     '</defs>' +
     '<rect x="-400" y="-40" width="2000" height="560" fill="url(#topo-grid)"/>' +
     // Over the middle of the column each one names, rather than at a hand-written x. The old
