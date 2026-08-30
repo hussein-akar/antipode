@@ -66,7 +66,7 @@ perfectly and changes nothing.
 {
   "version": 1,
   "meta": { "name": "orders-service", "description": "…" },
-  "server": { "port": 8090, "requestLogLimit": 1000 },
+  "server": { "port": 8090, "requestLogLimit": 1000, "parallel": 8 },
   "core": { "name": "orders-service", "baseUrl": "http://host.docker.internal:8080", "openApi": "/v3/api-docs" },
   "transports": [],
   "schemas": [],

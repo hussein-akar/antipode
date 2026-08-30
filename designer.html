@@ -3536,6 +3536,10 @@
             type: 'number',
             hint: 'how many calls the log holds. The counters outlive it, so a burst is still counted exactly.',
           }),
+          field('Deliveries in flight', config.server.parallel, (value) => { config.server.parallel = value; commit(false); }, {
+            type: 'number',
+            hint: 'how many of a run go out at once. Eight is wide enough to be traffic and narrow enough that what comes back is your app rather than its accept queue — raise it to ask what a hundred at once does.',
+          }),
         ]),
       ],
     };
