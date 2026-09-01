@@ -51,8 +51,12 @@ of reachable states is not bounded.
 
 What it costs, stated plainly: a configured endpoint is JSON anyone can write, but a *system's rules*
 are still something somebody has to think through, and the sharp end of one is a behaviour pack,
-which is JavaScript somebody maintains. Record-and-playback, a verification API, proxying, gRPC —
-none of that is here. The two are not competitors.
+which is JavaScript somebody maintains. Record-and-playback, a verification API, gRPC — none of that
+is here. The two are not competitors.
+
+Proxying *is* here, and it is not the usual reason for it: `server.mode` decides whether a matched
+call is answered from the world or sent on to the real system, and the point of having both is the
+seam between them — see [answering, or passing through](#answering-or-passing-through).
 
 | | WireMock | Antipode |
 |---|---|---|
@@ -221,6 +225,10 @@ curl -X POST localhost:8090/__admin/config/presets/empty/apply       # and back 
 curl -X PUT   localhost:8090/__admin/config -d '{"core":{"name":"My service"}}' \
      -H 'Content-Type: application/json'                           # or just say what yours is called
 ```
+
+`proxy` is the third, and the one to load when you want to see the mode rather than the map: one
+ledger modelled here and standing in front of a real one, so the same four calls answer twice and
+disagree about every number. It needs the little service in `examples/proxy-demo/` running beside it.
 
 `starter` is the one to read first, because it is small enough to hold in your head. `reference` is
 the one to read when you want to know where the ceiling is: six systems whose state really moves, an
@@ -431,6 +439,7 @@ and because the paths below name where the document itself lives, which the docu
 | Variable | Default | |
 |---|---|---|
 | `ANTIPODE_PORT` | the config's `server.port` | wins over it, for a container told which port to use |
+| `ANTIPODE_MODE` | the config's `server.mode` | `mock` or `proxy`, and the reason the switch is on `server` rather than in the map — see [answering, or passing through](#answering-or-passing-through) |
 | `ANTIPODE_CONFIG` | `./config/antipode.json` | the topology |
 | `ANTIPODE_CONFIG_DIR` | `./config` | where `history/` is kept |
 | `ANTIPODE_DATA_DIR` | `./data` | where live state is written |
@@ -464,6 +473,56 @@ process.
 **Or edit `config/antipode.json`.** It is re-read when it changes on disk, same as the state files
 next to it, so `vim` and save is a working edit loop.
 
+### Answering, or passing through
+
+Everything above assumes this server *is* the world. It does not have to be. `server.mode` is `mock`
+or `proxy`, and it decides what happens after a call has been matched:
+
+| | `mock` | `proxy` |
+|---|---|---|
+| a matched endpoint | answered from rules, state and collections | sent to that service's `uri`, and the real answer comes back |
+| an unmatched path | 404 | 404 — nothing names a service, so nothing names a destination |
+| `data/<service>.json` | the world | dormant, and still there when you switch back |
+| fault rules | as always | as always, and now in front of a real system |
+
+**`uri` is the value the app's base-url property held before it was pointed here.** That is the whole
+rule, and everything else follows from it: a forward is `uri` + the pathname the call arrived on +
+its query string, verbatim. Nothing is stripped, nothing is rewritten. It holds when the real system
+sits behind a gateway path too — if the property was `https://gateway.internal/ledger`, the whole of
+that string is the `uri`, because the app was already sending paths relative to it.
+
+```json
+{ "key": "ledger", "name": "Ledger", "uri": "https://ledger.internal", "endpoints": [ … ] }
+```
+
+`proxy` needs a `uri` on every enabled service and the save is refused without one. Set it whichever
+mode you are in: it costs a line, it is read only when proxying, and the two together are what let
+**one committed document run both ways**. `ANTIPODE_MODE` wins over the file exactly as
+`ANTIPODE_PORT` does — so the config in your repository is a stand-in on a laptop and a pass-through
+in a shared environment, with nothing different between them but an environment variable. The
+override is never written back; the document stays as the team wrote it.
+
+**Why one switch rather than one per service.** Endpoints read across services —
+`{{ find(services.directory.customers, …) }}` is the ordinary way one system knows about another. A
+world with half its systems real and half modelled has those expressions reading a file nothing is
+writing, and they do not fail: they fall through a `??` and invent something plausible. A single
+switch makes that combination unreachable. Per-service exceptions want a validator that reads the
+expressions and refuses the entangled ones, and that is a larger piece of work than this.
+
+**What proxy mode is for.** Not "a mock you can turn off" — it is the seam. Point it at the real
+systems, watch what the app actually does, and then take one over at a time as the questions get
+sharper: this endpoint answers from a world I control, the other forty do not. A pass-through with
+faults on it is a thing you already have — this is the half where the world takes over.
+
+**And what it costs.** Request bodies are buffered, so a large upload is held in memory. Responses
+are forwarded whole rather than streamed, so SSE and long-poll do not work through it. There is no
+`upgrade` handler, so WebSocket does not either, and `node:http` will not carry gRPC. Client
+certificates to a real system need an agent `fetch` cannot reach. `Location` and `Set-Cookie` come
+back exactly as the real system wrote them — which for an OAuth-shaped flow means the app is handed
+the real host. This is a development tool pointed at development systems.
+
+`presets/proxy.json` is a worked one, with a real service in `examples/proxy-demo/` to point it at.
+
 ### A service, and the calls made on it
 
 ```json
@@ -471,6 +530,7 @@ next to it, so `vim` and save is a working edit loop.
   "key": "ledger",
   "name": "Ledger",
   "sub": "balances · payments",
+  "uri": "https://ledger.internal",
   "layout": { "x": 766, "y": 102 },
   "seed": { "accounts": { "acc-1001": { "balance": "1250.00", "held": "0.00" } } },
   "endpoints": [
