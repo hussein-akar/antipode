@@ -1605,6 +1605,10 @@
     // null forever on a server too old to serve it — the panel loses one read-only line and nothing
     // else, which is the right amount of damage for a nicety.
     db: null,
+    // lib/wiring.mjs, over /__admin/wiring.mjs, for the same bargain: it says which channels go
+    // around the app rather than into it, and a server too old to serve it costs this page the arch
+    // over the core and nothing besides.
+    wiring: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1693,6 +1697,12 @@
       // because this is a classic script and always has been; caught rather than awaited into the
       // destructure because a page that will not open is a worse outcome than a missing preview.
       state.db ? null : import('/__admin/database.mjs').then((module) => { state.db = module; }).catch(() => {}),
+      // The second one, and the same argument. Which channels go around the app instead of into it
+      // is a rule the console draws, the server counts by and this page has to redraw on every
+      // keystroke of the URL being typed — so all three run lib/wiring.mjs rather than two of them
+      // running an imitation of it. Caught for the same reason: a map drawn the old way is a far
+      // better outcome than a page that will not open.
+      state.wiring ? null : import('/__admin/wiring.mjs').then((module) => { state.wiring = module; }).catch(() => {}),
     ]);
     state.config = clone(config);
     state.saved = clone(config);
@@ -1823,6 +1833,45 @@
   };
 
   /**
+   * The wire for a channel that does not go into the core at all — over the top of it, and down
+   * into the system it actually lands on.
+   *
+   * The console draws the same arch for the same reason, and the shape is the whole of the message:
+   * a line that climbs over the card and comes down the far side says *this does not go through
+   * your service* without a legend to look it up in. A cubic whose two control points share a `y`
+   * passes through `(y1 + y2 + 6c) / 8` at its middle, so solving that for the height wanted is
+   * what puts the top of the arch where it was asked for however far apart the two ends are.
+   */
+  const arcOver = (x1, y1, x2, y2, core) => {
+    // Over the top where there is room and under the bottom where there is not. The core is placed
+    // by dragging it, so "there is room above" is not something this can assume — and an arch that
+    // grazed the card's corner would say the opposite of what it is drawn to say.
+    const above = core.layout.y - 36;
+    const crest = above >= 4 ? Math.min(y1, y2, above) : Math.max(y1, y2, core.layout.y + core.layout.h + 36);
+    const lift = (8 * crest - y1 - y2) / 6;
+    const bend = Math.max(60, Math.abs(x2 - x1) * 0.3);
+    return `M${x1},${y1} C${x1 + bend},${lift} ${x2 - bend},${lift} ${x2},${y2}`;
+  };
+
+  /**
+   * Where each channel's traffic lands, as the document currently stands.
+   *
+   * Recomputed on every render rather than cached, because the answer changes as somebody types the
+   * URL: the wire has to leave the core the moment the address stops being the core's, which is the
+   * feedback the field is worth having. It is cheap — a regex and a walk of the endpoints — and a
+   * cache would be a second copy of the config's truth for no gain anybody could see.
+   *
+   * Empty until the module arrives, so a page whose import failed draws the map it always drew.
+   */
+  const bypassMap = (config) => {
+    if (!state.wiring) return {};
+    const known = new Set(config.services.map((service) => service.key));
+    // The address that served this page, which is the one thing here that cannot disagree with
+    // the running server — `server.port` can, whenever ANTIPODE_PORT overruled it.
+    return Object.fromEntries(Object.entries(state.wiring.bypasses(config, location.origin)).filter(([, service]) => known.has(service)));
+  };
+
+  /**
    * Where the cards actually are, with nothing else counted.
    *
    * This is deliberately not `worldBox`: that one is the sheet of paper, kept wide and tall enough
@@ -1915,11 +1964,22 @@
 
     // A selected card lights the line it is on. Twenty grey curves is a picture of the topology; the
     // one you are editing being blue is an answer to "and which of these is this".
+    // Where each one actually goes, which is not always into the core. A channel pointed at a
+    // mocked system's own path never touches the service under test, and drawing it through the
+    // core anyway is the map describing a topology nobody configured — see lib/wiring.mjs.
+    const past = bypassMap(config);
     config.channels.forEach((channel, index) => {
+      const to = past[channel.key] ? config.services.find((service) => service.key === past[channel.key]) : null;
       wire(
-        curve(channel.layout.x + SIZE.channel.w, channel.layout.y + SIZE.channel.h / 2, core.layout.x, anchorIn(index, config.channels.length)),
+        to
+          ? arcOver(channel.layout.x + SIZE.channel.w, channel.layout.y + SIZE.channel.h / 2, to.layout.x, to.layout.y + SIZE.service.h / 2, core)
+          : curve(channel.layout.x + SIZE.channel.w, channel.layout.y + SIZE.channel.h / 2, core.layout.x, anchorIn(index, config.channels.length)),
         !channel.enabled || channel.adhoc,
-        selected('channel', channel.key),
+        // Either end of it, because an arch has two. A wire into the core finishes on the one card
+        // nothing selects, so a channel's own card was the only thing that could light it; an arch
+        // finishes on a *system*, and picking that system and seeing every wire but the one its
+        // traffic actually arrives on light up is the map answering a different question.
+        selected('channel', channel.key) || (!!to && selected('service', to.key)),
       );
     });
     config.services.forEach((service, index) => {
@@ -3531,6 +3591,27 @@
         keys: [keyChip('config/antipode.json'), keyChip(':' + servedPort(), 'the port this page came from, and the one the config says')],
       }),
       body: [
+        // The mode first, because it is the one setting on this panel that changes what every call
+        // does. The other two are sizes.
+        fixedBox('What it does with a call', [
+          picker(
+            'Mode',
+            config.server.mode,
+            (state.schema.modes ?? ['mock', 'proxy']).map((value) => ({
+              value,
+              label: value === 'proxy' ? 'proxy — send it to the real system' : 'mock — answer it from this world',
+            })),
+            (value) => { config.server.mode = value; commit(true); },
+            {
+              hint:
+                'proxy sends every matched call to that service\'s URI and hands back what it said — the rules, the state and the seeds sit dormant. One switch for the whole map: a world with some systems real and some modelled has expressions reading files nothing is writing. ANTIPODE_MODE overrules this, so the same document deploys either way.',
+            },
+          ),
+          field('Upstream timeout', config.server.upstreamTimeoutMs, (value) => { config.server.upstreamTimeoutMs = value; commit(false); }, {
+            type: 'number',
+            hint: 'how long a real system gets to answer in proxy mode, in milliseconds. It matters: this server is in the path of every dependency call, so one that has stopped answering holds a socket here for this long.',
+          }),
+        ]),
         fixedBox('This server', [
           field('Request log size', config.server.requestLogLimit, (value) => { config.server.requestLogLimit = value; commit(false); }, {
             type: 'number',
@@ -3897,6 +3978,18 @@
         }),
       }),
       body: [
+      // Above the endpoints, because in proxy mode it is what answers them — and because a service
+      // whose URI is blank while the mode is proxy is a 502 waiting to happen, which is worth
+      // seeing before scrolling past it.
+      fixedBox('Where the real one is', [
+        field('URI', service.uri, (value) => { service.uri = value; commit(false); }, {
+          mono: true,
+          placeholder: 'https://' + service.key + '.internal',
+          hint:
+            'the base-url your app used for this system before it was pointed here — scheme, host, and any gateway path. A forward is this plus the path the call arrived on, so nothing else needs writing down. Read only when the mode is proxy.',
+        }),
+      ]),
+
       collectionsBox(service),
 
       // The calls first, because they are what a service *is* to the app: nobody opens Ledger to

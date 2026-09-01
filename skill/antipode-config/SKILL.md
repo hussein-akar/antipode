@@ -66,7 +66,7 @@ perfectly and changes nothing.
 {
   "version": 1,
   "meta": { "name": "orders-service", "description": "…" },
-  "server": { "port": 8090, "requestLogLimit": 1000, "parallel": 8 },
+  "server": { "port": 8090, "requestLogLimit": 1000, "parallel": 8, "mode": "mock" },
   "core": { "name": "orders-service", "baseUrl": "http://host.docker.internal:8080", "openApi": "/v3/api-docs" },
   "transports": [],
   "schemas": [],
@@ -75,6 +75,7 @@ perfectly and changes nothing.
       "key": "ledger",
       "name": "Ledger",
       "sub": "ledger.base-url",
+      "uri": "https://ledger.internal",
       "seed": { "accounts": { "acc-1": { "accountId": "acc-1", "available": "1250.00", "currency": "EUR" } }, "holds": {} },
       "collections": [
         { "key": "accounts", "label": "Accounts", "at": "accounts", "shape": "map", "id": "accountId",
@@ -133,6 +134,25 @@ Six things in there are load-bearing and easy to get wrong:
 - **A channel's prep calls are `request.steps`**, beside `body` inside `request` — not on the channel.
   A delivery carrying something the service minted needs them; most channels have none. Phase 2.4 has
   the shape.
+
+### Answering, or passing through
+
+`server.mode` is `mock` or `proxy` and applies to the whole instance. In `mock` — the default, and
+what everything below this line is about — a matched call is answered from the world: rules, state,
+collections. In `proxy` the same match happens, the same service is identified, and then the call
+goes to that service's `uri` and the real system's answer comes back untouched.
+
+**Write `mock` and fill in `uri` anyway.** The mode is a property of the deployment rather than of
+the document — `ANTIPODE_MODE` overrules whatever is saved, so one committed config runs as a
+stand-in on a laptop and as a pass-through in a shared environment with nothing different between
+them. Your job is to leave both doors open: the world for `mock`, and the address for `proxy`. Do not
+set `proxy` in a config you are generating; that is somebody's decision about an environment you
+cannot see.
+
+The switch is one setting for the whole map and not one per service, which is worth knowing while
+you write: expressions reach across services (`services.directory.customers`), so a world with half
+its systems real and half modelled would have expressions reading files nothing is writing. They
+would not fail — they would fall through a `??` and invent something plausible.
 
 ### Names, and what the card already says
 
@@ -340,6 +360,17 @@ mocked.
 **Do not expect either profile to tell you which system is which.** The `local` profile collapses them
 all onto one host, and the default profile is frequently `"${LEDGER_BASE_URL:}"` — an empty placeholder
 filled in per environment. It is normal for a repository to contain no resolved host at all.
+
+**Write the real one down as `uri` when you find it.** A service's `uri` is the value the property
+held *before* it was pointed at Antipode — scheme, host, and any gateway path — and it is the one
+field you are already holding the answer to. It costs a line here and it is the difference between a
+generated config that can only stand in for a system and one that can also pass calls through to it
+(`server.mode`, below). Take it from the profile that names a real host: a `dev` or `staging` profile,
+or the default when it resolves. Leave `uri` out when nothing in the repository resolves — a guessed
+address is worse than an absent one, because proxy mode would dial it.
+
+Do **not** take it from the `local` profile. That one points at Antipode, and a `uri` of
+`http://localhost:8090` is this server told to forward to itself.
 
 ### 1.3 Group call sites into services
 
@@ -605,6 +636,12 @@ under sixty routes, and say why they are worth taking.
 Use the ad-hoc card (`POST /__admin/call`) for one-offs — it takes any method and any path, and
 offers the spec's own path list when the service has a spec — so an operation somebody wants to press
 once is not a reason to add a card.
+
+**`{{ core.baseUrl }}` is the app and `{{ self.baseUrl }}` is Antipode.** Nearly every channel you
+write wants the first — a channel *is* something calling the service, so its URL is the app's. Reach
+for `self.baseUrl` only for a delivery deliberately aimed at one of the systems on the right, to
+drive that system with no app in front of it. Never write either address out in full: a literal host
+is right in one place to run this and wrong in the other.
 
 ### 2.4 Build a channel per chosen operation
 

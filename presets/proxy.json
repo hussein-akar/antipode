@@ -1,0 +1,318 @@
+{
+  "version": 1,
+  "meta": {
+    "name": "Proxy demo",
+    "description": "One ledger, two worlds. It loads in mock mode and answers from its own state; set the mode to proxy on the Server panel and the same calls go to the real ledger in examples/proxy-demo, which answers REAL instead of MOCK. Start that first: node examples/proxy-demo/ledger.mjs. The one address that cannot follow you is the ledger's own \u2014 services[ledger].uri is written for the image; running the source on your own machine, make it http://localhost:8085."
+  },
+  "server": {
+    "port": 8090,
+    "requestLogLimit": 500,
+    "mode": "mock",
+    "upstreamTimeoutMs": 30000
+  },
+  "core": {
+    "key": "core",
+    "name": "PaymentsApp",
+    "sub": "the service under test",
+    "baseUrl": "http://host.docker.internal:8080",
+    "openApi": "/v3/api-docs",
+    "swaggerUi": "/swagger-ui/index.html",
+    "layout": {
+      "x": 420,
+      "y": 163,
+      "w": 200,
+      "h": 150
+    }
+  },
+  "transports": [],
+  "schemas": [],
+  "services": [
+    {
+      "key": "ledger",
+      "name": "Ledger",
+      "sub": "balances and payments",
+      "enabled": true,
+      "uri": "http://host.docker.internal:8085",
+      "layout": {
+        "x": 766,
+        "y": 60
+      },
+      "seed": {
+        "comment": "Deliberately not the balances the real ledger starts with. Two worlds that agree about everything prove nothing about which one answered.",
+        "accounts": {
+          "acc-1": {
+            "balance": "100.00"
+          },
+          "acc-2": {
+            "balance": "40.00"
+          }
+        },
+        "nextPayment": 1
+      },
+      "collections": [
+        {
+          "key": "accounts",
+          "label": "Accounts",
+          "at": "accounts",
+          "shape": "map",
+          "id": "accountId",
+          "columns": [
+            "balance"
+          ],
+          "fields": [
+            {
+              "name": "balance",
+              "label": "balance",
+              "type": "text",
+              "invent": "amount"
+            }
+          ]
+        }
+      ],
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/accounts/{accountId}",
+          "caller": "payments \u00b7 LedgerClient",
+          "note": "read \u00b7 the same path the real ledger publishes",
+          "rules": [
+            {
+              "name": "no such account",
+              "when": [
+                "!has(state.accounts, params.accountId)"
+              ],
+              "respond": {
+                "status": 404,
+                "body": {
+                  "error": "no such account",
+                  "accountId": "{{ params.accountId }}",
+                  "source": "MOCK"
+                }
+              }
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {
+              "accountId": "{{ params.accountId }}",
+              "balance": "{{ state.accounts[params.accountId].balance }}",
+              "source": "MOCK"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/payments",
+          "caller": "payments \u00b7 LedgerClient",
+          "note": "write \u00b7 honours Idempotency-Key, exactly as the real one does",
+          "idempotency": {
+            "header": "Idempotency-Key",
+            "store": "replies",
+            "replayStatus": 200,
+            "countAttempts": true
+          },
+          "rules": [
+            {
+              "name": "no such account",
+              "when": [
+                "!has(state.accounts, body.accountId)"
+              ],
+              "respond": {
+                "status": 404,
+                "body": {
+                  "error": "no such account",
+                  "accountId": "{{ body.accountId }}",
+                  "source": "MOCK"
+                }
+              }
+            },
+            {
+              "name": "not enough in the account",
+              "when": [
+                "cents(state.accounts[body.accountId].balance) < cents(body.amount)"
+              ],
+              "respond": {
+                "status": 409,
+                "body": {
+                  "error": "insufficient funds",
+                  "balance": "{{ state.accounts[body.accountId].balance }}",
+                  "source": "MOCK"
+                }
+              }
+            }
+          ],
+          "respond": {
+            "status": 201,
+            "let": {
+              "left": "{{ subtractAmount(state.accounts[body.accountId].balance, body.amount) }}"
+            },
+            "body": {
+              "paymentId": "pay-{{ state.nextPayment }}",
+              "accountId": "{{ body.accountId }}",
+              "charged": "{{ body.amount }}",
+              "balance": "{{ left }}",
+              "source": "MOCK"
+            },
+            "mutate": [
+              {
+                "op": "set",
+                "target": "state.accounts[body.accountId].balance",
+                "value": "{{ left }}"
+              },
+              {
+                "op": "set",
+                "target": "state.nextPayment",
+                "value": "{{ state.nextPayment + 1 }}"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "channels": [
+    {
+      "key": "balance",
+      "name": "Balance check",
+      "sub": "reads the ledger, whichever world is answering",
+      "kind": "http",
+      "layout": {
+        "x": 24,
+        "y": 40
+      },
+      "fields": [
+        {
+          "name": "account",
+          "label": "account",
+          "type": "select",
+          "default": "acc-1",
+          "options": [
+            {
+              "value": "acc-1"
+            },
+            {
+              "value": "acc-2"
+            },
+            {
+              "value": "acc-404"
+            }
+          ],
+          "hint": "acc-1 and acc-2 exist in both worlds; acc-404 exists in neither, so it is the 404 path",
+          "invent": {
+            "as": "oneOf"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{ self.baseUrl }}/api/accounts/{{ values.account }}"
+      }
+    },
+    {
+      "key": "payment",
+      "name": "Payment",
+      "sub": "writes \u00b7 amount invented per delivery",
+      "kind": "http",
+      "layout": {
+        "x": 24,
+        "y": 150
+      },
+      "maxCount": 500,
+      "fields": [
+        {
+          "name": "account",
+          "label": "account",
+          "type": "select",
+          "default": "acc-1",
+          "options": [
+            {
+              "value": "acc-1"
+            },
+            {
+              "value": "acc-2"
+            }
+          ],
+          "invent": {
+            "as": "oneOf"
+          }
+        },
+        {
+          "name": "amount",
+          "label": "amount",
+          "type": "text",
+          "default": "",
+          "hint": "blank invents one per delivery, so a run of 50 drains the balance 50 different ways rather than sending one amount 50 times",
+          "invent": {
+            "as": "amount",
+            "min": 1,
+            "max": 40
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{ self.baseUrl }}/api/payments",
+        "contentType": "application/json",
+        "body": {
+          "accountId": "{{ values.account }}",
+          "amount": "{{ values.amount }}"
+        }
+      }
+    },
+    {
+      "key": "retry",
+      "name": "Retry under one key",
+      "sub": "the ambiguous timeout, in one click",
+      "kind": "http",
+      "layout": {
+        "x": 24,
+        "y": 268
+      },
+      "fields": [
+        {
+          "name": "amount",
+          "label": "amount",
+          "type": "text",
+          "default": "25.00"
+        },
+        {
+          "name": "key",
+          "label": "idempotency key",
+          "type": "text",
+          "default": "",
+          "hint": "blank invents one per delivery. The step and the retry both carry THIS value \u2014 one key called twice is what makes it a retry rather than a second payment.",
+          "invent": {
+            "as": "uuid"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{ self.baseUrl }}/api/payments",
+        "contentType": "application/json",
+        "headers": {
+          "Idempotency-Key": "{{ values.key }}"
+        },
+        "body": {
+          "accountId": "acc-1",
+          "amount": "{{ values.amount }}"
+        },
+        "steps": [
+          {
+            "as": "first",
+            "method": "POST",
+            "url": "{{ self.baseUrl }}/api/payments",
+            "contentType": "application/json",
+            "headers": {
+              "Idempotency-Key": "{{ values.key }}"
+            },
+            "body": {
+              "accountId": "acc-1",
+              "amount": "{{ values.amount }}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

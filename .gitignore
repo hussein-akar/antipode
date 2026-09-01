@@ -34,6 +34,16 @@ config/assets/
 # ones live inline in the config, where they are diffed and shared with it — see lib/schemas.mjs.
 config/schemas/
 
+# The same four rules again, for a config dir that is not called `config`.
+#
+# `config/` is only the default: `ANTIPODE_CONFIG_DIR` points this server at whichever directory a
+# person wants, and running two worlds side by side — a scratch one on another port while the real
+# one keeps answering — is what that variable is for. The second one is a config, its history and
+# its assets exactly as the first one is, and none of that is this repository's to carry. Named
+# rather than globbed, because a rule wide enough to catch any config dir would also catch source
+# directories nobody has written yet; add the line if you make another.
+antipode/
+
 # Behaviour packs belong to the products that own them and are mounted in here, so this repository is
 # their mount point and never their home — see README.md § Behaviour packs. A directory Docker created
 # to hang a bind mount on is not something to commit, nor is somebody's checkout of their own pack,

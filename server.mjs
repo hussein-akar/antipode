@@ -40,11 +40,13 @@ import { assetRoutes } from './lib/assets.mjs';
 import { bootPacks, loadPacks, packsUsedBy } from './lib/behaviors.mjs';
 import { channelRoutes } from './lib/channels.mjs';
 import { collectionRoutes, sow } from './lib/collections.mjs';
-import { config, configFile, onChange } from './lib/config.mjs';
+import { config, configFile, mode, onChange } from './lib/config.mjs';
 import { armPending, buildBehaviorAdmin, buildServices, forgetPending } from './lib/engine.mjs';
-import { empty, html, json, passthrough, readBody, readBytes, text, writeResult } from './lib/http.mjs';
+import { empty, html, json, parseBody, passthrough, readBytes, setBoundPort, text, writeResult } from './lib/http.mjs';
 import { EMPTY_REGISTRY, REGISTRY_PATH, registryAdminRoutes, registryRoutes, syncSchemas } from './lib/registry.mjs';
 import { clear, entries, push, setWindow, stats } from './lib/log.mjs';
+import { FROM_CHANNEL } from './lib/wiring.mjs';
+import { forLog } from './lib/redact.mjs';
 import { dataDir, forgetStore, knownStores, setSeedProvider, storeFor } from './lib/store.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -83,6 +85,19 @@ const exprModule = join(here, 'lib', 'expr.mjs');
  * It imports nothing, which is what makes that possible.
  */
 const databaseModule = join(here, 'lib', 'database.mjs');
+
+/**
+ * Which channels go around the app instead of into it, served to both pages for the third time the
+ * same argument has been made on this file.
+ *
+ * The map draws a channel into the core and the core out to a system, and that is an assumption
+ * rather than a reading: a channel pointed at a mocked system's own path never touches the app. The
+ * console has to draw that, the designer has to redraw it on every keystroke of the URL being
+ * typed, and the log has to count it — three readers, so the rule is one file all three run rather
+ * than one file and two imitations of it. lib/wiring.mjs imports nothing, which is what lets the
+ * browser have it.
+ */
+const wiringModule = join(here, 'lib', 'wiring.mjs');
 
 const faults = () => storeFor('faults');
 /** An empty rule book. Faults are the one store that is not a service, so nothing in the config
@@ -135,6 +150,7 @@ const coreAdmin = [
   // Not a page either — the console imports this. See `exprModule`.
   { method: 'GET', pattern: /^\/__admin\/expr\.mjs$/, handler: () => passthrough(200, readFileSync(exprModule, 'utf8'), 'application/javascript') },
   { method: 'GET', pattern: /^\/__admin\/database\.mjs$/, handler: () => passthrough(200, readFileSync(databaseModule, 'utf8'), 'application/javascript') },
+  { method: 'GET', pattern: /^\/__admin\/wiring\.mjs$/, handler: () => passthrough(200, readFileSync(wiringModule, 'utf8'), 'application/javascript') },
   {
     method: 'GET',
     pattern: /^\/__admin\/skill$/,
@@ -175,7 +191,11 @@ const coreAdmin = [
         status: 'UP',
         core: live.core.name,
         port: live.server.port,
-        services: live.services.map((service) => service.key),
+        // What this instance does with a call, and where each system's calls go when that is
+        // 'proxy'. Answered here rather than only drawn on the map, because the reader who most
+        // needs it is a CI log or somebody on a terminal, and neither has a browser.
+        mode: mode(live),
+        services: live.services.map((service) => (mode(live) === 'proxy' ? { key: service.key, uri: service.uri || null } : service.key)),
         channels: live.channels.map((channel) => channel.key),
         packs: packsUsedBy(live).map((pack) => pack.key),
       });
@@ -308,16 +328,23 @@ function withSystem(name, handler) {
 
 function index() {
   const live = config();
+  const proxied = mode(live) === 'proxy';
   const lines = [
-    `Antipode — the world ${live.core.name} thinks is real`,
+    proxied
+      ? `Antipode — passing ${live.core.name}'s calls through to the real systems`
+      : `Antipode — the world ${live.core.name} thinks is real`,
     '',
     `Core:    ${live.core.name} at ${live.core.baseUrl}`,
+    `Mode:    ${mode(live)}${proxied ? '  (matched calls go to each system\'s uri)' : '  (matched calls are answered from the world)'}`,
     `Config:  ${configFile}`,
     '',
-    'Systems it calls:',
+    proxied ? 'Systems it forwards to:' : 'Systems it calls:',
     ...(live.services.length
       ? live.services.flatMap((service) =>
-          service.endpoints.map((endpoint) => `  ${endpoint.method.padEnd(6)} ${endpoint.display}   (${service.key})`),
+          service.endpoints.map(
+            (endpoint) =>
+              `  ${endpoint.method.padEnd(6)} ${endpoint.display}   (${service.key})${proxied ? ` -> ${service.uri || 'NO URI SET'}` : ''}`,
+          ),
         )
       : ['  (none configured — open /__admin/designer)']),
     '',
@@ -399,10 +426,39 @@ async function handle(req, res) {
   // PDF does not survive — so the exception is named here rather than guessed from a content type,
   // which would put a second meaning on every body in the server to serve one route. See lib/assets.mjs.
   const uploading = method === 'PUT' && pathname.startsWith('/__admin/assets/');
-  const body = uploading ? await readBytes(req) : await readBody(req);
+  // Read once, kept as bytes, parsed from what was kept.
+  //
+  // It used to be one or the other: `readBytes` for the single route whose body is a file, and
+  // `readBody` — which decodes UTF-8 and parses JSON — for everything else. Proxy mode needs both at
+  // once. The bytes are what gets sent on to the real system, and they have to be the bytes that
+  // arrived: a PDF read as text loses every byte over 0x7F, and a proxy that corrupts what it
+  // carries is worse than no proxy. The parsed document is what a rule's `when` reads. A stream is
+  // consumed once, so it is consumed here and both views are taken from the buffer.
+  const raw = await readBytes(req);
+  const body = uploading ? raw : parseBody(raw);
   const idempotencyKey = req.headers['idempotency-key'] ?? null;
   const query = Object.fromEntries(url.searchParams);
-  const ctx = { req, body, headers: req.headers, idempotencyKey, query, params: [] };
+  const ctx = {
+    req,
+    body,
+    raw,
+    headers: req.headers,
+    idempotencyKey,
+    query,
+    params: [],
+    // What a forward is built from — see lib/forward.mjs. On the context rather than dug out of
+    // `req` there, so the forwarder never has to know it is being handed a Node request object.
+    method,
+    pathname,
+    search: url.search,
+    origin: {
+      clientIp: req.socket?.remoteAddress ?? '',
+      host: req.headers.host ?? '',
+      // This server terminates plaintext. When it learns to terminate TLS this becomes a question
+      // worth asking rather than a constant.
+      proto: 'http',
+    },
+  };
 
   if (pathname === '/') return writeResult(res, html(200, readFileSync(pages.console, 'utf8')));
   if (pathname === '/designer') return writeResult(res, html(200, readFileSync(pages.designer, 'utf8')));
@@ -416,7 +472,7 @@ async function handle(req, res) {
     if (!matched) return writeResult(res, text(404, `No registry route for ${method} ${pathname}`));
     const result = await matched.route.handler({ ...ctx, params: matched.params });
     const responseBody = writeResult(res, result);
-    record({ service: 'registry', method, pathname, idempotencyKey, body, result, responseBody, fault: null, started });
+    record({ service: 'registry', method, pathname, idempotencyKey, body, contentType: req.headers['content-type'], result, responseBody, fault: null, started });
     return undefined;
   }
 
@@ -441,7 +497,10 @@ async function handle(req, res) {
       : await matched.route.handler({ ...ctx, params: matched.params });
 
     const responseBody = writeResult(res, result);
-    record({ service: service.name, method, pathname, idempotencyKey, body, result, responseBody, fault, started });
+    // Who made this call. Absent for every call the app makes, which is the ordinary case and the
+    // one the map's out-wire was drawn for; set when a channel sent the delivery straight here
+    // instead of through the app — see `FROM_CHANNEL` in lib/wiring.mjs.
+    record({ service: service.name, method, pathname, idempotencyKey, body, contentType: req.headers['content-type'], result, responseBody, fault, started, via: req.headers[FROM_CHANNEL] ?? null });
     return undefined;
   }
 
@@ -449,24 +508,44 @@ async function handle(req, res) {
   return writeResult(res, text(404, `No mock route for ${method} ${pathname}\nSee GET /__admin for what is configured, or /__admin/designer to configure it.`));
 }
 
-function record({ service, method, pathname, idempotencyKey, body, result, responseBody, fault, started }) {
+function record({ service, method, pathname, idempotencyKey, body, contentType, result, responseBody, fault, started, via = null }) {
   const took = Date.now() - started;
+  // Where the answer came from, on every row, because in proxy mode it is the first thing anybody
+  // wants to know and the last thing they can infer. `upstream` also carries how much of `tookMs`
+  // was spent out there rather than in here — the number that says whether a slow call is the real
+  // system being slow or this server being in the way.
+  const upstream = result.upstream ?? null;
   push({
     service,
     direction: 'out',
+    // The channel this call came from, on a row that would otherwise read exactly like one the app
+    // made. It is what lets the map fly the dot down the wire the call actually took, and what lets
+    // the core's counters leave out traffic that never reached it — see `count` in lib/log.mjs.
+    ...(via ? { via: String(via) } : {}),
     method,
     path: pathname,
     status: result.status,
     idempotencyKey,
-    request: body,
-    response: responseBody ? tryParse(responseBody) : null,
+    origin: upstream ? 'upstream' : 'model',
+    upstream,
+    // Everything on a row goes through lib/redact.mjs, in both modes. In proxy mode these are a real
+    // system's real bodies; in mock mode a field called `password` was never worth keeping either.
+    request: forLog(body, { contentType }),
+    // A forwarded answer was written out as a Buffer, and `writeResult` returns nothing to log for
+    // one — so the bytes themselves are handed over here, with the content type that says whether
+    // they are worth decoding.
+    response:
+      result.raw && Buffer.isBuffer(result.body)
+        ? forLog(result.body, { contentType: result.contentType })
+        : forLog(responseBody ? tryParse(responseBody) : null),
     fault: fault?.id ?? null,
     tookMs: took,
     started,
   });
   const key = idempotencyKey ? ` key=${idempotencyKey}` : '';
   const injected = fault ? ` (fault ${fault.id})` : '';
-  console.log(`[${service}] ${method} ${pathname} -> ${result.status}${key}${injected} ${took}ms`);
+  const sent = upstream?.url ? ` -> ${upstream.url} ${upstream.tookMs}ms` : '';
+  console.log(`[${service}] ${method} ${pathname} -> ${result.status}${key}${injected}${sent} ${took}ms`);
 }
 
 const tryParse = (value) => {
@@ -511,6 +590,10 @@ const rebind = (port) =>
       server.listen(port, () => {
         server.off('error', onError);
         bound = port;
+        // Said here rather than read from the config, because this is the only line that knows which
+        // port was actually taken — `ANTIPODE_PORT` overrules the document, and a rebind moves it
+        // again. `self.baseUrl` in a channel is dialled against this. See lib/http.mjs.
+        setBoundPort(port);
         announce();
         resolve(port);
       });
