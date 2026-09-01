@@ -33,6 +33,7 @@ import {
   HTTP_METHODS,
   CHANNEL_KINDS,
   KINDS,
+  MODES,
   TRANSPORT_KINDS,
   SENDABLE_KINDS,
   blankConfig,
@@ -98,6 +99,10 @@ const missing = (what) => {
 const schema = () =>
   json(200, {
     methods: HTTP_METHODS,
+    // What `server.mode` may be, so the designer's picker is not a second copy of the list. The
+    // environment can overrule the saved value at run time (see `mode` in lib/config.mjs), which is
+    // why the panel says so rather than showing the live answer — this is the document's field.
+    modes: MODES,
     // The whole table, so a reader gets the label and the destination word with the value rather
     // than holding its own idea of either. The three lists below are still served because they are
     // what the designer's pickers iterate, and all three are derived from this one.

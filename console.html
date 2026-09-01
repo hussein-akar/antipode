@@ -106,6 +106,26 @@
   /* Inherits the strap line's grey, which is quieter than either of the things it stands between —
      which is the whole job of a separator. */
   header .core-sep { font-style: normal; padding: 0 6px; }
+  /* Shown only while proxying. Mock is what this page has always meant, and a badge saying so on
+     every load would be the header stating the normal case — the thing worth interrupting somebody
+     for is that these cards are no longer answering, they are forwarding. */
+  header .mode {
+    display: none;
+    margin-left: 10px;
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    /* `--bad` rather than the map's amber: `--slow` and `--down` are declared inside the topology
+       section, so they resolve to nothing up here and the badge came out plain grey. These two are
+       on :root and are themed for both grounds. */
+    color: var(--bad);
+    background: color-mix(in srgb, var(--bad) 12%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
+  }
+  header .mode.on { display: inline-block; }
   /* A service that publishes no docs. Not a link, and it has to *look* like not a link: an anchor
      with no href already stops being one, but the accent colour is on `header a` and would have
      gone on saying otherwise. */
@@ -614,6 +634,10 @@
      you are pointing at, the ones with a fan out, and the ones that are broken or slow — which are
      the only times the question "which card is this wire going to?" is being asked. */
   .topo.packed .edge { stroke: rgba(126, 166, 204, 0.1); }
+  /* Packed, every wire drops to a whisper so the cards can be read over the top of them. A wire that
+     arches over the core is saying something none of the others is — that this traffic never reaches
+     the app — and at a tenth of an alpha the arch that says it cannot be seen. */
+  .topo.packed .edge.past { stroke: rgba(126, 166, 204, 0.2); }
   .topo.packed .edge.is-down { stroke: rgba(255, 93, 110, 0.5); }
   .topo.packed .edge.is-slow { stroke: rgba(255, 194, 92, 0.4); }
   /* The wire of the card under the pointer, and of every system with its calls out. In the beam's
@@ -772,7 +796,7 @@
        every route this server answers, which is the same thing the map draws with the endpoints
        named and the state attached. It is still at /__admin for anything that wants it. -->
   <span class="sub">
-    <b class="core" id="header-core"></b><i class="core-sep" aria-hidden="true">·</i><a id="header-app" href="#" target="_blank"></a>
+    <b class="core" id="header-core"></b><i class="core-sep" aria-hidden="true">·</i><a id="header-app" href="#" target="_blank"></a><span class="mode" id="header-mode" title="every matched call is being sent to that system's real URI — the rules, the state and the seeds are dormant">proxy</span>
   </span>
 </header>
 
@@ -961,6 +985,12 @@
   import { run, truthy } from '/__admin/expr.mjs';
 
   /**
+   * Which channels go around the app rather than into it — the same file the server counts by, for
+   * the same reason this page runs the server's own expression parser. See lib/wiring.mjs.
+   */
+  import { bypasses } from '/__admin/wiring.mjs';
+
+  /**
    * The world this console is a window on, read once at load.
    *
    * A module rather than a classic script for exactly one reason: the map, the channel forms and the
@@ -1136,6 +1166,19 @@
    * that pack has nothing behind them — they are hidden rather than left to answer 404.
    */
   document.getElementById('header-core').textContent = CONFIG.core.name;
+  /**
+   * Whether these cards are answering or forwarding.
+   *
+   * Read from health rather than from `CONFIG.server.mode`, and the difference matters: `CONFIG` is
+   * the *document*, and `ANTIPODE_MODE` overrules it at run time so that one committed config can
+   * be a stand-in on a laptop and a pass-through in staging. Health reports what this process is
+   * actually doing, which is the only answer this badge can honestly show. See `mode` in
+   * lib/config.mjs for why the document is not rewritten to match.
+   */
+  fetch('/__admin/health')
+    .then((response) => response.json())
+    .then((health) => document.getElementById('header-mode').classList.toggle('on', health.mode === 'proxy'))
+    .catch(() => {});
   const appLink = document.getElementById('header-app');
   const docs = coreDocs();
   if (docs) {
@@ -1468,6 +1511,30 @@
     .filter((service) => service.enabled)
     .map((service) => ({ key: service.key, name: service.name, sub: service.sub || service.key, layout: service.layout }));
   const SERVICE_OF = Object.fromEntries(SERVICES.map((service) => [service.key, service]));
+
+  /**
+   * The channels that go around the app: channel key to the system its traffic actually lands on.
+   *
+   * The map's other shape. A channel drawn into the core and a core drawn out to a system is the
+   * picture this server is *for*, and it was the only picture there was — so a channel pointed at a
+   * mocked system's own path, which never touches the app at all, was drawn passing through a core
+   * it went nowhere near, with the core's own two numbers counting it on both sides.
+   *
+   * Read from the document, so the wire is right before a single call has been made: open the
+   * console on a world configured that way and the bypass is already on the map. What *flies* down
+   * it is read from the rows instead — a URL is a template and only the delivery knows where it
+   * resolved to, so the log says which channel a call came from and this says where to draw it.
+   *
+   * Both ends are filtered to cards that exist. A channel that lands on a disabled system has
+   * nowhere to be drawn to, and drawing it to a card that is not there is worse than the wire it
+   * had before.
+   */
+  const BYPASS = Object.fromEntries(
+    Object.entries(bypasses(CONFIG)).filter(([channel, service]) => SERVICE_OF[service] && CHANNELS.some((one) => one.key === channel)),
+  );
+  /** Where that system sits in its lane, which is what the wire needs and the key is not. `-1` for
+   *  a channel that goes into the app, which is most of them. */
+  const bypassRow = (channel) => (BYPASS[channel] ? SERVICES.findIndex((service) => service.key === BYPASS[channel]) : -1);
 
   /**
    * What we call on each of them, and who makes the call.
@@ -1873,6 +1940,53 @@
   const inAnchor = (i) => spread(rank(CHANNELS, i), Math.max(shownChannels().length, 1), CORE.y + 28, CORE.h - 56);
   const outAnchor = (i) => spread(rank(SERVICES, i), Math.max(shownServices().length, 1), CORE.y + 25, CORE.h - 50);
   const curve = (x1, y1, x2, y2) => 'M' + x1 + ' ' + y1 + 'C' + (x1 + 78) + ' ' + y1 + ',' + (x2 - 78) + ' ' + y2 + ',' + x2 + ' ' + y2;
+
+  /** How far clear of the core an arch passes. Enough to read as deliberate at the scale a packed
+   *  map is drawn at, which is where the room is tightest. */
+  const CLEAR = 34;
+
+  /**
+   * A wire from a channel to a system, around the outside of the core.
+   *
+   * The geometry *is* the message, which is why this is a shape rather than a colour. The map
+   * already spends dashes and hues on what a wire is doing — refused, slow, ad hoc — and a fourth
+   * pattern competing with those would say "look, something is different about this one" when the
+   * thing worth saying is exactly one thing: **it does not go through the core**. A line that
+   * visibly goes around the card and comes back says that without a legend.
+   *
+   * Over the top where there is room and under the bottom where there is not. Packed, the core is
+   * centred in a frame that can be barely taller than the core itself — `CORE.y` bottoms out at
+   * `PACK.top` — and an arch that had to settle for two pixels of clearance would graze the card's
+   * top corner and say the opposite of what it is drawn to say. Underneath is the same statement
+   * made in the direction that has the room.
+   *
+   * The crest is a stated height rather than a curve that happens to miss: a cubic whose two
+   * control points share a `y` passes through `(y1 + y2 + 6c) / 8` at its middle, so solving that
+   * for the height wanted puts the far side of the arch where it was asked for however far apart
+   * the two ends are.
+   */
+  const arc = (x1, y1, x2, y2) => {
+    const above = CORE.y - CLEAR;
+    const crest = above >= 4 ? Math.min(y1, y2, above) : Math.max(y1, y2, CORE.y + CORE.h + CLEAR);
+    const lift = (8 * crest - y1 - y2) / 6;
+    return 'M' + x1 + ' ' + y1 + 'C' + (x1 + 90) + ' ' + lift + ',' + (x2 - 90) + ' ' + lift + ',' + x2 + ' ' + y2;
+  };
+
+  /** Where a channel's wire actually goes — into the core, or over it to the system it lands on. */
+  const chWire = (i) => {
+    const row = bypassRow(CHANNELS[i].key);
+    return row === -1
+      ? curve(chX(i) + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i))
+      : arc(chX(i) + CH.w, chY(i) + CH.h / 2, svX(row), svY(row) + SV.h / 2);
+  };
+
+  /** A bypass wire has a card at both ends, and folding either one takes the wire with it: a line
+   *  drawn to where a card is not is worse than the line it replaced. */
+  const chFolded = (i) => {
+    const row = bypassRow(CHANNELS[i].key);
+    return folded(CHANNELS[i].key) || (row !== -1 && folded(SERVICES[row].key));
+  };
+
   const round = (value) => Math.round(value * 10) / 10;
 
   const clipStart = (text) => '…' + text.slice(text.startsWith('…') ? 2 : 1);
@@ -1988,8 +2102,8 @@
     // Wires first, so the cards sit on top of where they land.
     '<g id="topo-wires">' +
     CHANNELS.map((c, i) =>
-      '<path class="edge' + (c.adhoc ? ' adhoc' : '') + '" id="edge-in-' + c.key + '" d="' +
-      curve(chX(i) + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)) + '"/>').join('') +
+      '<path class="edge' + (c.adhoc ? ' adhoc' : '') + (BYPASS[c.key] ? ' past' : '') + '" id="edge-in-' + c.key + '" d="' +
+      chWire(i) + '"/>').join('') +
     SERVICES.map((s, i) => '<path class="edge" id="edge-out-' + s.key + '" d="' + curve(CORE.x + CORE.w, outAnchor(i), svX(i), svY(i) + SV.h / 2) + '"/>').join('') +
     '</g>' +
 
@@ -2006,6 +2120,10 @@
       '<text class="tel" x="' + textEdge(CH.w, chButtons(c)) + '" y="22" text-anchor="end" id="count-' + c.key + '"></text>' +
       '<rect class="ctl-fade" x="' + trayX(CH.w, chButtons(c)) + '" y="1" width="' + (CH.w - trayX(CH.w, chButtons(c)) - 1) + '" height="' + (CH.h - 2) + '" rx="10" fill="url(#topo-tray)"/>' +
       '<title>' + c.name + ' \u2014 ' + c.sub + '. ' +
+      // The one thing the arch over the core is saying, said in words as well, because a shape is
+      // an answer to a question somebody already had and this is the sentence they would go looking
+      // for a legend to find.
+      (BYPASS[c.key] ? 'Goes straight to ' + (SERVICE_OF[BYPASS[c.key]]?.name ?? BYPASS[c.key]) + ' \u2014 it does not pass through ' + CONFIG.core.name + '. ' : '') +
       (c.adhoc ? 'The sliders say what it carries' : 'The loop says how many go, the sliders say what one carries') +
       ', the triangle sends.</title>' +
       button('fold', btnX(CH.w, 0, chButtons(c)), CH.h / 2, FOLD, 'take ' + c.name + ' off the map') +
@@ -2142,8 +2260,8 @@
       const edge = document.getElementById('edge-in-' + channel.key);
       node.setAttribute('transform', 'translate(' + round(chX(i)) + ',' + round(chY(i)) + ')');
       node.classList.toggle('folded', folded(channel.key));
-      edge.classList.toggle('folded', folded(channel.key));
-      edge.setAttribute('d', curve(chX(i) + CH.w, chY(i) + CH.h / 2, CORE.x, inAnchor(i)));
+      edge.classList.toggle('folded', chFolded(i));
+      edge.setAttribute('d', chWire(i));
     }
     for (const [i, service] of SERVICES.entries()) {
       const node = nodeFor(service.key);
@@ -2594,12 +2712,58 @@
   const worse = { pending: 0, ok: 1, warn: 2, refused: 3, bad: 4 };
   const edgeIdFor = (service, inbound) => (inbound ? 'edge-in-' : 'edge-out-') + service;
 
-  /** The same read backwards, because a dot in flight knows only which wire it is on. A kid wire is
-   *  nobody's: its dots are the calls its parent's beam is already carrying the count of. */
+  /**
+   * Which wire a row's dot belongs on.
+   *
+   * Three wires, not two, and the third is the one the log has to name. A delivery down a bypassing
+   * channel is drawn on that channel's own wire, which now arches over the core — nothing to decide,
+   * the geometry moved and the wire kept its name. Its *answer* is the problem: the row that comes
+   * back is an ordinary outbound row on a mocked system, indistinguishable from the same call made
+   * by the app, and drawn on `edge-out-` it would leave the core saying it had made a call it never
+   * made. `via` is the router's note of who really made it — see lib/wiring.mjs — so the answer flies
+   * back down the same arch the delivery went out on.
+   *
+   * `BYPASS` is checked as well as `via`, because the document can have been edited since: a channel
+   * that no longer bypasses has no arch to fly down, and the ordinary wire is the honest fallback.
+   */
+  const edgeForEntry = (entry) =>
+    entry.direction === 'in'
+      ? 'edge-in-' + entry.service
+      : entry.via && BYPASS[entry.via]
+        ? 'edge-by-' + entry.via
+        : 'edge-out-' + entry.service;
+
+  /**
+   * The same read backwards, because a dot in flight knows only which wire it is on. A kid wire is
+   * nobody's: its dots are the calls its parent's beam is already carrying the count of.
+   *
+   * `core` is the half of this that the numbers under the core are drawn from. A dot moves the card
+   * it lands on either way — that card sent or answered it, whatever route it took — but only one
+   * that actually passed through the app has any business in `IN` and `OUT`.
+   */
   const wireAt = (edgeId) => {
-    const cut = edgeId.startsWith('edge-in-') ? 8 : edgeId.startsWith('edge-out-') ? 9 : 0;
-    return cut ? { inbound: cut === 8, service: edgeId.slice(cut) } : null;
+    if (edgeId.startsWith('edge-by-')) {
+      const channel = edgeId.slice(8);
+      return { inbound: false, service: BYPASS[channel], core: false };
+    }
+    if (edgeId.startsWith('edge-in-')) {
+      const channel = edgeId.slice(8);
+      return { inbound: true, service: channel, core: !BYPASS[channel] };
+    }
+    if (edgeId.startsWith('edge-out-')) return { inbound: false, service: edgeId.slice(9), core: true };
+    return null;
   };
+
+  /**
+   * The path a dot on this wire actually follows.
+   *
+   * A bypassing channel's delivery and the answer to it are two rows about one hop, and they travel
+   * the same arch. They are still two wires here — each carries its own queue, its own budget and
+   * its own direction to credit — so they are two names for one line rather than two lines, and
+   * this is where the second name resolves to the first. Drawing a duplicate path under the visible
+   * one would work as well and be one more thing that has to be moved on every relayout.
+   */
+  const pathIdFor = (edgeId) => (edgeId.startsWith('edge-by-') ? 'edge-in-' + edgeId.slice(8) : edgeId);
 
   /**
    * How many calls a wire draws as themselves before it starts combining them.
@@ -2780,9 +2944,13 @@
   function land(edgeId, n) {
     if (!n) return;
     const at = wireAt(edgeId);
-    if (!at) return;
+    if (!at || !at.service) return;
     const direction = at.inbound ? 'in' : 'out';
-    shown[direction] += n;
+    // The card always. The core only when the call went through it — a delivery that arched over
+    // the top and the answer that came back the same way are both real calls on real cards, and
+    // neither of them is something the app did. See `count` in lib/log.mjs, which draws the same
+    // line in the same place and is what these numbers are trimmed against.
+    if (at.core) shown[direction] += n;
     const bucket = shownCounts[at.service] ?? (shownCounts[at.service] = { in: 0, out: 0 });
     bucket[direction] += n;
     paintSoon();
@@ -2908,7 +3076,7 @@
         stat.last = entry;
         endpointStats.set(endpoint.id, stat);
       }
-      const group = add(edgeIdFor(entry.service, inbound), outcome, entry.tookMs, 1, {
+      const group = add(edgeForEntry(entry), outcome, entry.tookMs, 1, {
         outcome,
         took: entry.tookMs,
         // A dot moves the number when the server has counted what it carries, and no sooner. A
@@ -2944,6 +3112,13 @@
         if (missed <= 0) continue;
         toldOf(service)[direction] += missed;
         const inbound = direction === 'in';
+        // A burst has no rows, so it has no `via` either, and the counters are per card rather than
+        // per wire: they can say that a system answered forty more calls than we were shown, and
+        // cannot say which of them came off a channel instead of out of the app. Inbound is not
+        // affected — a channel's wire is its wire wherever it goes — so this is the outbound half of
+        // a run wide enough to outrun the window, drawn on the core's wire because that is the only
+        // one the number names. The counts stay sound: `trimTelemetry` holds the picture to the
+        // counters, and the counters have already left this traffic out of the core's two numbers.
         const group = add(edgeIdFor(service, inbound), 'ok', 0, missed);
         group.inbound = inbound;
         group.service = service;
@@ -3001,7 +3176,10 @@
               }, flight * 0.95);
             }
           }
-          if (group.inbound) setTimeout(() => flash(core), flight * 0.9);
+          // The core lights up when a delivery lands in it. One that arched over the top landed
+          // somewhere else, and a core flashing for traffic it never saw is the same claim its
+          // counters have just stopped making.
+          if (group.inbound && wireAt(edgeId)?.core) setTimeout(() => flash(core), flight * 0.9);
         }, (group.inbound ? 0 : handoff) + Math.min(i, 9) * 70);
         i += 1;
       }
@@ -3102,8 +3280,13 @@
     for (const service of SERVICES) {
       const { state } = stateOf(service.key);
       const node = nodeFor(service.key);
-      const edge = edgeFor(service.key);
-      for (const el of [node, edge]) {
+      // Every wire that ends at this system, not just the one from the core. A system reached only
+      // by a channel that goes around the app has all of its traffic on the arches, and a rule
+      // painted on a core wire nothing travels would be marking the one line this system is not on.
+      const edges = [edgeFor(service.key), ...Object.keys(BYPASS)
+        .filter((channel) => BYPASS[channel] === service.key)
+        .map((channel) => document.getElementById('edge-in-' + channel))];
+      for (const el of [node, ...edges].filter(Boolean)) {
         el.classList.toggle('is-down', state === 'down');
         el.classList.toggle('is-slow', state === 'slow');
         el.classList.toggle('is-rule', state === 'rule');
@@ -3202,7 +3385,8 @@
    * anyway is a number that stops moving while the calls it counts go on happening. See `beat`.
    */
   function topoPulse(edgeId, outcome, took, count = 1) {
-    const path = document.getElementById(edgeId);
+    const pathId = pathIdFor(edgeId);
+    const path = document.getElementById(pathId);
     if (!path || reducedMotion || !polling) return false;
     // A folded card is `display: none`, and a wire to one is still a wire: its dots used to fly the
     // whole way down it, unseen, and — in a packed lane, where a folded card is given the seat of
@@ -3239,8 +3423,8 @@
     motion.setAttribute('keyPoints', '0;' + stop);
     motion.setAttribute('keyTimes', '0;1');
     const mpath = document.createElementNS(SVGNS, 'mpath');
-    mpath.setAttribute('href', '#' + edgeId);
-    mpath.setAttributeNS(XLINK, 'href', '#' + edgeId);
+    mpath.setAttribute('href', '#' + pathId);
+    mpath.setAttributeNS(XLINK, 'href', '#' + pathId);
     motion.appendChild(mpath);
     dot.appendChild(motion);
     pulseLayer.appendChild(dot);

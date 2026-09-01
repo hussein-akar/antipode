@@ -64,7 +64,7 @@ none of that is here. The two are not competitors.
 
 ## Running
 
-No install step and no dependencies — Node 18+ and the source:
+No install step and no dependencies — Node 22+ and the source:
 
 ```bash
 node server.mjs                  # or: ANTIPODE_PORT=8091 node server.mjs
