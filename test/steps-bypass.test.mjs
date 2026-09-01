@@ -172,6 +172,61 @@ describe('the places it must not fire', () => {
   });
 });
 
+describe('what the core is credited with', () => {
+  /** Deliver one, and hand back the inbound row this run left in the log. */
+  async function rowFor(config) {
+    const { clear, entries } = await import('../lib/log.mjs');
+    clear();
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    try {
+      await deliver(config, config.channels[0], { count: 1 });
+    } finally {
+      globalThis.fetch = real;
+    }
+    return entries({ limit: 50 }).find((row) => row.direction === 'in');
+  }
+
+  const aimedAt = (url, services) =>
+    normalise({
+      version: 1,
+      server: { port: 8090 },
+      core: { key: 'core', name: 'Your service', baseUrl: 'http://app:8080' },
+      services,
+      channels: [{ key: 'ch', name: 'A channel', kind: 'http', request: { method: 'POST', url, contentType: 'application/json', body: {} } }],
+    });
+
+  const ledger = (over = {}) => [{ key: 'ledger', name: 'Ledger', uri: 'http://ledger.internal:8085', endpoints: [{ method: 'POST', path: '/api/payments' }], ...over }];
+
+  it('keeps a delivery that reached it', async () => {
+    const row = await rowFor(aimedAt('http://app:8080/api/intake', ledger()));
+    strictEqual(row.bypassed, undefined, 'this one really did go to the app');
+    strictEqual(row.direct, undefined);
+  });
+
+  it('disowns one that landed on a system instead', async () => {
+    const row = await rowFor(aimedAt('http://localhost:8090/api/payments', ledger()));
+    strictEqual(row.bypassed, true);
+    strictEqual(row.direct, 'ledger', 'and says which, because a reader of the log wants the name');
+  });
+
+  it('disowns one aimed at a system that is switched off, which has no name to give', async () => {
+    // The case that started this. `landingFor` will not name a disabled service, so the old code —
+    // which read the name and nothing else — counted a 404 in here as a delivery into the app.
+    const row = await rowFor(aimedAt('http://localhost:8090/api/payments', ledger({ enabled: false })));
+    strictEqual(row.bypassed, true);
+    strictEqual(row.direct, undefined);
+  });
+
+  it('disowns one aimed at a stranger, which never had a name to give', async () => {
+    // Older than the disabled case and wrong for the same reason: not the app is not the app,
+    // whether or not this document happens to have a card for where it went.
+    const row = await rowFor(aimedAt('https://somewhere.example.com/api/payments', ledger()));
+    strictEqual(row.bypassed, true);
+    strictEqual(row.direct, undefined);
+  });
+});
+
 describe('what the marker is for', () => {
   it('is the header lib/log.mjs keys the core’s counters off', () => {
     // Stated here because the connection is the whole point and it lives in three files: the sender
