@@ -863,7 +863,7 @@
     </div>
   </div>
   <div class="stage">
-    <svg id="topo-svg" viewBox="0 0 1040 470" role="img" aria-label="the service under test and the systems around it"></svg>
+    <svg id="topo-svg" viewBox="0 -30 1040 500" role="img" aria-label="the service under test and the systems around it"></svg>
     <!-- What a channel sends, before it sends it. Not a copy of the form below — the form itself,
          moved up here while the channel is open and put back when it closes. The options a
          simulated document has are stated once in this file; a second copy of them would be a
@@ -1535,6 +1535,19 @@
    *  An empty lane has no middle, so it keeps the lane's own left edge and the label sits there. */
   const laneMid = (xs, w) => (xs.length ? (Math.min(...xs) + Math.max(...xs.map((x) => x + w))) / 2 : 0);
 
+  /**
+   * The strip of the frame above the map that the lane labels have to themselves.
+   *
+   * They used to be drawn at y=16 — inside the map, on the assumption that the top of it would
+   * always be empty. It is not: a card is placed by dragging it and the designer's ceiling is y=0,
+   * and an open system's calls settle from y=10 downwards, so either one can arrive underneath the
+   * label naming its own lane. The labels come out of the map instead. `LANE.text` is above the
+   * origin, nothing else on the map ever is, and `framed` keeps `LANE.room` of the frame up there
+   * for them — which is what makes the clearance a property of the picture rather than of whichever
+   * topology happened to be on it.
+   */
+  const LANE = { text: -13, room: 30 };
+
   /** Where a call card's two top lines have to stop: its buttons sit at the same height as them. */
   const KID_WIDTH = textRight(KID.w, 2) - KID.pad;
   /** The same for a system's card: its name and whatever its second line is saying both run from
@@ -1728,7 +1741,10 @@
     for (let chCols = 1; chCols <= cap(shownChannels().length); chCols++) {
       for (let svCols = 1; svCols <= cap(shownServices().length); svCols++) {
         const box = shape(chCols, svCols);
-        options.push({ box, score: Math.min(stage.w / box.w, stage.h / box.h, ENOUGH), columns: chCols + svCols });
+        // Against the height the frame is actually fitted at, band and all — pricing an
+        // arrangement at the map alone would score every one of them a little high, and the
+        // whole point of the pricing is that it is the scale the picture comes out at.
+        options.push({ box, score: Math.min(stage.w / box.w, stage.h / (box.h + LANE.room), ENOUGH), columns: chCols + svCols });
       }
     }
     const best = Math.max(...options.map((one) => one.score));
@@ -1787,16 +1803,19 @@
   const MAX_SCALE = 1.15;
   function framed(w, h) {
     const stage = stageRoom(LAY.packed ? STAGE.packed : STAGE.placed);
-    const over = Math.min(stage.w / w, stage.h / h) / MAX_SCALE;
-    if (!(over > 1)) return [0, 0, w, h];
-    return [-(w * over - w) / 2, -(h * over - h) / 2, w * over, h * over];
+    // The labels' band is part of the picture, fitted with it rather than added on after: a frame
+    // sized to the map alone and then grown upwards is a frame that puts its own top off the stage.
+    const tall = h + LANE.room;
+    const over = Math.min(stage.w / w, stage.h / tall) / MAX_SCALE;
+    if (!(over > 1)) return [0, -LANE.room, w, tall];
+    return [-(w * over - w) / 2, -LANE.room - (tall * over - tall) / 2, w * over, tall * over];
   }
 
   /** Every position on the map, and the frame around them. Written by `layout()`, read by everything
    *  else — the four accessors below are the only way anything asks where a card is. */
   const LAY = { ch: [], sv: [], packed: false };
   let FRAME = { w: 1040, h: 470 };
-  let VIEW = { closed: [0, 0, 1040, 470], open: [0, 0, 1474, 470] };
+  let VIEW = { closed: [0, -LANE.room, 1040, 500], open: [0, -LANE.room, 1474, 500] };
 
   /**
    * Work out where everything sits, in whichever of the two answers is in force.
@@ -1962,9 +1981,9 @@
     // numbers were the lane edges of a topology somebody had in front of them at the time — `24`
     // and a literal `1016` — and a card is placed by dragging it in the designer, so the moment a
     // lane moved, its label stayed where that reader had left it.
-    '<text class="lane" id="topo-lane-in" x="' + laneMid(LAY.ch.map((at) => at.x), CH.w) + '" y="16" text-anchor="middle">channels that call us</text>' +
-    '<text class="lane" id="topo-lane-out" x="' + laneMid(LAY.sv.map((at) => at.x), SV.w) + '" y="16" text-anchor="middle">systems we call</text>' +
-    '<text class="lane" id="topo-lane-kids" x="' + (KID.x + KID.w / 2) + '" y="16" text-anchor="middle" opacity="0">the calls we make on it</text>' +
+    '<text class="lane" id="topo-lane-in" x="' + laneMid(LAY.ch.map((at) => at.x), CH.w) + '" y="' + LANE.text + '" text-anchor="middle">channels that call us</text>' +
+    '<text class="lane" id="topo-lane-out" x="' + laneMid(LAY.sv.map((at) => at.x), SV.w) + '" y="' + LANE.text + '" text-anchor="middle">systems we call</text>' +
+    '<text class="lane" id="topo-lane-kids" x="' + (KID.x + KID.w / 2) + '" y="' + LANE.text + '" text-anchor="middle" opacity="0">the calls we make on it</text>' +
 
     // Wires first, so the cards sit on top of where they land.
     '<g id="topo-wires">' +
