@@ -16,7 +16,7 @@
  * one case — it rebinds, it does not exec a new process, so nothing in `data/` is disturbed.
  */
 
-import { json, text } from './lib/http.mjs';
+import { json, selfBaseUrl, text } from './lib/http.mjs';
 import { sow } from './lib/collections.mjs';
 import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
 import { checkEncoding, deliver } from './lib/channels.mjs';
@@ -719,6 +719,10 @@ export const adminRoutes = [
         // request, and neither is the name somebody came here to check.
         services,
         core: live.core,
+        // Offered to both lanes rather than only to a delivery, because the bar's job is to answer
+        // what a name *gives* and `self.baseUrl` gives the same string either way. A request-side
+        // expression has no use for it and is not harmed by its being there.
+        self: { baseUrl: selfBaseUrl(live) },
       };
 
       // What this scope offers, read off the scope rather than written down again: a list typed here

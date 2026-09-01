@@ -42,7 +42,7 @@ import { channelRoutes } from './lib/channels.mjs';
 import { collectionRoutes, sow } from './lib/collections.mjs';
 import { config, configFile, mode, onChange } from './lib/config.mjs';
 import { armPending, buildBehaviorAdmin, buildServices, forgetPending } from './lib/engine.mjs';
-import { empty, html, json, parseBody, passthrough, readBytes, text, writeResult } from './lib/http.mjs';
+import { empty, html, json, parseBody, passthrough, readBytes, setBoundPort, text, writeResult } from './lib/http.mjs';
 import { EMPTY_REGISTRY, REGISTRY_PATH, registryAdminRoutes, registryRoutes, syncSchemas } from './lib/registry.mjs';
 import { clear, entries, push, setWindow, stats } from './lib/log.mjs';
 import { FROM_CHANNEL } from './lib/wiring.mjs';
@@ -590,6 +590,10 @@ const rebind = (port) =>
       server.listen(port, () => {
         server.off('error', onError);
         bound = port;
+        // Said here rather than read from the config, because this is the only line that knows which
+        // port was actually taken — `ANTIPODE_PORT` overrules the document, and a rebind moves it
+        // again. `self.baseUrl` in a channel is dialled against this. See lib/http.mjs.
+        setBoundPort(port);
         announce();
         resolve(port);
       });

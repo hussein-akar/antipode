@@ -944,6 +944,18 @@ two hundred at 8, at 32, at 100 — can label the point it is reading.
 A channel's expressions also see `services` — every service's state, read-only — so a delivery can
 name somebody who genuinely exists rather than dead-ending on the first lookup the app makes.
 
+**Two addresses, and a channel usually wants the first.** `{{ core.baseUrl }}` is your app, which is
+where a delivery belongs: something out there is calling your service, and that is the whole shape
+this server is drawn around. `{{ self.baseUrl }}` is **this server**, for the other kind — a delivery
+aimed at one of the systems on the right, to drive it with no app in front of it at all. It resolves
+to loopback at the port actually bound, so a channel written with it follows the port, follows the
+container, and needs no editing when either moves. A URL written out in full cannot: `localhost:8090`
+is right on a laptop and wrong inside the image, and `host.docker.internal:8090` is the reverse.
+
+A delivery aimed with `self.baseUrl` never touches your app, and the map says so rather than assuming
+otherwise — it draws an arch to the system it really lands on, and the core's two counters do not move
+for it. `presets/proxy.json` is three channels written that way.
+
 #### Fields that fill themselves in
 
 Rendering per delivery is only half of it. A template that says `{{ values.amount }}` sends the same

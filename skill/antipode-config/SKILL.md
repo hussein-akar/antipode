@@ -637,6 +637,12 @@ Use the ad-hoc card (`POST /__admin/call`) for one-offs — it takes any method 
 offers the spec's own path list when the service has a spec — so an operation somebody wants to press
 once is not a reason to add a card.
 
+**`{{ core.baseUrl }}` is the app and `{{ self.baseUrl }}` is Antipode.** Nearly every channel you
+write wants the first — a channel *is* something calling the service, so its URL is the app's. Reach
+for `self.baseUrl` only for a delivery deliberately aimed at one of the systems on the right, to
+drive that system with no app in front of it. Never write either address out in full: a literal host
+is right in one place to run this and wrong in the other.
+
 ### 2.4 Build a channel per chosen operation
 
 ```json

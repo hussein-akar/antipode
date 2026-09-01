@@ -2,7 +2,7 @@
   "version": 1,
   "meta": {
     "name": "Proxy demo",
-    "description": "One ledger, two worlds. It loads in mock mode and answers from its own state; set the mode to proxy on the Server panel and the same calls go to the real ledger in examples/proxy-demo, which answers REAL instead of MOCK. Start that first: node examples/proxy-demo/ledger.mjs. Addresses are written for the image (host.docker.internal); running the source on your own machine, swap them for localhost \u2014 see examples/proxy-demo/README.md."
+    "description": "One ledger, two worlds. It loads in mock mode and answers from its own state; set the mode to proxy on the Server panel and the same calls go to the real ledger in examples/proxy-demo, which answers REAL instead of MOCK. Start that first: node examples/proxy-demo/ledger.mjs. The one address that cannot follow you is the ledger's own \u2014 services[ledger].uri is written for the image; running the source on your own machine, make it http://localhost:8085."
   },
   "server": {
     "port": 8090,
@@ -205,7 +205,7 @@
       ],
       "request": {
         "method": "GET",
-        "url": "http://host.docker.internal:8090/api/accounts/{{ values.account }}"
+        "url": "{{ self.baseUrl }}/api/accounts/{{ values.account }}"
       }
     },
     {
@@ -251,7 +251,7 @@
       ],
       "request": {
         "method": "POST",
-        "url": "http://host.docker.internal:8090/api/payments",
+        "url": "{{ self.baseUrl }}/api/payments",
         "contentType": "application/json",
         "body": {
           "accountId": "{{ values.account }}",
@@ -288,7 +288,7 @@
       ],
       "request": {
         "method": "POST",
-        "url": "http://host.docker.internal:8090/api/payments",
+        "url": "{{ self.baseUrl }}/api/payments",
         "contentType": "application/json",
         "headers": {
           "Idempotency-Key": "{{ values.key }}"
@@ -301,7 +301,7 @@
           {
             "as": "first",
             "method": "POST",
-            "url": "http://host.docker.internal:8090/api/payments",
+            "url": "{{ self.baseUrl }}/api/payments",
             "contentType": "application/json",
             "headers": {
               "Idempotency-Key": "{{ values.key }}"

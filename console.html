@@ -1530,7 +1530,10 @@
    * had before.
    */
   const BYPASS = Object.fromEntries(
-    Object.entries(bypasses(CONFIG)).filter(([channel, service]) => SERVICE_OF[service] && CHANNELS.some((one) => one.key === channel)),
+    // `location.origin` rather than letting it fall back to the document's port: this page was
+    // served by the server it is drawing, so that string is the one address here that cannot be
+    // wrong — and `ANTIPODE_PORT` means `server.port` can be.
+    Object.entries(bypasses(CONFIG, location.origin)).filter(([channel, service]) => SERVICE_OF[service] && CHANNELS.some((one) => one.key === channel)),
   );
   /** Where that system sits in its lane, which is what the wire needs and the key is not. `-1` for
    *  a channel that goes into the app, which is most of them. */

@@ -49,36 +49,11 @@ The preset already says `http://host.docker.internal:8085`, which is the address
 `--add-host` provides — see *The four addresses* in the main README. Against `node server.mjs` on
 your own machine, change `services[ledger].uri` to `http://localhost:8085`.
 
-The three channels need the same treatment, and for a reason worth knowing: they are aimed at
-**Antipode itself**, not at your app. That is deliberate — a call has to come through this server for
-the mode to mean anything — but a channel URL is written in full, and nothing in the expression scope
-names the address this server answers on. So they say `http://host.docker.internal:8090`, and on the
-host they want `http://localhost:8090`. Change them in the designer, or rewrite the two fields that
-hold an address:
-
-```bash
-curl -s localhost:8090/__admin/config > /tmp/w.json
-python3 - <<'EOF'
-import json
-w = json.load(open('/tmp/w.json'))
-host = lambda u: u.replace('host.docker.internal', 'localhost')
-for service in w['services']:
-    service['uri'] = host(service['uri'])
-for channel in w['channels']:
-    channel['request']['url'] = host(channel['request']['url'])
-    for step in channel['request'].get('steps', []):
-        step['url'] = host(step['url'])
-json.dump(w, open('/tmp/w.json', 'w'))
-EOF
-curl -X PUT localhost:8090/__admin/config -H 'Content-Type: application/json' -d @/tmp/w.json
-```
-
-Named fields rather than a `sed` over the whole document, and the difference is not fussiness: a
-config carries prose as well as addresses — hints, notes, descriptions — and a blind text replace
-edits those too. The version of this that ran `sed` over `/__admin/config` quietly rewrote a hint
-telling somebody which `curl` to type.
-
-The port is the one the preset also writes to `server.port`, so if you move that, move these too.
+The three channels need no such treatment, and it is worth knowing why they don't. They are aimed at
+**Antipode itself** rather than at your app — a call has to come through this server for the mode to
+mean anything — and they say so with `{{ self.baseUrl }}`, which is this server's own address at the
+port it actually bound. Move it to another port, run it in the image, run it from source: the
+channels follow. `core.baseUrl` has always answered the same question for the other lane.
 
 ## What to try
 

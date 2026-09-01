@@ -1866,7 +1866,9 @@
   const bypassMap = (config) => {
     if (!state.wiring) return {};
     const known = new Set(config.services.map((service) => service.key));
-    return Object.fromEntries(Object.entries(state.wiring.bypasses(config)).filter(([, service]) => known.has(service)));
+    // The address that served this page, which is the one thing here that cannot disagree with
+    // the running server — `server.port` can, whenever ANTIPODE_PORT overruled it.
+    return Object.fromEntries(Object.entries(state.wiring.bypasses(config, location.origin)).filter(([, service]) => known.has(service)));
   };
 
   /**
@@ -1973,7 +1975,11 @@
           ? arcOver(channel.layout.x + SIZE.channel.w, channel.layout.y + SIZE.channel.h / 2, to.layout.x, to.layout.y + SIZE.service.h / 2, core)
           : curve(channel.layout.x + SIZE.channel.w, channel.layout.y + SIZE.channel.h / 2, core.layout.x, anchorIn(index, config.channels.length)),
         !channel.enabled || channel.adhoc,
-        selected('channel', channel.key),
+        // Either end of it, because an arch has two. A wire into the core finishes on the one card
+        // nothing selects, so a channel's own card was the only thing that could light it; an arch
+        // finishes on a *system*, and picking that system and seeing every wire but the one its
+        // traffic actually arrives on light up is the map answering a different question.
+        selected('channel', channel.key) || (!!to && selected('service', to.key)),
       );
     });
     config.services.forEach((service, index) => {
