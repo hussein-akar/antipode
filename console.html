@@ -638,6 +638,12 @@
      arches over the core is saying something none of the others is — that this traffic never reaches
      the app — and at a tenth of an alpha the arch that says it cannot be seen. */
   .topo.packed .edge.past { stroke: rgba(126, 166, 204, 0.2); }
+  /* And it still has to light like every other wire. The rule above is written for a packed map, so
+     it outranked the one below that answers *which card is this wire going to?* — and the arch was
+     the only wire here that could not be lit by pointing at either end of it. Stated at the packed
+     weight rather than by raising the rule below, so the order the three states settle in stays the
+     one it is unpacked: broken and slow still speak over a wire you are merely pointing at. */
+  .topo.packed .edge.lit { stroke: rgba(92, 184, 255, 0.55); }
   .topo.packed .edge.is-down { stroke: rgba(255, 93, 110, 0.5); }
   .topo.packed .edge.is-slow { stroke: rgba(255, 194, 92, 0.4); }
   /* The wire of the card under the pointer, and of every system with its calls out. In the beam's
@@ -1535,6 +1541,11 @@
     // wrong — and `ANTIPODE_PORT` means `server.port` can be.
     Object.entries(bypasses(CONFIG, location.origin)).filter(([channel, service]) => SERVICE_OF[service] && CHANNELS.some((one) => one.key === channel)),
   );
+  /** The same map read the other way: a system, and the arches that finish on it. Nothing about a
+   *  card is knowable from its own key, and both of the questions below — which wires are this
+   *  system's, and how much of its traffic came off one — are asked of the system. */
+  const ARCHES_TO = {};
+  for (const [channel, service] of Object.entries(BYPASS)) (ARCHES_TO[service] ??= []).push(channel);
   /** Where that system sits in its lane, which is what the wire needs and the key is not. `-1` for
    *  a channel that goes into the app, which is most of them. */
   const bypassRow = (channel) => (BYPASS[channel] ? SERVICES.findIndex((service) => service.key === BYPASS[channel]) : -1);
@@ -2547,8 +2558,32 @@
    * nothing missing either, because the tally already covers what the counters have just caught up
    * to. It is the same arithmetic in the case that always worked, and self-correcting in the one
    * that did not.
+   *
+   * A channel's `out` is free — a channel sends and is never called, so its own counter only ever
+   * has an `in` — and the arch it goes down is the one wire on this map whose two directions belong
+   * to two different cards. So that slot is what the arch has been credited with: the answers that
+   * came back down it. See the outbound half of the burst arithmetic, which is the only thing that
+   * needs to know.
    */
   let told = {};
+  /**
+   * A shortfall that has been seen once and not yet believed.
+   *
+   * `told` closed the skew in one direction: rows ahead of the counters find nothing missing. The
+   * other direction is still open, and it is the commoner one — a call that lands *between* the two
+   * reads is in the counters and not in the rows, and a shortfall made of that is indistinguishable
+   * from a burst that outran the window. Drawn straight away it is drawn twice: once as a number
+   * nobody can explain, and again as itself on the next tick, when its row finally comes back. That
+   * is a count that jumps to five for one call and is snapped back to one a second later by
+   * `trimTelemetry`, which is the picture disagreeing with itself in the one place it must not.
+   *
+   * One read tells them apart with no guessing at all. A shortfall made of skew is gone by the next
+   * read, because the rows have caught up; one made of an overrun is still standing, because those
+   * rows are never coming. So what is drawn is what was still owed at the read *before* this one,
+   * and the whole cost is that a run wide enough to outrun the window draws its unexplained calls a
+   * tick later than it did.
+   */
+  let owed = {};
   let lastSeq = -1;
   const totals = { in: 0, out: 0 };
 
@@ -2600,6 +2635,10 @@
   let shownCounts = {};
   /** One service's share of what the picture has been told about, ready to be added to. */
   const toldOf = (service) => told[service] ?? (told[service] = { in: 0, out: 0 });
+  /** The same, for what it was short of at the last read. */
+  const owedOf = (service) => owed[service] ?? (owed[service] = { in: 0, out: 0 });
+  /** Whether any card is still short of its counters, which is what makes a quiet tick worth taking. */
+  const owing = () => Object.values(owed).some((bucket) => bucket.in > 0 || bucket.out > 0);
 
   const snapTelemetry = () => {
     shown = { ...totals };
@@ -2767,6 +2806,20 @@
    * one would work as well and be one more thing that has to be moved on every relayout.
    */
   const pathIdFor = (edgeId) => (edgeId.startsWith('edge-by-') ? 'edge-in-' + edgeId.slice(8) : edgeId);
+
+  /**
+   * The cards a wire has at its ends — which is how many the map has to answer for.
+   *
+   * An ordinary wire has one: a channel's other end is the core, a system's other end is the core,
+   * and the core is not a card anybody points at. An arch has *two*, because the whole point of it
+   * is that it starts at a channel and finishes on a system without the core in between — and the
+   * system end was nobody's, so pointing at the one card that arch is drawn to lit every wire but
+   * that one. `applyRules` has always painted a fault on both ends of it; this is the same list,
+   * said once, for everything else that asks which wires belong to a card.
+   */
+  const endsOf = (edgeId) => (edgeId.startsWith('edge-in-')
+    ? [edgeId.slice(8), BYPASS[edgeId.slice(8)]]
+    : edgeId.startsWith('edge-out-') ? [edgeId.slice(9)] : []).filter(Boolean);
 
   /**
    * How many calls a wire draws as themselves before it starts combining them.
@@ -2981,6 +3034,7 @@
       watermark = 0;
       primed = false;
       told = {};
+      owed = {};
       inFlight.clear();
     }
     // Where the mark stood when this tick was asked for: everything at or under it is a row this
@@ -3017,10 +3071,13 @@
         else inFlight.set(seq, unfound + 1);
       }
     }
-    // Nothing new *and* nothing counted. A delivery settles in place — it writes no row, so `seq`
-    // does not move — and returning on the sequence number alone would leave the totals a call short
-    // until something unrelated happened to write one.
-    if (!entries.length && stats.seq === lastSeq && stats.in === totals.in && stats.out === totals.out) {
+    // Nothing new *and* nothing counted *and* nothing still owed. A delivery settles in place — it
+    // writes no row, so `seq` does not move — and returning on the sequence number alone would leave
+    // the totals a call short until something unrelated happened to write one. A shortfall waiting
+    // on its second read is the same mistake made a different way: the last of a run outruns the
+    // window and then the log goes quiet, so the read that was going to draw it never comes and the
+    // card sits under its own counter for the rest of the session. See `owed`.
+    if (!entries.length && !owing() && stats.seq === lastSeq && stats.in === totals.in && stats.out === totals.out) {
       // Quiet is exactly when the repair matters. Dots land after the tick that sprayed them, so the
       // last of a run arrives on a map where nothing else is happening — and every tick from there
       // on takes this return, which used to be *before* the check for a tally standing above the
@@ -3068,6 +3125,10 @@
       // counting them here would make the burst arithmetic below think it had already drawn calls
       // that nothing on the server ever added up.
       if (settled) toldOf(entry.service)[entry.direction] += 1;
+      // And on the arch it came back down, when it came back down one. The system's own tally above
+      // says *this system answered another call*; this says *and it was one of that channel's*, so
+      // the shortfall arithmetic below can tell the two apart on a system that has both.
+      if (settled && !inbound && entry.via && BYPASS[entry.via]) toldOf(entry.via).out += 1;
       // The spark is calls that *happened*, one beat each: the same row read twice — going in, and
       // again with its answer — is one call, and a delivery that never landed is none.
       if (settled) beats.push(Date.parse(entry.at) || Date.now());
@@ -3109,26 +3170,57 @@
     // The burst that outran the window. It has no rows, so it has no detail — only a size: whatever
     // the counters have beyond everything this page has already been handed. See `told` — the tally
     // is what makes this safe against the two reads disagreeing about the moment they describe.
+    /** One beam nobody can name the calls in: a size, on a wire, drawn as this tick's traffic. */
+    const burst = (edgeId, service, inbound, n) => {
+      const group = add(edgeId, 'ok', 0, n);
+      group.inbound = inbound;
+      group.service = service;
+      // These are calls that have just happened — the window could only not carry them. A batch big
+      // enough to outrun it is exactly the run whose deliveries most need the hand-off below.
+      group.fresh = true;
+      for (let i = 0; i < n; i += 1) beats.push(Date.now());
+    };
     for (const [service, bucket] of Object.entries(counts)) {
       for (const direction of ['in', 'out']) {
-        const missed = bucket[direction] - (toldOf(service)[direction] ?? 0);
-        if (missed <= 0) continue;
+        const standing = Math.max(0, bucket[direction] - (toldOf(service)[direction] ?? 0));
+        // Only a shortfall that was already standing at the read before this one — see `owed`.
+        const missed = Math.min(standing, owedOf(service)[direction]);
+        owedOf(service)[direction] = standing - missed;
+        if (!missed) continue;
         toldOf(service)[direction] += missed;
-        const inbound = direction === 'in';
-        // A burst has no rows, so it has no `via` either, and the counters are per card rather than
-        // per wire: they can say that a system answered forty more calls than we were shown, and
-        // cannot say which of them came off a channel instead of out of the app. Inbound is not
-        // affected — a channel's wire is its wire wherever it goes — so this is the outbound half of
-        // a run wide enough to outrun the window, drawn on the core's wire because that is the only
-        // one the number names. The counts stay sound: `trimTelemetry` holds the picture to the
-        // counters, and the counters have already left this traffic out of the core's two numbers.
-        const group = add(edgeIdFor(service, inbound), 'ok', 0, missed);
-        group.inbound = inbound;
-        group.service = service;
-        // These are calls that have just happened — the window could only not carry them. A batch big
-        // enough to outrun it is exactly the run whose deliveries most need the hand-off below.
-        group.fresh = true;
-        for (let i = 0; i < missed; i += 1) beats.push(Date.now());
+        // A channel's wire is its wire wherever it goes, so the inbound half needs no deciding.
+        if (direction === 'in') {
+          burst('edge-in-' + service, service, true, missed);
+          continue;
+        }
+        /**
+         * The outbound half, which is the one that has to be placed.
+         *
+         * A burst has no rows, so it has no `via` either, and this used to be the end of the
+         * argument: the counters are per card, they can say that a system answered forty more calls
+         * than we were shown, and they cannot say which of them came off a channel instead of out
+         * of the app. So the lot went on the core's wire — which draws the app making calls it
+         * never made, and credits the core with traffic the server has deliberately left out of its
+         * two numbers, and is then yanked back by `trimTelemetry` a tick later.
+         *
+         * They can say it, though, in the aggregate, and that is all this needs. A delivery down an
+         * arch produces exactly one call on the system it lands on, so that channel's own `in`
+         * counter is an upper bound on how much of this system's outbound belongs to its arch — and
+         * `told` for the channel says how much of that the picture has already drawn. Bounded by
+         * this system's own shortfall in both directions, so nothing is invented: a channel aimed at
+         * a system's real address answers here not at all, and a system with no arch on it is
+         * exactly the case that always worked.
+         */
+        let left = missed;
+        for (const channel of ARCHES_TO[service] ?? []) {
+          const share = Math.min(left, (counts[channel]?.in ?? 0) - toldOf(channel).out);
+          if (share <= 0) continue;
+          toldOf(channel).out += share;
+          burst('edge-by-' + channel, service, false, share);
+          left -= share;
+        }
+        // Whatever is left is the app's, and the core's wire is where it belongs.
+        if (left > 0) burst(edgeIdFor(service, false), service, false, left);
       }
     }
     // The first tick after a reload inherits a log that is history: adopt it, do not replay it.
@@ -3280,15 +3372,16 @@
 
   function applyRules(next) {
     rules = next;
+    const drawn = [...svg.querySelectorAll('#topo-wires .edge')];
     for (const service of SERVICES) {
       const { state } = stateOf(service.key);
       const node = nodeFor(service.key);
       // Every wire that ends at this system, not just the one from the core. A system reached only
       // by a channel that goes around the app has all of its traffic on the arches, and a rule
       // painted on a core wire nothing travels would be marking the one line this system is not on.
-      const edges = [edgeFor(service.key), ...Object.keys(BYPASS)
-        .filter((channel) => BYPASS[channel] === service.key)
-        .map((channel) => document.getElementById('edge-in-' + channel))];
+      // Read from `endsOf`, which is the same list the pointer lights: two answers to *which wires
+      // are this card's* is one of them being wrong on the day a wire is added.
+      const edges = drawn.filter((edge) => endsOf(edge.id).includes(service.key));
       for (const el of [node, ...edges].filter(Boolean)) {
         el.classList.toggle('is-down', state === 'down');
         el.classList.toggle('is-slow', state === 'slow');
@@ -5140,9 +5233,9 @@
    */
   function litWire(event) {
     const under = event?.target?.closest?.('[data-svc], [data-ch]')?.dataset ?? {};
+    const asked = (key) => key === under.svc || key === under.ch || openKeys.has(key);
     for (const edge of svg.querySelectorAll('#topo-wires .edge')) {
-      const key = edge.id.slice(edge.id.startsWith('edge-in-') ? 8 : 9);
-      edge.classList.toggle('lit', key === under.svc || key === under.ch || openKeys.has(key));
+      edge.classList.toggle('lit', endsOf(edge.id).some(asked));
     }
   }
   svg.addEventListener('pointerover', litWire);
@@ -5210,6 +5303,7 @@
     totals.out = 0;
     counts = {};
     told = {};
+    owed = {};
     lastSeq = -1;
     watermark = 0;
     inFlight.clear();
