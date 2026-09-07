@@ -101,8 +101,8 @@ perfectly and changes nothing.
             "mutate": [
               { "op": "set", "target": "state.holds[holdId]",
                 "value": { "holdId": "{{ holdId }}", "amount": "{{ body.amount }}" } },
-              { "op": "decimalSubtract", "target": "state.accounts[params.accountId].available",
-                "value": "{{ body.amount }}" }
+              { "op": "set", "target": "state.accounts[params.accountId].available",
+                "value": "{{ subtractAmount(state.accounts[params.accountId].available, body.amount) }}" }
             ]
           }
         }
@@ -118,8 +118,10 @@ Six things in there are load-bearing and easy to get wrong:
 - **`let`, `mutate` and `emit` live inside `respond`**, not beside it on the endpoint. The full set is
   `respond: { let, status, contentType, headers, body, delayMs, mutate, emit }`.
 - **A mutation's path key is `target`**, not `at` or `path`. The whole entry is
-  `{ op, target, value, when, each, as, afterMs }`, and `op` is one of `set`, `merge`, `push`,
-  `delete`, `increment`, `decimalAdd`, `decimalSubtract`.
+  `{ op, target, value, when, each, as, afterMs }`, and `op` is one of `push`, `merge`, `delete`,
+  `set` — four, with no arithmetic among them. **A sum is a `set` whose value says the sum**, naming
+  the target on both sides: the value is rendered before anything is written, so the right-hand side
+  is the old number. `{ "op": "set", "target": "state.a.n", "value": "{{ number(state.a.n ?? 0) + 1 }}" }`.
 - **Every `let` value is a template.** `"holdId": "uuid()"` binds the literal string `uuid()`; only
   `"{{ uuid() }}"` evaluates. A mutation's `target`, uniquely, is a bare expression with no braces.
 - **A `collection` needs `fields`**, or the console has no form to add a record with and validation
@@ -1064,10 +1066,13 @@ These six cost real debugging time. Every one of them fails **quietly**.
    Use `len(split(lower(haystack), lower(needle))) > 1`, or the `matches` operator, which is a regex —
    readable, but it throws on a needle containing `(` or `[`.
 6. **Money is integer minor units underneath, and nothing you write is.** Compare with
-   `cents(a) < cents(b)`, and move it with the `decimalAdd` / `decimalSubtract` mutation ops rather
-   than arithmetic on the decimal strings. Those ops take the **decimal** form like everything else —
-   `"value": "{{ body.amount }}"` for an amount of `250.00` — because they run `cents()` on what you
-   give them. Minor units are what they convert *to*, never what they take.
+   `cents(a) < cents(b)`, and move it with `addAmount(a, b)` / `subtractAmount(a, b)` — or
+   `amount(cents(a) - cents(b))` when the sum does more than one step — rather than arithmetic on the
+   decimal strings, where `0.1 + 0.2` drifts and `+` on two strings concatenates. All of those take
+   the **decimal** form like everything else: `subtractAmount(state.accounts[id].balance, body.amount)`
+   for an amount of `250.00`. Minor units are what `cents()` converts *to*, never what it takes.
+   There is no arithmetic mutation op — a balance moves by `set`ting it to the sum, which is why the
+   target appears on both sides.
 
 **Inventors are callable from an expression, positionally.** `ref('PAL')` gives `PAL-606FDF19C4`,
 `uuid()`, `amount()`, `iban('DE')`. The schema documents their arguments *by name*, which reads like

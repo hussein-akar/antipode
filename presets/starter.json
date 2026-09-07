@@ -484,9 +484,9 @@
             "delayMs": 0,
             "mutate": [
               {
-                "op": "decimalSubtract",
+                "op": "set",
                 "target": "state.accounts[body.accountId].balance",
-                "value": "{{ body.amount }}",
+                "value": "{{ subtractAmount(state.accounts[body.accountId].balance, body.amount) }}",
                 "when": null
               },
               {
@@ -694,9 +694,9 @@
             "delayMs": 0,
             "mutate": [
               {
-                "op": "increment",
+                "op": "set",
                 "target": "state.items[params.sku].stock",
-                "value": "{{ -(body.quantity ?? 1) }}",
+                "value": "{{ number(state.items[params.sku].stock ?? 0) - number(body.quantity ?? 1) }}",
                 "when": null
               }
             ],

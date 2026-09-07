@@ -760,6 +760,8 @@
      these and stretched the row to the drawer's full width for a comma list nobody has to write;
      it is in the overrides band now, and these two cap out instead of growing. */
   .cols.shaping { grid-template-columns: minmax(230px, 320px) minmax(150px, 220px); }
+  /* A method and the address it qualifies — one request line, in the proportion it reads in. */
+  .cols.calling { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); }
 
   /* A search, as rows. The four controls are one column each and the drop is the width of its glyph,
      because every row holds the same four things and a row that measured itself would make a table
@@ -829,6 +831,10 @@
       row-gap: 5px;
     }
   }
+  /* A box and the two buttons that test it. `start` rather than centre: the box is three rows tall
+     and growing, and buttons that floated to its middle would drift as it did. */
+  .runside { display: flex; gap: 6px; align-items: flex-start; }
+  .runside > textarea { flex: 1; min-width: 0; }
   .inline { display: flex; gap: 8px; align-items: center; margin-bottom: 9px; flex-wrap: wrap; }
   .inline label.field { margin: 0; }
 
@@ -2407,6 +2413,9 @@
    */
   function jsonArea(label, value, onChange, options = {}) {
     const note = h('span', { class: 'hint' }, options.hint ?? '');
+    // What the box says right now, as the value the engine would be handed — not the text of it.
+    // Kept in step on every keystroke that parses, so `Run` never answers about a stale document.
+    let held = value === undefined ? null : value;
     const textarea = h('textarea', {
       rows: options.rows ?? 8,
       placeholder: options.placeholder ?? '',
@@ -2416,13 +2425,15 @@
         if (!text) {
           note.textContent = options.hint ?? '';
           note.className = 'hint';
-          onChange(options.emptyAs === undefined ? null : options.emptyAs);
+          held = options.emptyAs === undefined ? null : options.emptyAs;
+          onChange(held);
           return;
         }
         try {
           const parsed = JSON.parse(text);
           note.textContent = options.hint ?? '';
           note.className = 'hint';
+          held = parsed;
           onChange(parsed);
         } catch (e) {
           note.textContent = e.message;
@@ -2430,7 +2441,36 @@
         }
       },
     });
-    return h('label', { class: 'field' }, label, textarea, note);
+    if (!options.run) return h('label', { class: 'field' }, label, textarea, note);
+
+    /**
+     * The same `Run` the one-line bars have, on a box that holds a document.
+     *
+     * The pair sits beside the box rather than under it, which is where it sits on every other
+     * expression in the drawer — a value is the one somebody most wants to try before saving, and it
+     * would be the one place the buttons were somewhere else. `held` and not the raw text: half-typed
+     * JSON is the normal state of a box being edited, and asking the server about it would answer
+     * with a parse error the line below is already showing.
+     */
+    const insert = (text) => {
+      const at = textarea.selectionStart ?? textarea.value.length;
+      const to = textarea.selectionEnd ?? at;
+      textarea.value = textarea.value.slice(0, at) + text + textarea.value.slice(to);
+      const caret = at + text.length - (text.endsWith('()') ? 1 : 0);
+      textarea.focus();
+      textarea.setSelectionRange(caret, caret);
+      textarea.dispatchEvent(new Event('input'));
+    };
+    // The hint stays on `note`, so the reading starts empty and takes no room until it is asked for.
+    const { out, run, names } = runBar({ ...options, hint: '' }, () => held, insert);
+    return h(
+      'label',
+      { class: 'field' },
+      label,
+      h('div', { class: 'runside' }, textarea, run, names),
+      note,
+      out,
+    );
   }
 
   /**
@@ -2758,41 +2798,37 @@
     return h('div', { class: 'vocab' }, list, detail);
   }
 
-  /** A single expression, with a button that runs it against the live world, and a list of the names
-   *  it knows. */
-  function expression(label, value, onChange, options = {}) {
+  /**
+   * `Run`, the names panel, and the line the two of them write their answer into.
+   *
+   * Lifted out of `expression` when the mutation editor's `Value` needed the same pair. That box
+   * holds a *template* rather than one line of source — a bare `"{{ … }}"` most of the time and a
+   * document with interpolations in its leaves the rest of it — so what had to move was the pair,
+   * not the box: turning a value into a one-line bar would have been giving up objects to gain a
+   * button. `ask` sends whichever of the two its caller has, and the route renders a template with
+   * the same call the engine does, so `Run` on a value answers what would be *written*.
+   *
+   * `read` says what to send and answers null when there is nothing worth sending; `insert` is how
+   * the names panel puts a name back where the cursor was.
+   */
+  function runBar(options, read, insert) {
     // A `div`, not a `span`: what it holds when the bar has been run is a `pre`, and a block inside
     // phrasing content is a nesting the parser is entitled to undo.
     const out = h('div', { class: 'hint' }, options.hint ?? '');
     // A function or a value, so a caller whose scope fills in later can hand over the reading of it.
     const answersNow = () => (typeof options.values === 'function' ? options.values() : options.values);
-    const input = h('input', {
-      class: 'mono',
-      value: value ?? '',
-      placeholder: options.placeholder ?? 'body.something == "value"',
-      oninput: (event) => onChange(event.target.value),
-    });
-
-    /** A name from the list, at the cursor — over the selection if there is one, the way typing is. */
-    const insert = (text) => {
-      const at = input.selectionStart ?? input.value.length;
-      const to = input.selectionEnd ?? at;
-      input.value = input.value.slice(0, at) + text + input.value.slice(to);
-      const caret = at + text.length - (text.endsWith('()') ? 1 : 0);
-      input.focus();
-      input.setSelectionRange(caret, caret);
-      // Last, and after the focus: a caller that redraws on this would otherwise do it around a box
-      // that had not been given the cursor yet.
-      onChange(input.value);
-    };
 
     /**
-     * One expression, run in this bar's own scope. `Run` and every example in the names panel go
+     * One question, asked in this bar's own scope. `Run` and every example in the names panel go
      * through here, so what an example demonstrates is what the bar beside it would answer.
+     *
+     * A string is the expression it always was. Anything else — including `null`, which is what an
+     * unwritten value is — goes as a `template`, and the route tells the two apart by which key
+     * arrived rather than by guessing at the shape.
      */
-    const ask = (source) =>
+    const ask = (asked) =>
       api('POST', '/__admin/config/expression', {
-        expression: source,
+        ...(typeof asked === 'string' ? { expression: asked } : { template: asked }),
         service: options.service ?? null,
         body: options.sampleBody ?? {},
         // The two a channel needs and an endpoint has no use for: the answers the form gave, and the
@@ -2813,9 +2849,10 @@
         class: 'quiet tiny',
         type: 'button',
         onclick: async () => {
-          if (!input.value.trim()) return;
+          const asked = read();
+          if (asked === undefined) return;
           try {
-            const result = await ask(input.value);
+            const result = await ask(asked);
             // `text` rather than the parsed value: see the route. A marked decimal has already lost
             // its scale by the time `result.value` is a number in this page — and the indenting is
             // the route's too, for the same reason, so the fallback here indents to match.
@@ -2854,8 +2891,35 @@
       'Expressions',
     );
 
-    const field = h('label', { class: 'field' }, label, h('div', { style: { display: 'flex', gap: '6px' } }, input, run, names), out);
-    return field;
+    return { out, run, names };
+  }
+
+  /** A single expression, with a button that runs it against the live world, and a list of the names
+   *  it knows. */
+  function expression(label, value, onChange, options = {}) {
+    const input = h('input', {
+      class: 'mono',
+      value: value ?? '',
+      placeholder: options.placeholder ?? 'body.something == "value"',
+      oninput: (event) => onChange(event.target.value),
+    });
+
+    /** A name from the list, at the cursor — over the selection if there is one, the way typing is. */
+    const insert = (text) => {
+      const at = input.selectionStart ?? input.value.length;
+      const to = input.selectionEnd ?? at;
+      input.value = input.value.slice(0, at) + text + input.value.slice(to);
+      const caret = at + text.length - (text.endsWith('()') ? 1 : 0);
+      input.focus();
+      input.setSelectionRange(caret, caret);
+      // Last, and after the focus: a caller that redraws on this would otherwise do it around a box
+      // that had not been given the cursor yet.
+      onChange(input.value);
+    };
+
+    // `undefined` rather than the empty string, so an untouched bar is not a question worth asking.
+    const { out, run, names } = runBar(options, () => (input.value.trim() ? input.value : undefined), insert);
+    return h('label', { class: 'field' }, label, h('div', { style: { display: 'flex', gap: '6px' } }, input, run, names), out);
   }
 
   /**
@@ -5467,19 +5531,23 @@
         h('button', { class: 'quiet tiny', type: 'button', title: 'later', disabled: index === steps.length - 1, onclick: () => move(index, index + 1) }, 'Down'),
         h('button', { class: 'danger tiny', type: 'button', onclick: () => { steps.splice(index, 1); redraw(true); } }, 'Remove'),
       ),
+      field('Answer named', step.as, (value) => { step.as = value.replace(/[^\w]/g, ''); commit(false); }, {
+        mono: true,
+        hint: 'letters, digits and underscores — it is a name in a template',
+      }),
+      // The method belongs against the URL, not against the name: `POST` and `{{ core.baseUrl }}/…`
+      // are one request line read left to right, and it was sitting a row above the thing it
+      // qualifies. A quarter of the row rather than half, for the reason `.grid3` gives about the
+      // endpoint's own method — it is a word, and the address is what should take the slack.
       h(
         'div',
-        { class: 'grid2' },
-        field('Answer named', step.as, (value) => { step.as = value.replace(/[^\w]/g, ''); commit(false); }, {
-          mono: true,
-          hint: 'letters, digits and underscores — it is a name in a template',
-        }),
+        { class: 'cols calling' },
         picker('Method', step.method, state.schema.methods, (value) => { step.method = value; redraw(true); }),
+        field('URL', step.url, (value) => { step.url = value; commit(false); }, {
+          mono: true,
+          hint: 'an expression, so {{ core.baseUrl }}/api/... follows the core service around and a later step can read an earlier one',
+        }),
       ),
-      field('URL', step.url, (value) => { step.url = value; commit(false); }, {
-        mono: true,
-        hint: 'an expression, so {{ core.baseUrl }}/api/... follows the core service around and a later step can read an earlier one',
-      }),
       picker('Dial', step.via ?? null, dials, (value) => { step.via = value; commit(false); }, {
         mono: true,
         hint: 'which host actually answers. The URL’s own, unless the app signed it for somewhere this process cannot resolve — a presigned PUT at the object store is the case this exists for.',
@@ -7987,9 +8055,14 @@
                 ? null
                 : jsonArea('Value', mutation.value, (value) => { mutation.value = value; commit(false); }, {
                     rows: 3,
+                    // A sum is written here now — the four operations do not do arithmetic, so a
+                    // balance moves by naming itself on both sides. Which is exactly the expression
+                    // somebody wants to try before saving it over a number they cannot get back.
+                    run: true,
+                    service: service.key,
                     hint: mutation.each
                       ? 'a template, rendered once per element \u2014 ' + (mutation.as ?? 'it') + ' is the element, i its index.'
-                      : 'a template. A bare "{{ expr }}" keeps the value\'s type.',
+                      : 'a template. A bare "{{ expr }}" keeps the value\'s type \u2014 {{ subtractAmount(state.a.balance, body.amount) }} to move money.',
                   }),
               expression('Only when', mutation.when ?? '', (value) => { mutation.when = value || null; commit(false); }, {
                 service: service.key,

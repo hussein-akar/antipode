@@ -801,7 +801,8 @@ truth. `emit` is for the systems whose real answer does not come back in the res
 "respond": {
   "status": 200,
   "mutate": [
-    { "op": "decimalSubtract", "target": "state.accounts[body.accountId].balance", "value": "{{ body.amount }}" },
+    { "op": "set", "target": "state.accounts[body.accountId].balance",
+      "value": "{{ subtractAmount(state.accounts[body.accountId].balance, body.amount) }}" },
     { "op": "push", "target": "services.audit.entries", "value": { "at": "{{ now() }}" } }
   ],
   "emit": [
@@ -811,8 +812,16 @@ truth. `emit` is for the systems whose real answer does not come back in the res
 }
 ```
 
-`op` is one of `set`, `merge`, `push`, `delete`, `increment`, `decimalAdd`, `decimalSubtract`. A
-`target` is a *place*, not a value — a member chain like `state.x[y].z`, with the objects on the way
+`op` is one of `push`, `merge`, `delete`, `set` — four, and there is no arithmetic among them. A sum
+is a `set` whose value says the sum: the target is readable from the value like anything else, and
+the value is rendered *before* anything is written, so naming the target on both sides reads the old
+number and writes the new one. `addAmount(a, b)` and `subtractAmount(a, b)` are money moved without
+a float going near it (see `lib/money.mjs`), `amount(cents(a) - cents(b))` is the same thing opened
+up when the sum does more than one step, and `number(x ?? 0) + 1` counts. Configs written when
+`increment`, `decimalAdd` and `decimalSubtract` were operations of their own are rewritten into that
+form on read, and the first save writes it out.
+
+A `target` is a *place*, not a value — a member chain like `state.x[y].z`, with the objects on the way
 created as needed — and anything else is refused loudly, because a mutation that silently writes into
 a temporary reads in the config exactly like one that worked. `services.<key>` reaches another
 service's state, which is what lets a hold placed here be missing from the balance read over there

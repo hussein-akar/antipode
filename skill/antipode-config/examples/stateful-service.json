@@ -94,9 +94,9 @@
             }
           },
           {
-            "op": "decimalAdd",
+            "op": "set",
             "target": "services.stock.accounts[body.accountId].held",
-            "value": "{{ amount(cents(body.amount ?? 0)) }}"
+            "value": "{{ addAmount(services.stock.accounts[body.accountId].held, body.amount) }}"
           },
           {
             "op": "set",
@@ -155,9 +155,9 @@
         },
         "mutate": [
           {
-            "op": "decimalSubtract",
+            "op": "set",
             "target": "services.stock.accounts[state.reservations[params.reservationReference].accountId].held",
-            "value": "{{ releasing }}"
+            "value": "{{ subtractAmount(services.stock.accounts[state.reservations[params.reservationReference].accountId].held, releasing) }}"
           },
           {
             "op": "set",
@@ -165,9 +165,9 @@
             "value": "{{ cents(state.reservations[params.reservationReference].remaining) - cents(releasing) == 0 ? \"RELEASED\" : \"PARTIALLY_RELEASED\" }}"
           },
           {
-            "op": "decimalSubtract",
+            "op": "set",
             "target": "state.reservations[params.reservationReference].remaining",
-            "value": "{{ releasing }}"
+            "value": "{{ subtractAmount(state.reservations[params.reservationReference].remaining, releasing) }}"
           },
           {
             "op": "set",

@@ -48,8 +48,9 @@ What to take from it:
   `store` names a key in this service's own state where the replies are kept, so a retried call gets
   the first answer back rather than placing a second hold. `countAttempts` is what lets a test assert
   the client actually retried.
-- **Money never touches a float.** `cents()` in, `amount()` out, `decimalAdd`/`decimalSubtract` for
-  the arithmetic, `decimal()` when it has to reach the caller as a JSON number with its scale intact.
+- **Money never touches a float.** `cents()` in, `amount()` out, `addAmount()`/`subtractAmount()` for
+  the arithmetic — inside a `set`, with the balance named on both sides — and `decimal()` when it has
+  to reach the caller as a JSON number with its scale intact.
   `1250.00` and `1250` are different values to a listener parsing into a scale-sensitive decimal.
 
 ## `answer-now-publish-later.json` — 202 now, the event afterwards

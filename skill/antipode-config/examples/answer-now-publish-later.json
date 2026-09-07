@@ -66,9 +66,9 @@
             "status": 202,
             "mutate": [
               {
-                "op": "increment",
+                "op": "set",
                 "target": "state.surcharges[body.reference].attempts",
-                "value": 1
+                "value": "{{ number(state.surcharges[body.reference].attempts ?? 0) + 1 }}"
               }
             ]
           }

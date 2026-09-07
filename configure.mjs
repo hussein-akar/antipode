@@ -22,7 +22,7 @@ import { checkExpressions, tryEndpoint } from './lib/engine.mjs';
 import { checkEncoding, deliver } from './lib/channels.mjs';
 import { catalogue } from './lib/behaviors.mjs';
 import { inventorCatalogue } from './lib/invent.mjs';
-import { lazyCatalogue, lazyFunctions, render, roots, run } from './lib/expr.mjs';
+import { lazyCatalogue, lazyFunctions, render, roots, run, sources } from './lib/expr.mjs';
 import { functionCatalogue, standardFunctions } from './lib/functions.mjs';
 import { encodeJson, marked } from './lib/money.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
@@ -145,18 +145,17 @@ const schema = () =>
     // with `cp` should be nameable without a restart.
     schemaKinds: SCHEMA_KINDS,
     schemaFiles: schemaFiles(),
+    // Four, and there used to be seven. `increment`, `decimalAdd` and `decimalSubtract` were `set`
+    // with one sum baked in, so the picker offered three ways of writing what its fourth entry
+    // already wrote — and offered them *shorter*, which is the way a vocabulary rots. The sum goes
+    // in the value now: `{{ number(state.x ?? 0) + 1 }}`, `{{ addAmount(a, b) }}`,
+    // `{{ subtractAmount(a, b) }}`, or `{{ amount(cents(a) - cents(b)) }}` when it is doing more than
+    // one thing. Old configs are rewritten into that on read — see RETIRED_OPS in lib/config.mjs.
     mutationOps: [
-      { op: 'set', hint: 'write this value at this path' },
-      { op: 'merge', hint: 'fold these fields into the object there' },
       { op: 'push', hint: 'append to the array there' },
+      { op: 'merge', hint: 'fold these fields into the object there' },
       { op: 'delete', hint: 'remove what is there' },
-      { op: 'increment', hint: 'add to the number there (default 1)' },
-      // Written the way the rest of a config writes money: "250.00", the same form the seed holds and
-      // the same form a body arrives in. Minor units are what these convert *to* — `toCents` parses a
-      // major-unit amount — so a config passing 25000 for 250.00 is out by a hundred. The hint used to
-      // say "in minor units", which described the arithmetic instead of the argument.
-      { op: 'decimalAdd', hint: 'add an amount, as a decimal — "250.00", never a float' },
-      { op: 'decimalSubtract', hint: 'take an amount off, as a decimal — "250.00", never a float' },
+      { op: 'set', hint: 'write this value at this path — arithmetic included, as an expression' },
     ],
     fieldTypes: ['text', 'number', 'select', 'checkbox', 'textarea', 'json'],
     // What a form field can fill itself in with, and the arguments each one takes. Served for the
@@ -668,13 +667,23 @@ export const adminRoutes = [
    * exists to catch — `service.directory.customers`, singular — is indistinguishable from a lookup
    * that legitimately came up empty. So the roots an expression reads are held against the scope this
    * built, and one that is in neither is said out loud, with what *is* in scope beside it.
+   *
+   * **A `template` instead of an `expression` asks the same question about a whole value.** A
+   * mutation's `value` and a response `body` are not one line of source: they are a bare `"{{ … }}"`
+   * as often as not, and an object with interpolations in its leaves the rest of the time. Rendering
+   * one here is the same call `lib/engine.mjs` makes — `$if`, `$map` and an optional key included —
+   * so the answer is what would be *written*, not a reading of whichever line somebody pasted out of
+   * it. Which is the whole reason the designer can now put a `Run` beside a box holding a document.
    */
   {
     method: 'POST',
     pattern: /^\/__admin\/config\/expression$/,
     handler: ({ body }) => {
-      const source = String(body?.expression ?? '');
-      if (!source.trim()) return text(400, 'POST /__admin/config/expression expects {"expression": "..."}');
+      // `hasOwnProperty` rather than `??`, because `null` is a template somebody may legitimately be
+      // asking about — a mutation whose value has not been written yet renders to exactly that.
+      const templated = body !== null && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body, 'template');
+      const asked = templated ? body.template : String(body?.expression ?? '');
+      if (!templated && !asked.trim()) return text(400, 'POST /__admin/config/expression expects {"expression": "..."} or {"template": ...}');
       const live = config();
       const services = Object.fromEntries(live.services.map((service) => [service.key, storeFor(service.key).read()]));
       const channelKey = body?.channel ? String(body.channel) : null;
@@ -732,7 +741,11 @@ export const adminRoutes = [
       // A root name that is not in scope reads as undefined, which renders as null — right on a live
       // request, and the whole problem here: `service.directory.customers`, singular, every letter of
       // it plausible, answers `gives null` in the one tool built to catch that. See `roots`.
-      const unknown = roots(source).filter((name) => !(name in scope));
+      // A structure has no roots of its own — its *interpolations* do, and `sources` is what finds
+      // them, wherever in the document they are. A string is left to `roots`, which already knows the
+      // difference between one expression and a template made of several.
+      const named = typeof asked === 'string' ? roots(asked) : [...new Set(sources(asked).flatMap((one) => roots(one)))];
+      const unknown = named.filter((name) => !(name in scope));
       // Except the ones a step would have bound. A channel with `request.steps` renders its body with
       // each step's answer under its `as`, so `slot.body.storageKey` is a name the document is right
       // to read and this bar — which sends nothing and runs no step — has nothing to put there. That
@@ -745,7 +758,9 @@ export const adminRoutes = [
       const nowhere = unknown.filter((name) => !steps.includes(name));
       const quoted = (names) => names.map((name) => `'${name}'`).join(' or ');
       try {
-        const value = source.includes('{{') ? render(source, scope) : run(source, scope);
+        // `render` for anything holding braces and for every structure; `run` only for the bare
+        // expression a one-line bar sends, which has none and is not a template at all.
+        const value = typeof asked !== 'string' ? render(asked, scope) : asked.includes('{{') ? render(asked, scope) : run(asked, scope);
         // Indented, and `encodeJson` takes `space` for exactly this kind of caller — see lib/money.mjs.
         // The only reader of this field is a person looking at the designer's expression bar, and an
         // object of nine fields on one line is not a reading of anything. What has to match a
