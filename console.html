@@ -884,8 +884,7 @@
       <div class="foot">
         <span class="lay">
           layout
-          <button class="tbtn" type="button" data-fit="auto" title="pack the lanes when the document's own layout would not fit">Auto</button>
-          <button class="tbtn" type="button" data-fit="fit" title="always pack the lanes to fill the stage">Fit</button>
+          <button class="tbtn" type="button" data-fit="auto" title="pack the lanes to fill the stage">Auto</button>
           <button class="tbtn" type="button" data-fit="placed" title="every card where the designer left it">As placed</button>
         </span>
         <button class="tbtn" type="button" id="shown-all">Show all</button>
@@ -1605,7 +1604,7 @@
   const btnX = (width, index, count) => width - BTN.inset - (count - 1 - index) * BTN.step;
   const textRight = (width, count) => btnX(width, 0, count) - BTN.r - BTN.air;
   /** The core, and the column an open system's calls fan into. Both are written by `layout()` — in
-   *  `as placed` they are the document's numbers, and in `fit` they are wherever the packed lanes
+   *  `as placed` they are the document's numbers, and in `auto` they are wherever the packed lanes
    *  leave room for them. */
   const CORE = { x: CONFIG.core.layout.x, y: CONFIG.core.layout.y, w: CONFIG.core.layout.w, h: CONFIG.core.layout.h };
   const SPARK = { bars: 28, w: 5, gap: 1, max: 26, base: CONFIG.core.layout.h - 38 };
@@ -1697,22 +1696,15 @@
   const shownServices = () => SERVICES.filter((service) => !folded(service.key));
 
   /**
-   * Whether the lanes pack themselves.
-   *
-   * `auto` is the one worth explaining. The document's own layout is priced first, and the map only
-   * leaves it when leaving it is the difference between a card and a smudge — below 0.82 a 13px
-   * name is drawn at ten and the buttons are 20px targets. Above it the document wins, because a
-   * world somebody arranged in the designer is arranged for a reason and rearranging it to gain
-   * three percent of scale would be the map overruling its own config.
+   * Whether the lanes pack themselves. Asked, not guessed: there was a third choice that priced the
+   * document's layout and left it when the scale fell below what a 13px name survives, and it made
+   * the map's answer depend on the size of the window it was opened in. A reader who arranged a
+   * world in the designer and found it rearranged had nothing to press to disagree, because the
+   * button they were on was already the one that had decided. Two choices, and the map does what
+   * the button says.
    */
-  const READABLE = 0.82;
   let fitChoice = 'auto';
-  function fitMode() {
-    if (fitChoice !== 'auto') return fitChoice === 'fit';
-    const stage = stageRoom(STAGE.placed);
-    const placed = bounds();
-    return Math.min(stage.w / placed.w, stage.h / placed.h) < READABLE;
-  }
+  const fitMode = () => fitChoice === 'auto';
 
   // ------------------------------------------------------------------------------------------
   // Where the cards go
@@ -1723,14 +1715,14 @@
   // It is the only answer that can be right for a topology somebody arranged on purpose — the two
   // systems that belong side by side, the channel deliberately left out on its own.
   //
-  // **Fit** is arithmetic. A lane is one column in the document because that is what the defaults
+  // **Auto** is arithmetic. A lane is one column in the document because that is what the defaults
   // stack, and one column of eighteen systems is a frame 1400 tall drawn into a stage 790 tall:
   // the picture is fitted with `meet`, so it comes out at 0.57 and every 13px name on it is
   // rendered at seven. The cost of a tall graph is paid in *width* — the taller the frame, the
   // narrower the fitted picture, and the wider the dead margin either side of it. Eighteen systems
   // left 60% of the stage empty and shrank the cards to pay for it.
   //
-  // So `fit` folds each lane into as many columns as the stage's shape actually wants, and spends
+  // So `auto` folds each lane into as many columns as the stage's shape actually wants, and spends
   // that margin. Nothing is hidden, nothing is dropped, nothing is summarised: the same cards in
   // the same order, folded into room the fit was already wasting. It is chosen by *measuring* —
   // every arrangement up to four columns a side is priced at what it would render at, and the
