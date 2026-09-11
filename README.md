@@ -10,34 +10,87 @@ record on a topic, a message on a queue, each over its real transport.
 
 **Nothing about any one product is compiled in.** The topology — the service under test, the systems
 around it, their endpoints, their seed state, the channels, and where each sits on the map — is one
-JSON file, `config/antipode.json`. Drag it together at
-<http://localhost:8090/__admin/designer>, or edit the file; both write the same document, and the
-server rebuilds its router the moment it changes. No restart, no build step, no dependencies.
+JSON file, `config/antipode.json`. No restart, no build step, no dependencies.
 
-All of it has a **console** at <http://localhost:8090/>, if you would rather click than curl.
+## Five minutes
 
-It boots empty. `starter` is the world to load first — a shop: a directory that filters, a ledger
-whose balance really moves, a payment endpoint that honours its `Idempotency-Key` and a webhook that
-fires ten seconds later, **and not a line of JavaScript in it**, which is the honest demonstration of
-how far the config alone reaches.
+Node 22+ and this checkout. It boots empty, so the first thing to do is load a world:
 
 ```bash
-curl -X POST localhost:8090/__admin/config/presets/starter/apply
+node server.mjs                                                   # 1 · start it
+curl -X POST localhost:8090/__admin/config/presets/starter/apply  # 2 · load a world
 ```
 
-Then build your own, which is the point of the thing. Every system your service calls is already
-written down in its own repository — in the Feign interfaces, the `WebClient` call sites and the
-`${…base-url}` each of them resolves against — and a skill reads them out and writes the document.
-**That is the way in to reach for first**, and it is not tied to one assistant: the skill is plain
-Markdown any coding agent can follow. See
-[generating one from the service's source](#a-config-from-your-service).
+Then open <http://localhost:8090/> — that is **the console**, and the map on it is the world you just
+loaded. `starter` is a shop: a directory that filters, a ledger whose balance really moves, a payment
+endpoint that honours its `Idempotency-Key` and a webhook that fires ten seconds later — **and not a
+line of JavaScript in it**, which is the honest demonstration of how far the config alone reaches.
 
-A product that needs more than an answer ships a **behaviour pack** from its own repository and
-mounts it in — a directory under `behaviors/` with an `index.mjs` and, usually, a `preset.json`
-beside it. That is for acting on the world outside this process (a real database, a rendered PDF),
-for traffic no ordered list of calls can describe, for admin routes a product brings with it, and
-for an answer that has to call something else on the way. See
-[behaviour packs](#behaviour-packs-where-the-config-stops).
+Now spend a payment against it. This is the whole argument, in four requests:
+
+```bash
+curl -s localhost:8090/__admin/state/ledger        # acc-1001 holds 1250.00
+
+curl -s -X POST localhost:8090/api/payments -H 'Content-Type: application/json' \
+     -H 'Idempotency-Key: k-1' -d '{"accountId":"acc-1001","amount":"25.00"}'
+# → {"paymentReference":"PAY-…","accountId":"acc-1001","balance":1225.00}
+
+curl -s localhost:8090/__admin/state/ledger        # 1225.00 — the world moved
+
+curl -s -X POST localhost:8090/api/payments -H 'Content-Type: application/json' \
+     -H 'Idempotency-Key: k-1' -d '{"accountId":"acc-1001","amount":"25.00"}'
+# → the first call's own answer, verbatim, and the money is still spent once
+```
+
+Nobody wrote "the reduced balance response" down; it was *computed* from a world that changed. Ask
+for `"amount": "9999.00"` and the refusal counts what is left — `Insufficient funds on acc-1001:
+asked 9999.00 EUR, available 1225.00 EUR` — which is a sentence no mapping table holds either. Watch
+the next one travel its wire on the map.
+
+## Where to go next
+
+Four things you might be doing, and where each of them starts:
+
+| I want to… | Read, in this order |
+|---|---|
+| see what it does, before wiring anything up | *Five minutes* above, then **[the console](#the-console)** |
+| stand it up in front of my own service | **[Running](#running)** → **[the four addresses](#the-four-addresses)** → **[a config from your service](#a-config-from-your-service)** |
+| write or edit a world by hand | **[Configuring a world](#configuring-a-world)**, then the reference sections after it |
+| have a stand-in that must *do* something, not merely answer | **[behaviour packs](#behaviour-packs-where-the-config-stops)** |
+
+**The first config is the one to have written for you** — which is why it is the last step of the
+second row rather than the first. Every system your service calls is already written down in its own
+repository, in the Feign interfaces, the `WebClient` call sites and the `${…base-url}` each of them
+resolves against; a skill reads them out and writes the document. It is not tied to one assistant:
+the skill is plain Markdown any coding agent can follow.
+
+Afterwards you *edit* that world — in the designer at <http://localhost:8090/__admin/designer>, or in
+the file itself. All three write the same document, and the server rebuilds its router the moment it
+changes.
+
+### Contents
+
+**Getting it running** — [Why not a canned stub](#why-not-a-canned-stub) ·
+[Running](#running) · [Choosing a world](#choosing-a-world) ·
+[The four addresses](#the-four-addresses) ·
+[Joining your project's network](#joining-your-projects-network) ·
+[Alongside your service](#alongside-your-service)
+
+**Getting a world** — [A config from your service](#a-config-from-your-service) ·
+[The console](#the-console) · [Configuring a world](#configuring-a-world) ·
+[Answering, or passing through](#answering-or-passing-through)
+
+**What a config can say** — [The systems your service calls](#the-systems-your-service-calls) ·
+[The expression language](#the-expression-language) ·
+[What a call changes, and what it sends](#what-a-call-changes-and-what-it-sends) ·
+[Channels: what calls your service](#channels-what-calls-your-service) ·
+[Behaviour packs](#behaviour-packs-where-the-config-stops) ·
+[The transports, in full](#the-transports-in-full) ·
+[The fields a form can ask for](#the-fields-a-form-can-ask-for)
+
+**Reference** — [The config API](#the-config-api) · [The environment](#the-environment) ·
+[Layout](#layout) · [Admin API](#admin-api) · [Fault injection](#fault-injection) ·
+[Releases](#releases) · [Contributing](#contributing)
 
 ## Why not a canned stub
 
@@ -100,6 +153,39 @@ It runs as uid 1000. On Linux a bind mount keeps the host's ownership, so a `con
 has to save into must be writable by that uid — or run the container as yourself with
 `--user "$(id -u):$(id -g)"`.
 
+### Choosing a world
+
+**The first thing to do is decide what world you want.** A fresh checkout has none: there is no
+`config/antipode.json` until the first boot writes an empty one, so the map opens with your service
+in the middle and nothing around it. Load a world, or start naming things:
+
+```bash
+curl -X POST localhost:8090/__admin/config/presets/starter/apply     # a whole world, to look at
+curl -X POST localhost:8090/__admin/config/presets/reference/apply   # and a much harder one
+curl -X POST localhost:8090/__admin/config/presets/empty/apply       # and back to nothing, whenever
+curl -X PUT   localhost:8090/__admin/config -d '{"core":{"name":"My service"}}' \
+     -H 'Content-Type: application/json'                           # or just say what yours is called
+```
+
+`proxy` is the third, and the one to load when you want to see the mode rather than the map: one
+ledger modelled here and standing in front of a real one, so the same four calls answer twice and
+disagree about every number. It needs the little service in `examples/proxy-demo/` running beside it.
+
+`starter` is the one to read first, because it is small enough to hold in your head. `reference` is
+the one to read when you want to know where the ceiling is: six systems whose state really moves, an
+available stock level summed across two of them, a reservation refused against it in a sentence, a
+surcharge that answers `202` now and publishes `BILLED` later, and twelve channels over REST, Kafka,
+RabbitMQ, SQS and SNS — including an agent upload that presigns, PUTs a scan to object storage and
+registers the key it was handed, and a FIFO queue whose grouping you can watch change with one pinned
+field. Two more are the app's own half of that, so the world moves with nothing else running — see
+[a walk with no app behind it](#a-walk-with-no-app-behind-it). There is no JavaScript behind any of it.
+
+Empty rather than exemplary on purpose. A server that ships with three imaginary systems in it is a
+server you have to *delete* before you can build yours, and the first thing every reader does is
+wonder which parts are load-bearing. `config/antipode.json` is gitignored for the same reason — it is
+*your* world, not this repository's. A team standing Antipode up for their own product should commit
+theirs; see `.gitignore`.
+
 ### The four addresses
 
 Connecting Antipode to anything is deciding what to write in four addresses, two in each direction.
@@ -115,7 +201,8 @@ Connecting Antipode to anything is deciding what to write in four addresses, two
 
 ᵈ the built-in default, so a config that agrees with it says nothing at all. The transports are a lane
 of their own in the document — [the transports, in full](#the-transports-in-full) — and
-`ANTIPODE_KAFKA_BROKER`, `ANTIPODE_RABBIT_URL`, `ANTIPODE_RABBIT_USER` and `ANTIPODE_RABBIT_PASS` are
+`ANTIPODE_KAFKA_BROKER`, `ANTIPODE_RABBIT_URL`, `ANTIPODE_RABBIT_USER` and `ANTIPODE_RABBIT_PASS` —
+listed in full under [the environment](#the-environment) — are
 the fallback for a value you would rather not commit: a transport field left as `""` falls through to
 them, one left out does not, because normalisation fills it in first. An `sqs` transport's
 credentials work the same way and fall through to `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`
@@ -213,37 +300,6 @@ canned stubs — and in your compose project the world goes down when the projec
 Spring Boot's docker-compose support means every restart of the app. Standalone, it is still holding
 what it held. There is also no path to a checkout in your compose file, which is one fewer thing to
 be wrong on somebody else's machine.
-
-**The first thing to do is decide what world you want.** A fresh checkout has none: there is no
-`config/antipode.json` until the first boot writes an empty one, so the map opens with your service
-in the middle and nothing around it. Load a world, or start naming things:
-
-```bash
-curl -X POST localhost:8090/__admin/config/presets/starter/apply     # a whole world, to look at
-curl -X POST localhost:8090/__admin/config/presets/reference/apply   # and a much harder one
-curl -X POST localhost:8090/__admin/config/presets/empty/apply       # and back to nothing, whenever
-curl -X PUT   localhost:8090/__admin/config -d '{"core":{"name":"My service"}}' \
-     -H 'Content-Type: application/json'                           # or just say what yours is called
-```
-
-`proxy` is the third, and the one to load when you want to see the mode rather than the map: one
-ledger modelled here and standing in front of a real one, so the same four calls answer twice and
-disagree about every number. It needs the little service in `examples/proxy-demo/` running beside it.
-
-`starter` is the one to read first, because it is small enough to hold in your head. `reference` is
-the one to read when you want to know where the ceiling is: six systems whose state really moves, an
-available stock level summed across two of them, a reservation refused against it in a sentence, a
-surcharge that answers `202` now and publishes `BILLED` later, and twelve channels over REST, Kafka,
-RabbitMQ, SQS and SNS — including an agent upload that presigns, PUTs a scan to object storage and
-registers the key it was handed, and a FIFO queue whose grouping you can watch change with one pinned
-field. Two more are the app's own half of that, so the world moves with nothing else running — see
-[a walk with no app behind it](#a-walk-with-no-app-behind-it). There is no JavaScript behind any of it.
-
-Empty rather than exemplary on purpose. A server that ships with three imaginary systems in it is a
-server you have to *delete* before you can build yours, and the first thing every reader does is
-wonder which parts are load-bearing. `config/antipode.json` is gitignored for the same reason — it is
-*your* world, not this repository's. A team standing Antipode up for their own product should commit
-theirs; see `.gitignore`.
 
 ## A config from your service
 
@@ -430,45 +486,25 @@ where the designer left it.
 
 It is `console.html`, served from disk on each request, so editing it needs no restart.
 
-## The environment
-
-Where a config field says the same thing, the config is the better place for it — the port, the
-brokers, the credentials. These stay because a container is sometimes the only thing you can reach,
-and because the paths below name where the document itself lives, which the document cannot.
-
-| Variable | Default | |
-|---|---|---|
-| `ANTIPODE_PORT` | the config's `server.port` | wins over it, for a container told which port to use |
-| `ANTIPODE_MODE` | the config's `server.mode` | `mock` or `proxy`, and the reason the switch is on `server` rather than in the map — see [answering, or passing through](#answering-or-passing-through) |
-| `ANTIPODE_CONFIG` | `./config/antipode.json` | the topology |
-| `ANTIPODE_CONFIG_DIR` | `./config` | where `history/` is kept |
-| `ANTIPODE_DATA_DIR` | `./data` | where live state is written |
-| `ANTIPODE_BEHAVIOR_DIR` | `./behaviors` | the packs to load |
-| `ANTIPODE_REQUEST_LOG_LIMIT` | the config's `server.requestLogLimit` | wins over it, the way the port does |
-| `ANTIPODE_PARALLEL` | the config's `server.parallel` | wins over it the same way — how many deliveries of one run are in flight at once |
-| `ANTIPODE_RABBIT_URL` | `http://rabbitmq:15672` | the fallback for an `amqp` transport that names none |
-| `ANTIPODE_RABBIT_USER` / `ANTIPODE_RABBIT_PASS` / `ANTIPODE_RABBIT_VHOST` | `myuser` / `secret` / `/` | the same, for the credentials |
-| `ANTIPODE_KAFKA_BROKER` | `kafka:9092` | the fallback for a `kafka` transport that names none |
-| `ANTIPODE_SQS_ENDPOINT` / `ANTIPODE_SNS_ENDPOINT` | — | the same, for an `sqs` or an `sns` transport |
-| `ANTIPODE_SQS_REGION` / `ANTIPODE_SQS_ACCOUNT` | `us-east-1` / `000000000000` | the region and account both of them fall back to |
-| `ANTIPODE_SQS_KEY` / `ANTIPODE_SQS_SECRET` / `ANTIPODE_SQS_TOKEN` | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` | its credentials, which fall through to the AWS-standard names rather than needing twins |
-
-**Two things that look like they belong here and do not.** `core.baseUrl` defaults to
-`http://host.docker.internal:8080` and an `s3` transport's `connect` defaults to the signed URL's own
-host — both are config fields with no environment override, so a container that has to reach the app
-or an object store somewhere else says so in the document.
-
 ## Configuring a world
 
-**Approaches B and C**, after [reading it out of the source](#a-config-from-your-service) — and all
-three write the same file, so what one produces the other two edit. **The designer**
-(`/__admin/designer`) is a canvas: drag a card out of the palette onto the right-hand lane and it is
-a system your service calls, onto the left and it is something that calls your service. Click it to
+Three ways to write one, and **all three write the same file** — so what any one of them produces,
+the other two edit:
+
+| | how | what it is for |
+|---|---|---|
+| **A** | [an agent reads your service's source](#a-config-from-your-service) | the first config, which is the tedious one and the one not to type |
+| **B** | the designer, at `/__admin/designer` | shaping a world you can see, and the way to edit A's draft |
+| **C** | `config/antipode.json` in your editor | the field a form has no control for, and a diff in a review |
+
+A is [its own section](#a-config-from-your-service), above. B and C are here.
+
+**The designer** is a canvas: drag a card out of the palette onto the right-hand lane and it is a
+system your service calls, onto the left and it is something that calls your service. Click it to
 name it, give it endpoints, declare the records it holds and seed them on the collection's own
-**Seed** tab. `⌘S` saves. Nothing is written to disk until you do, every save
-keeps the document it replaced under `config/history/`, and the routes are live on the next request —
-only a **port** change needs the server to rebind, which it offers to do without restarting the
-process.
+**Seed** tab. `⌘S` saves. Nothing is written to disk until you do, every save keeps the document it
+replaced under `config/history/`, and the routes are live on the next request — only a **port**
+change needs the server to rebind, which it offers to do without restarting the process.
 
 **Or edit `config/antipode.json`.** It is re-read when it changes on disk, same as the state files
 next to it, so `vim` and save is a working edit loop.
@@ -522,6 +558,14 @@ back exactly as the real system wrote them — which for an OAuth-shaped flow me
 the real host. This is a development tool pointed at development systems.
 
 `presets/proxy.json` is a worked one, with a real service in `examples/proxy-demo/` to point it at.
+
+## The systems your service calls
+
+**Everything from here down is reference** — the vocabulary a config is written in, section by
+section, rather than a path to walk. Read the one you need; the contents at the top list them all.
+
+A **service** is one card on the right of the map: a key, the calls made on it, and the world it
+holds. It comes first because every other section reads or writes that world.
 
 ### A service, and the calls made on it
 
@@ -688,7 +732,7 @@ one column per field, each blank cell showing what will fill it (`~ firstName`, 
 `required`), a JSON view of the same slice for pasting records in wholesale, and a **Preview** that
 sows the draft and shows you what a reset would write — without writing anything.
 
-### The expression language
+## The expression language
 
 Anything in a config may be an expression: `"{{ … }}"` inside a string, or a bare condition in a
 `when`. A string that is *entirely* one interpolation keeps its value's type, so a body template's
@@ -792,7 +836,7 @@ it, exactly as `{"$let": …}` works inside a template — this is the same idea
 writes can reach it. A name the world already has (`state`, `body`, `now`) is refused rather than
 shadowed, loudly, on the call that named it.
 
-### What a call changes, and what it sends
+## What a call changes, and what it sends
 
 `mutate` runs before the body is rendered, so an answer that reports the new state is telling the
 truth. `emit` is for the systems whose real answer does not come back in the response.
@@ -911,7 +955,7 @@ service's own state under `store`, so replays are visible in `data/<service>.jso
 else rather than in an invisible cache. `replayStatus` covers the systems that answer a replay
 differently from the original (200 where they first said 201, or 409).
 
-### Channels: what calls your service
+## Channels: what calls your service
 
 ```json
 {
@@ -965,7 +1009,7 @@ A delivery aimed with `self.baseUrl` never touches your app, and the map says so
 otherwise — it draws an arch to the system it really lands on, and the core's two counters do not move
 for it. `presets/proxy.json` is three channels written that way.
 
-#### Fields that fill themselves in
+### Fields that fill themselves in
 
 Rendering per delivery is only half of it. A template that says `{{ values.amount }}` sends the same
 amount two hundred times if `values.amount` is a literal default, so a field can declare what a good
@@ -1023,7 +1067,7 @@ and so does an `emit`:
 ]
 ```
 
-#### What the message is made of
+### What the message is made of
 
 A `destination` and an `emit` also say **how** the message is encoded, and what it carries beside the
 body. Every key here is optional, and left out means what this server did before any of them existed:
@@ -1066,7 +1110,7 @@ beside its address, an `emit` gets the same controls, and a schema is a thing in
 transport. The pickers are drawn from `GET /__admin/config/schema`, so the designer cannot offer a
 format this build does not have.
 
-#### Schemas and the registry
+### Schemas and the registry
 
 Some consumers do not read a bare document. A Confluent deserializer reads **five bytes first** — a
 zero, then a schema **id** as a big-endian int32 — and resolves that id against its own
@@ -1123,7 +1167,7 @@ so between the id and the body goes the **message index** — the path to the me
 file's nested declarations, as zigzag varints, with the common `[0]` shortened to a single zero byte.
 It is added automatically from the schema's `message`.
 
-#### Avro, without a library
+### Avro, without a library
 
 `lib/avro.mjs` writes Avro binary directly, for the reason `lib/kafka.mjs` speaks the Kafka protocol
 directly: `avsc` would cost a lockfile, an install step and a rebuild on every edit, in a server whose
@@ -1151,7 +1195,7 @@ where fastavro and Java disagree about whether a decimal's two's-complement run 
 this matches Java, which is what a JVM producer writes, and fastavro was asked to read the shorter
 form back before the vector was recorded.
 
-#### Protobuf, without protoc
+### Protobuf, without protoc
 
 `lib/proto.mjs` parses proto3 and encodes against it. The usual Protobuf answer is not "install a
 library" — it is *run a compiler over a file and check the generated code in*, and a server whose
@@ -1212,7 +1256,7 @@ canonicalised first, so a save that only moved the indentation strands nothing.
 Calls to it appear in the request log like any other system, which is worth having: `GET
 /__registry/schemas/ids/1` next to the record that carried it is the whole handshake, visible.
 
-#### Finding out before you send
+### Finding out before you send
 
 Two things change once a message can be something other than JSON, and both are about learning where
 it was written rather than where it landed.
@@ -1270,7 +1314,7 @@ part is `name`, `contentType`, `value`, `filename` (set it and the part is sent 
 `asset` — [a real file](#the-files-a-delivery-carries) rather than a template, for the half of an
 upload that is not text.
 
-#### Deliveries that have to ask first
+### Deliveries that have to ask first
 
 Some documents cannot be built before they are sent. An agent upload carries a storage key the *app*
 minted, so no template over the sender's answers can produce one — what is needed is a call, and then
@@ -1309,7 +1353,7 @@ sending the signed `Host`, the way a proxy in front of an object store does:
 { "key": "objectstore", "kind": "s3", "connect": "host.docker.internal:9000" }
 ```
 
-#### A walk with no app behind it
+### A walk with no app behind it
 
 Every other channel delivers into `core.baseUrl` and stops there. The calls on the right of the map
 are made by the **app**, so with nothing at that address a press of the triangle answers `502` and the
@@ -1352,7 +1396,7 @@ the image, or as a service in your compose project. A loopback is the one addres
 built-in `registry` transport already does. `server.port` or `ANTIPODE_PORT` pointed somewhere else is
 the one thing that moves it, and then the walks are a find-and-replace.
 
-#### The files a delivery carries
+### The files a delivery carries
 
 A channel's `body`, a part's `value` and a step's `body` are **templates**: a string in the config,
 rendered per delivery and put on the wire as UTF-8. That is the right shape for the JSON half of an
@@ -1470,7 +1514,7 @@ one, and a run nobody pinned carries two hundred draws from the store — reprod
 in the answer. Which is the difference between two hundred deliveries of one empty PDF and two
 hundred deliveries of documents an app has to cope with.
 
-### Behaviour packs: where the config stops
+## Behaviour packs: where the config stops
 
 Further out than it used to be, twice. `POST /api/holds` — a hold checked against a balance two
 systems away and refused with a sentence — was this section's example of something that had to be
@@ -1540,7 +1584,7 @@ to wherever you point it.)
 That is your compose file, not this one — the same block as
 [alongside your service](#alongside-your-service), with the pack line uncommented.
 
-### The transports, in full
+## The transports, in full
 
 A transport is named once and used by any channel or `emit` that names it. `kind` decides which
 fields it takes:
@@ -1574,7 +1618,7 @@ The queue/topic split is the newer half and it earns its keep in small places: i
 designer puts on the destination field, and it used to be `kind === 'kafka' ? 'topic' : 'queue'` —
 true while Kafka was the only topic, wrong the hour SNS arrived.
 
-#### Why `kind` is lowercase, and what you actually see
+### Why `kind` is lowercase, and what you actually see
 
 The value in the document is a **discriminator**, not a name: it is a `case` in `lib/transports.mjs`,
 a key in the defaults table, and a word in a file the team commits and diffs. Those stay lowercase.
@@ -1587,7 +1631,7 @@ It reads back too. A hand-written `"kind": "SQS"` or `"kind": "RabbitMQ"` resolv
 plainly means rather than falling through to `http`, and the first save writes the canonical spelling
 out, so the document never carries two of them.
 
-#### SQS, with nothing installed
+### SQS, with nothing installed
 
 SQS has no protocol but HTTP, which makes it the cheapest broker here to speak: the whole client is a
 signed `fetch` (`lib/sqs.mjs`). What it costs instead is **SigV4**, written out rather than installed,
@@ -1624,7 +1668,7 @@ older form-encoded `Action=SendMessage`, for a stand-in pinned to a version that
 `delaySeconds` is SQS's own delivery delay, which is the honest way to build a world where the queue
 is genuinely slow rather than one where it is instant and the test sleeps.
 
-#### SNS, the fan-out beside it
+### SNS, the fan-out beside it
 
 `sns` is the same account, the same signer (`lib/aws.mjs`, shared) and the same base64 rule. It is a
 separate kind rather than a flag on `sqs` because three things about it genuinely differ, and each one
@@ -1714,7 +1758,7 @@ A transport written before the rename still loads: `"kind": "postgres"` is read 
 `{"kind": "database", "engine": "postgres"}` with every field keeping its name and its value, and the
 first save afterwards writes the new spelling. Nothing has to be migrated by hand.
 
-### The fields a form can ask for
+## The fields a form can ask for
 
 | type | what it is |
 |---|---|
@@ -1755,7 +1799,7 @@ call that reads it. A blank is still allowed to *fill itself*: a required field 
 `invent` is one nobody has to type, and the rule is that the record ends up with a value, not that a
 person put it there.
 
-### The config API
+## The config API
 
 The designer is a front end for these; they are also the scripting interface.
 
@@ -1781,6 +1825,34 @@ The designer is a front end for these; they are also the scripting interface.
 A save is refused if the document would not be valid — a duplicate route is a coin toss about which
 handler answers, and finding out at request time is worse than being told here. The running server
 keeps the topology it already had.
+
+## The environment
+
+Where a config field says the same thing, the config is the better place for it — the port, the
+brokers, the credentials. These stay because a container is sometimes the only thing you can reach,
+and because the paths below name where the document itself lives, which the document cannot.
+
+| Variable | Default | |
+|---|---|---|
+| `ANTIPODE_PORT` | the config's `server.port` | wins over it, for a container told which port to use |
+| `ANTIPODE_MODE` | the config's `server.mode` | `mock` or `proxy`, and the reason the switch is on `server` rather than in the map — see [answering, or passing through](#answering-or-passing-through) |
+| `ANTIPODE_CONFIG` | `./config/antipode.json` | the topology |
+| `ANTIPODE_CONFIG_DIR` | `./config` | where `history/` is kept |
+| `ANTIPODE_DATA_DIR` | `./data` | where live state is written |
+| `ANTIPODE_BEHAVIOR_DIR` | `./behaviors` | the packs to load |
+| `ANTIPODE_REQUEST_LOG_LIMIT` | the config's `server.requestLogLimit` | wins over it, the way the port does |
+| `ANTIPODE_PARALLEL` | the config's `server.parallel` | wins over it the same way — how many deliveries of one run are in flight at once |
+| `ANTIPODE_RABBIT_URL` | `http://rabbitmq:15672` | the fallback for an `amqp` transport that names none |
+| `ANTIPODE_RABBIT_USER` / `ANTIPODE_RABBIT_PASS` / `ANTIPODE_RABBIT_VHOST` | `myuser` / `secret` / `/` | the same, for the credentials |
+| `ANTIPODE_KAFKA_BROKER` | `kafka:9092` | the fallback for a `kafka` transport that names none |
+| `ANTIPODE_SQS_ENDPOINT` / `ANTIPODE_SNS_ENDPOINT` | — | the same, for an `sqs` or an `sns` transport |
+| `ANTIPODE_SQS_REGION` / `ANTIPODE_SQS_ACCOUNT` | `us-east-1` / `000000000000` | the region and account both of them fall back to |
+| `ANTIPODE_SQS_KEY` / `ANTIPODE_SQS_SECRET` / `ANTIPODE_SQS_TOKEN` | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` | its credentials, which fall through to the AWS-standard names rather than needing twins |
+
+**Two things that look like they belong here and do not.** `core.baseUrl` defaults to
+`http://host.docker.internal:8080` and an `s3` transport's `connect` defaults to the signed URL's own
+host — both are config fields with no environment override, so a container that has to reach the app
+or an object store somewhere else says so in the document.
 
 ## Layout
 
@@ -1939,6 +2011,17 @@ the image *from* that, publishes `:1.3.0` and `:1.3` beside `:latest`, then comm
 
 Run `node .github/next-version.mjs` to see what your commits would do before you push them: it prints
 every commit it read, what each one counted for, and the version they add up to.
+
+## Contributing
+
+**[CONTRIBUTING.md](CONTRIBUTING.md)** — what a change to this repository has to hold to, and the
+three things about it that surprise people: it has **no dependencies** and is not going to grow any,
+the **subject line of a commit is what cuts a release** (the table above), and the README you are
+reading *is* the documentation, so a change to behaviour changes it in the same commit.
+
+Bugs and worlds that did not behave are as welcome as code. The best reproduction here is the config
+itself — it is one JSON document, which makes this an unusually easy repository to hand somebody a
+failing case for.
 
 ## Licence
 
