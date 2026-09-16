@@ -140,14 +140,18 @@ Set each broker's address on its transport, under **Transports** in the designer
 
 ᵈ is the default.
 
+- **A topic or queue that does not exist yet is created on the first send**, on Kafka, SQS and SNS.
+  A RabbitMQ queue is declared by your service, so start it before sending.
 - **RabbitMQ is reached on port 15672**, its management API, not on 5672. Use the
   `rabbitmq:management` image and a real user: RabbitMQ only lets `guest` in from localhost.
 - **SQS and SNS** work against real AWS, LocalStack and ElasticMQ. Leave the credentials empty and pass
-  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to the container.
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to the container. A Protobuf or Avro message travels
+  as base64 in the body, with nothing in front of it.
 - **Kafka** is spoken directly on port 9092. A single-node broker that advertises `localhost:9092`
   works from inside the container.
-- **Avro, Protobuf and JSON Schema:** point your service's `schema.registry.url` at
-  `http://localhost:8090/__registry`.
+- **Avro, Protobuf and JSON Schema:** copy your service's `.avsc` or `.proto` into `antipode/schemas/`,
+  imports included, or add it under **Schemas** in the designer. Point your service's
+  `schema.registry.url` at `http://localhost:8090/__registry`.
 
 ## Environment variables
 

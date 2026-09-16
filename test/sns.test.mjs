@@ -95,6 +95,15 @@ describe('what goes out', () => {
     strictEqual(form.get('MessageAttribute.1.Name'), null);
   });
 
+  it('base64s an encoded record whatever its bytes look like, when the sender says it is one', async () => {
+    const protobuf = Buffer.from('0a055041592d311207534554544c4544', 'hex');
+    const { result, call } = await captured('order-events', protobuf, { ...localstack, binary: true });
+    const form = new URLSearchParams(call.init.body);
+    strictEqual(form.get('Message'), protobuf.toString('base64'));
+    strictEqual(form.get('MessageAttributes.entry.1.Name'), 'Content-Transfer-Encoding');
+    strictEqual(result.encoding, 'base64');
+  });
+
   it('base64s bytes that are not text and says so, because a topic carries a string too', async () => {
     const avro = Buffer.from([0x00, 0x00, 0x00, 0x00, 0x01, 0xff, 0xfe, 0x02]);
     const { result, call } = await captured('order-events', avro, localstack);
@@ -170,5 +179,58 @@ describe('when it does not go', () => {
 
   it('refuses a publish with no topic to publish to', async () => {
     deepStrictEqual(await publish('', Buffer.from('{}'), localstack), { published: false, error: 'No topic to publish to' });
+  });
+});
+
+/**
+ * The topic is not there yet, so it is made and the publish is sent again — the same conversation
+ * lib/sqs.mjs has with a queue, checked the same way: `fetch` answers a script, every call is kept.
+ */
+describe('a topic that is not there yet', () => {
+  const missing = { ok: false, status: 404, text: async () => '<ErrorResponse><Error><Code>NotFound</Code><Message>Topic does not exist</Message></Error></ErrorResponse>' };
+  const made = { ok: true, status: 200, text: async () => '<CreateTopicResponse><CreateTopicResult><TopicArn>arn:aws:sns:eu-west-1:123456789012:orders</TopicArn></CreateTopicResult></CreateTopicResponse>' };
+  const went = { ok: true, status: 200, text: async () => '<PublishResponse><PublishResult><MessageId>m-1</MessageId></PublishResult></PublishResponse>' };
+
+  async function conversation(answers, topic, options = localstack) {
+    const real = globalThis.fetch;
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url, init, form: new URLSearchParams(init.body) });
+      return answers[calls.length - 1] ?? went;
+    };
+    try {
+      return { result: await publish(topic, Buffer.from('{}'), options), calls };
+    } finally {
+      globalThis.fetch = real;
+    }
+  }
+
+  it('creates the topic, publishes to the ARN the service answered with, and says that it did', async () => {
+    const { result, calls } = await conversation([missing, made, went], 'orders');
+    strictEqual(calls.length, 3);
+    strictEqual(calls[1].form.get('Action'), 'CreateTopic');
+    strictEqual(calls[1].form.get('Name'), 'orders');
+    strictEqual(calls[2].form.get('Action'), 'Publish');
+    // The service's ARN rather than the assembled one: the two differ exactly when the transport's
+    // account or region was a guess.
+    strictEqual(calls[2].form.get('TopicArn'), 'arn:aws:sns:eu-west-1:123456789012:orders');
+    strictEqual(result.published, true);
+    strictEqual(result.created, true);
+    strictEqual(result.topicArn, 'arn:aws:sns:eu-west-1:123456789012:orders');
+  });
+
+  it('declares a .fifo name FIFO', async () => {
+    const { calls } = await conversation([missing, made, went], 'orders.fifo');
+    strictEqual(calls[1].form.get('Attributes.entry.1.key'), 'FifoTopic');
+    strictEqual(calls[1].form.get('Attributes.entry.1.value'), 'true');
+  });
+
+  it('keeps the original refusal when the topic cannot be made', async () => {
+    const denied = { ok: false, status: 403, text: async () => '<ErrorResponse><Error><Code>AuthorizationError</Code></Error></ErrorResponse>' };
+    const { result, calls } = await conversation([missing, denied], 'orders');
+    strictEqual(calls.length, 2);
+    strictEqual(result.published, false);
+    strictEqual(result.error, 'NotFound');
+    strictEqual('created' in result, false);
   });
 });

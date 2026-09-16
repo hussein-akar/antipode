@@ -171,6 +171,22 @@ describe('what save() only warns about', () => {
     ok(warnings.some((message) => message.includes('schema.registry.url')), warnings.join(' | '));
   });
 
+  it('does not ask for a registry on a queue, where a schema format is the bare message', () => {
+    // A protobuf on SQS is base64 in the body and parseFrom on the way out; nothing resolves an id,
+    // so a warning naming schema.registry.url would be sending somebody to configure the wrong thing.
+    const PROTO = { key: 'result', kind: 'protobuf', definition: 'syntax = "proto3"; message Result { string reference = 1; }' };
+    const queued = problems({
+      transports: [{ key: 'sqs', kind: 'sqs' }],
+      channels: [{ key: 'results', name: 'Results', kind: 'sqs', destination: { transport: 'sqs', target: 'payments-results', format: 'protobuf', schema: 'result' } }],
+      schemas: [PROTO],
+    });
+    deepStrictEqual(queued.errors, []);
+    ok(!queued.warnings.some((message) => message.includes('schema.registry.url')), queued.warnings.join(' | '));
+    // The same message on a topic carries the id, and the warning is right there.
+    const topic = problems(worldWith({ format: 'protobuf', schema: 'result' }, { schemas: [PROTO] }));
+    ok(topic.warnings.some((message) => message.includes('schema.registry.url')), topic.warnings.join(' | '));
+  });
+
   it('says a schema on a message that reads it nowhere is doing nothing', () => {
     const { warnings } = problems(worldWith({ format: 'json', schema: 'account-operation' }, { schemas: [JSON_SCHEMA] }));
     ok(warnings.some((message) => message.includes('nothing reads it')), warnings.join(' | '));
@@ -202,5 +218,120 @@ describe("an endpoint's emit", () => {
       ],
     });
     ok(errors.some((message) => message.includes("names schema 'nope'")), errors.join(' | '));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The folder is more than a place to put one file. A `.proto` imports a sibling; an `.avsc` names a
+ * type another `.avsc` defines; a consumer will want the imports as references. All of that is read
+ * off `config/schemas/` without being told, which is what lets somebody copy the service's schema
+ * files in and be done.
+ */
+const { compiledSchema, readImport, removeSchemaFile, schemaFileEntries, schemaFileText, schemaReferences, schemaRoutes, schemaWarning, writeSchemaFile } =
+  await import('../lib/schemas.mjs');
+const { byId, idFor, versionAt } = await import('../lib/registry.mjs');
+const schemasDir = join(configDir, 'schemas');
+
+const MONEY = 'syntax = "proto3"; package acme.common; message Money { string currency = 1; int64 cents = 2; }';
+const PAYMENT = 'syntax = "proto3"; package acme; import "common/money.proto"; message Payment { acme.common.Money amount = 1; }';
+
+describe('the other files in the folder', () => {
+  writeFileSync(join(schemasDir, 'address.avsc'), JSON.stringify({ type: 'record', name: 'Address', namespace: 'com.shop', fields: [{ name: 'city', type: 'string' }] }));
+  writeFileSync(join(schemasDir, 'customer.avsc'), JSON.stringify({ type: 'record', name: 'Customer', namespace: 'com.shop', fields: [{ name: 'home', type: 'Address' }, { name: 'work', type: ['null', 'Address'] }] }));
+  mkdirSync(join(schemasDir, 'common'), { recursive: true });
+  writeFileSync(join(schemasDir, 'common', 'money.proto'), MONEY);
+  writeFileSync(join(schemasDir, 'payment.proto'), PAYMENT);
+  writeFileSync(join(schemasDir, 'flat.proto'), 'syntax = "proto3"; package acme; import "some/where/else/money.proto"; message Flat { acme.common.Money m = 1; }');
+  writeFileSync(join(schemasDir, 'ping.proto'), 'syntax = "proto3"; import "google/api/annotations.proto"; import "google/protobuf/timestamp.proto"; message Ping { google.protobuf.Timestamp at = 1; }');
+  writeFileSync(join(schemasDir, 'lonely.proto'), 'syntax = "proto3"; import "gone.proto"; message Lonely { gone.Thing t = 1; }');
+
+  it('fills an Avro type in from the file beside it, so the registered text is whole', () => {
+    const entry = { key: 'customer', kind: 'avro', file: 'customer.avsc' };
+    strictEqual(schemaProblem(entry), null);
+    const text = JSON.parse(schemaText(entry));
+    strictEqual(text.fields[0].type.name, 'Address', 'written in at its first mention');
+    deepStrictEqual(text.fields[1].type, ['null', 'Address'], 'and named at the second');
+    strictEqual(compiledSchema(entry).encode({ home: { city: 'Lyon' }, work: null }).toString('hex'), '084c796f6e00');
+  });
+
+  it('reads a .proto import by its path, or by its last segment when the folder is flat', () => {
+    strictEqual(readImport('common/money.proto'), MONEY);
+    strictEqual(readImport('some/where/else/money.proto'), MONEY, 'a repository tree copied in flat');
+    strictEqual(readImport('../../etc/passwd'), null, 'a path is not a name');
+    strictEqual(readImport(''), null);
+    strictEqual(schemaProblem({ key: 'payment', kind: 'protobuf', file: 'payment.proto' }), null);
+    strictEqual(schemaProblem({ key: 'flat', kind: 'protobuf', file: 'flat.proto' }), null);
+  });
+
+  it('names the file when a type comes from an import that is not there', () => {
+    const problem = schemaProblem({ key: 'lonely', kind: 'protobuf', file: 'lonely.proto' });
+    ok(problem.includes('it imports "gone.proto", which was not found'), problem);
+  });
+
+  it('registers what a .proto imports as references, each under the path it was imported by', () => {
+    deepStrictEqual(schemaReferences({ key: 'payment', kind: 'protobuf', file: 'payment.proto' }), [
+      { name: 'common/money.proto', subject: 'common/money.proto', text: MONEY, references: [] },
+    ]);
+    const id = idFor({ key: 'payment', kind: 'protobuf', subject: 'payments-value', file: 'payment.proto' });
+    deepStrictEqual(byId(id).references, [{ name: 'common/money.proto', subject: 'common/money.proto', version: 1 }]);
+    strictEqual(versionAt('common/money.proto', 'latest').schema, MONEY);
+    deepStrictEqual(schemaReferences({ key: 'ping', kind: 'protobuf', file: 'ping.proto' }), [], 'nothing for a built-in, and nothing for a file that is not there');
+  });
+
+  it('warns about an import that is not in the folder when nothing here needed it, and never about a built-in one', () => {
+    const warning = schemaWarning({ key: 'ping', kind: 'protobuf', file: 'ping.proto' });
+    ok(warning.includes('"google/api/annotations.proto"'), warning);
+    ok(!warning.includes('timestamp'), warning);
+    strictEqual(schemaWarning({ key: 'payment', kind: 'protobuf', file: 'payment.proto' }), null);
+    const { errors, warnings } = problems({ schemas: [{ key: 'ping', kind: 'protobuf', file: 'ping.proto' }] });
+    deepStrictEqual(errors, []);
+    ok(warnings.some((message) => message.includes('google/api/annotations.proto')), warnings.join('\n'));
+  });
+});
+
+describe('putting a file in the folder', () => {
+  const route = (method, path) => schemaRoutes.find((candidate) => candidate.method === method && candidate.pattern.test(path));
+  const call = (method, path, body = null) => {
+    const found = route(method, path);
+    ok(found, `no route for ${method} ${path}`);
+    return found.handler({ params: found.pattern.exec(path).slice(1), body });
+  };
+
+  it('writes it, lists it, reads it back and removes it', () => {
+    const written = writeSchemaFile('orders.proto', 'syntax = "proto3"; message Order {}');
+    strictEqual(written.name, 'orders.proto');
+    ok(schemaFiles().includes('orders.proto'));
+    ok(schemaFileEntries().some((entry) => entry.name === 'orders.proto' && entry.bytes > 0));
+    strictEqual(schemaFileText('orders.proto'), 'syntax = "proto3"; message Order {}');
+    strictEqual(removeSchemaFile('orders.proto'), true);
+    strictEqual(removeSchemaFile('orders.proto'), false);
+    strictEqual(schemaFileText('orders.proto'), null);
+  });
+
+  it('keeps a name inside the folder and refuses nothing at all', () => {
+    strictEqual(writeSchemaFile('../../escape.proto', 'syntax = "proto3";').name, 'escape.proto');
+    removeSchemaFile('escape.proto');
+    ok(/needs a name/.test((() => { try { writeSchemaFile('', 'x'); } catch (e) { return e.message; } })()));
+    ok(/is empty/.test((() => { try { writeSchemaFile('blank.proto', ''); } catch (e) { return e.message; } })()));
+  });
+
+  it('has the two doors the asset store has: a JSON envelope for the designer, the bytes for curl', () => {
+    const posted = call('POST', '/__admin/schemas', { name: 'events.avsc', text: '{"type":"record","name":"E","fields":[]}' });
+    strictEqual(posted.status, 201);
+    strictEqual(posted.body.file.name, 'events.avsc');
+    strictEqual(posted.body.replaced, false);
+    const put = call('PUT', '/__admin/schemas/events.avsc', Buffer.from('{"type":"record","name":"E2","fields":[]}'));
+    strictEqual(put.status, 200);
+    strictEqual(put.body.replaced, true);
+    strictEqual(call('GET', '/__admin/schemas/events.avsc').body, '{"type":"record","name":"E2","fields":[]}');
+    const listed = call('GET', '/__admin/schemas').body;
+    ok(listed.files.some((entry) => entry.name === 'events.avsc'));
+    ok(listed.builtIn.includes('google/protobuf/timestamp.proto'), 'says which imports need no file');
+    strictEqual(call('DELETE', '/__admin/schemas/events.avsc').status, 204);
+    strictEqual(call('GET', '/__admin/schemas/events.avsc').status, 404);
+    strictEqual(call('POST', '/__admin/schemas', { name: 'x.proto' }).status, 400);
+    strictEqual(call('PUT', '/__admin/schemas/x.proto', null).status, 400);
   });
 });

@@ -125,7 +125,8 @@ In Claude Code, run `/antipode-config`. The skill reads:
 
 - your Feign clients, `WebClient` and `RestTemplate` calls, and the `base-url` properties behind them,
   for the systems you call;
-- your controllers, listeners and OpenAPI document, for what calls you.
+- your controllers, listeners and OpenAPI document, for what calls you, and the Avro or Protobuf
+  schemas behind the listeners, which it copies into `antipode/schemas/`.
 
 It asks which module is your service, which port Antipode is on, and which of your endpoints should
 become channels. Then it writes `antipode/antipode.json` and lists anything it could not work out.
@@ -300,15 +301,22 @@ When Antipode runs from source, all of them are on `localhost`. In a container t
 In the designer, **Base URL** is under **Your service**, and each broker's address is on its transport,
 under **Transports** in the left column.
 
+- **A topic or queue that does not exist yet is created on the first send**, on Kafka, SQS and SNS.
+  Nothing to run first. A RabbitMQ queue is declared by your service, so start it before sending.
 - **RabbitMQ is reached on port 15672**, its management API, not on 5672. Use the
   `rabbitmq:management` image, publish that port, and give the transport a real user. RabbitMQ only
   lets `guest` in from localhost.
 - **SQS and SNS** work against real AWS, LocalStack and ElasticMQ. Leave the credentials empty and set
-  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` where Antipode runs.
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` where Antipode runs. A Protobuf or Avro message
+  travels as base64 in the body, with nothing in front of it, which is what a consumer that decodes
+  the body and calls `parseFrom` expects. On Kafka the same message carries the registry prefix.
 - **Kafka** is spoken directly on port 9092. A single-node broker that advertises `localhost:9092`
   works from inside Docker.
-- **Avro, Protobuf and JSON Schema** messages: add the schema under **Schemas**, pick it on the channel,
-  and point your service's `schema.registry.url` at `http://localhost:8090/__registry`.
+- **Avro, Protobuf and JSON Schema** messages: under **Schemas**, press **Add a file…** and pick your
+  service's own `.avsc` or `.proto`, or copy it into `antipode/schemas/`. A `.proto`'s imports go in
+  the same folder, an `.avsc` may name a type another `.avsc` there defines, and the `google.protobuf`
+  types are built in. Pick the schema on the channel, and point your service's `schema.registry.url`
+  at `http://localhost:8090/__registry`.
 
 ### In your Docker Compose file
 

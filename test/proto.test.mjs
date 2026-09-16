@@ -119,6 +119,128 @@ describe('the parser', () => {
   });
 });
 
+/**
+ * A `.proto` somebody actually uses imports things. The bytes here are hand-assembled from the
+ * vectors above — an imported message is an ordinary message — so what these check is that the
+ * import was followed, that a missing one is named, and that the well-known types take the JSON
+ * shape the protobuf JSON mapping gives them rather than their fields.
+ */
+describe('imports, and the well-known types', () => {
+  const reading = (files) => ({ read: (path) => files[path] ?? null });
+  const MONEY = 'syntax = "proto3"; package acme.common; message Money { string currency = 1; int64 cents = 2; }';
+
+  it('keeps the import paths, public and weak included', () => {
+    deepStrictEqual(parseProto('syntax = "proto3"; import public "a.proto"; import weak "b.proto"; import "c.proto";').imports, ['a.proto', 'b.proto', 'c.proto']);
+  });
+
+  it('follows an import to the file the read hook answers with', () => {
+    const codec = compileProto(
+      'syntax = "proto3"; package acme; import "common/money.proto"; message Payment { acme.common.Money amount = 1; }',
+      null,
+      reading({ 'common/money.proto': MONEY }),
+    );
+    // Money{currency: "EUR", cents: 1250} is 0a 03 455552 10 e209; Payment wraps it as field 1.
+    strictEqual(codec.encode({ amount: { currency: 'EUR', cents: 1250 } }).toString('hex'), '0a080a0345555210e209');
+    deepStrictEqual(codec.imports, ['common/money.proto']);
+    deepStrictEqual(codec.missingImports, []);
+  });
+
+  it('follows an import’s own imports, since common.proto imports money.proto in turn', () => {
+    const codec = compileProto(
+      'syntax = "proto3"; package acme; import "common.proto"; message Payment { acme.common.Line line = 1; }',
+      null,
+      reading({
+        'common.proto': 'syntax = "proto3"; package acme.common; import "money.proto"; message Line { Money price = 1; }',
+        'money.proto': MONEY,
+      }),
+    );
+    strictEqual(codec.encode({ line: { price: { currency: 'EUR', cents: 1250 } } }).toString('hex'), '0a0a0a080a0345555210e209');
+  });
+
+  it('lists an import it could not read, and names it only when a field needs it', () => {
+    // A gRPC service imports google/api/annotations.proto for options this encoder never reads;
+    // that is not a reason to refuse the file.
+    const harmless = compileProto('syntax = "proto3"; import "google/api/annotations.proto"; message A { string a = 1; }', null, reading({}));
+    deepStrictEqual(harmless.missingImports, ['google/api/annotations.proto']);
+    strictEqual(harmless.encode({ a: 'x' }).toString('hex'), '0a0178');
+    throws(
+      () => compileProto('syntax = "proto3"; import "common.proto"; message A { acme.common.Money m = 1; }', null, reading({})),
+      /which nothing in this \.proto defines — it imports "common\.proto", which was not found/,
+    );
+  });
+
+  it('refuses an import that will not parse, naming the file rather than the line alone', () => {
+    throws(
+      () => compileProto('syntax = "proto3"; import "bad.proto"; message A {}', null, reading({ 'bad.proto': 'syntax = "proto3"; message {' })),
+      /"bad\.proto", which this \.proto imports, will not parse/,
+    );
+  });
+
+  it('chooses the message and counts the index within this file, never an import’s', () => {
+    const codec = compileProto('syntax = "proto3"; import "other.proto"; message Mine { string a = 1; }', null, reading({ 'other.proto': 'syntax = "proto3"; message Theirs {}' }));
+    strictEqual(codec.message, 'Mine');
+    deepStrictEqual(codec.messages, ['Mine']);
+    deepStrictEqual(codec.indexes, [0]);
+    throws(() => compileProto('syntax = "proto3"; import "other.proto"; message Mine {}', 'Theirs', reading({ 'other.proto': 'syntax = "proto3"; message Theirs {}' })), /no message 'Theirs'/);
+  });
+
+  const using = (path, type) => compileProto(`syntax = "proto3"; import "${path}"; message E { ${type} v = 1; }`);
+
+  it('writes a Timestamp from the RFC 3339 string a template renders, to the nanosecond', () => {
+    const codec = using('google/protobuf/timestamp.proto', 'google.protobuf.Timestamp');
+    // Timestamp{seconds: 1, nanos: 500000000}: 08 01 10 80cab5ee01, wrapped as field 1.
+    strictEqual(codec.encode({ v: '1970-01-01T00:00:01.5Z' }).toString('hex'), '0a0808011080cab5ee01');
+    strictEqual(codec.encode({ v: '1970-01-01T00:00:01.500000000Z' }).toString('hex'), '0a0808011080cab5ee01');
+    strictEqual(codec.encode({ v: { seconds: 1, nanos: 500000000 } }).toString('hex'), '0a0808011080cab5ee01', 'the message form passes through');
+    strictEqual(codec.encode({ v: '1970-01-01T01:00:01Z' }).toString('hex'), codec.encode({ v: '1970-01-01T02:00:01+01:00' }).toString('hex'), 'an offset is honoured');
+    throws(() => codec.encode({ v: 1700000000 }), /RFC 3339/);
+    throws(() => codec.encode({ v: 'yesterday' }), /RFC 3339/);
+  });
+
+  it('writes a Duration from the seconds-with-an-s string, sign and all', () => {
+    const codec = using('google/protobuf/duration.proto', 'google.protobuf.Duration');
+    strictEqual(codec.encode({ v: '90s' }).toString('hex'), '0a02085a');
+    strictEqual(codec.encode({ v: '-1.5s' }).toString('hex'), codec.encode({ v: { seconds: -1, nanos: -500000000 } }).toString('hex'));
+    throws(() => codec.encode({ v: '90' }), /with an s on the end/);
+  });
+
+  it('takes a wrapper as the bare value, present even when it is the default', () => {
+    const codec = using('google/protobuf/wrappers.proto', 'google.protobuf.StringValue');
+    strictEqual(codec.encode({ v: 'hi' }).toString('hex'), '0a040a026869');
+    strictEqual(codec.encode({ v: { value: 'hi' } }).toString('hex'), '0a040a026869');
+    // An empty StringValue is a present message with its default value left off the wire — which
+    // is exactly what a wrapper is for, and not the same bytes as no field at all.
+    strictEqual(codec.encode({ v: '' }).toString('hex'), '0a00');
+    strictEqual(codec.encode({}).toString('hex'), '');
+  });
+
+  it('takes a Struct as the JSON object itself, nesting and nulls included', () => {
+    const codec = using('google/protobuf/struct.proto', 'google.protobuf.Struct');
+    // Struct{fields: {"a": Value{number_value: 1.0}}} — the double is 8 bytes of 1.0.
+    strictEqual(codec.encode({ v: { a: 1 } }).toString('hex'), '0a100a0e0a0161120911000000000000f03f');
+    // Value{null_value: NULL_VALUE} is written, being in a oneof: 08 00.
+    strictEqual(codec.encode({ v: { a: null } }).toString('hex'), '0a090a070a016112020800');
+    // A nested object and a list go through the same three messages recursively.
+    const nested = codec.encode({ v: { o: { b: true }, l: ['x'] } });
+    ok(nested.length > 10, 'nested structures encode');
+    throws(() => codec.encode({ v: [1, 2] }), /is a JSON object/);
+  });
+
+  it('takes an Empty as nothing, and a FieldMask as the comma-separated camelCase paths', () => {
+    strictEqual(using('google/protobuf/empty.proto', 'google.protobuf.Empty').encode({ v: {} }).toString('hex'), '0a00');
+    const mask = using('google/protobuf/field_mask.proto', 'google.protobuf.FieldMask');
+    strictEqual(mask.encode({ v: 'fooBar,baz' }).toString('hex'), '0a0e0a07666f6f5f6261720a0362617a');
+    strictEqual(mask.encode({ v: ['foo_bar', 'baz'] }).toString('hex'), '0a0e0a07666f6f5f6261720a0362617a');
+  });
+
+  it('refuses an Any written with @type, since it cannot pack one, and says how to write it', () => {
+    const codec = using('google/protobuf/any.proto', 'google.protobuf.Any');
+    throws(() => codec.encode({ v: { '@type': 'type.googleapis.com/x', a: 1 } }), /type_url/);
+    // Any{type_url: "t", value: 0x01}: 0a 01 74, then 12 01 01 — six bytes, wrapped as field 1.
+    strictEqual(codec.encode({ v: { type_url: 't', value: 'AQ==' } }).toString('hex'), '0a060a0174120101');
+  });
+});
+
 describe('what it refuses, rather than encoding something else', () => {
   const codec = (body, message) => compileProto(`syntax = "proto3"; package t; ${body}`, message);
 

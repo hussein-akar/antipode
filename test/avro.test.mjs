@@ -27,7 +27,59 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
-import { canonicalForm, compileAvro, fingerprint64 } from '../lib/avro.mjs';
+import { canonicalForm, compileAvro, expandAvro, fingerprint64 } from '../lib/avro.mjs';
+
+/**
+ * A type defined in another file. The generated class carries the whole thing, so the schema
+ * registered under an id has to as well — which is what `expandAvro` produces from the folder.
+ */
+describe('a type defined in another file', () => {
+  const ADDRESS = { type: 'record', name: 'Address', namespace: 'com.shop', fields: [{ name: 'city', type: 'string' }] };
+  const library = (name) => (name === 'com.shop.Address' ? ADDRESS : null);
+  const customer = (home, work) => ({ type: 'record', name: 'Customer', namespace: 'com.shop', fields: [{ name: 'home', type: home }, { name: 'work', type: work }] });
+
+  it('is written in at its first mention and named at every later one, as Avro itself does', () => {
+    const expanded = expandAvro(customer('Address', ['null', 'com.shop.Address']), library);
+    deepStrictEqual(expanded.fields[0].type, ADDRESS);
+    deepStrictEqual(expanded.fields[1].type, ['null', 'com.shop.Address']);
+  });
+
+  it('resolves a bare name against the enclosing namespace, and the object form too', () => {
+    const expanded = expandAvro(customer({ type: 'Address' }, 'Address'), library);
+    deepStrictEqual(expanded.fields[0].type, ADDRESS);
+    strictEqual(expanded.fields[1].type, 'Address');
+  });
+
+  it('leaves a name the library does not know alone, so compile reports it as before', () => {
+    const expanded = expandAvro(customer('Nope', 'string'), library);
+    strictEqual(expanded.fields[0].type, 'Nope');
+    throws(() => compileAvro(expanded), /names type 'Nope'/);
+  });
+
+  it('does not touch a type the document defines itself, even when the library has one by that name', () => {
+    const own = { type: 'record', name: 'Address', namespace: 'com.shop', fields: [{ name: 'street', type: 'string' }] };
+    const expanded = expandAvro(customer(own, 'Address'), library);
+    deepStrictEqual(expanded.fields[0].type, own);
+    strictEqual(expanded.fields[1].type, 'Address');
+  });
+
+  it('compiles, canonicalises and encodes as if the definition had been written in by hand', () => {
+    const expanded = expandAvro(customer('Address', ['null', 'Address']), library);
+    const byHand = customer(ADDRESS, ['null', 'Address']);
+    strictEqual(canonicalForm(expanded), canonicalForm(byHand));
+    deepStrictEqual(fingerprint64(canonicalForm(expanded)), fingerprint64(canonicalForm(byHand)));
+    strictEqual(compileAvro(expanded).encode({ home: { city: 'Lyon' }, work: null }).toString('hex'), '084c796f6e00');
+  });
+
+  it('reaches into arrays, maps and unions, and follows what it writes in', () => {
+    const line = { type: 'record', name: 'Line', namespace: 'com.shop', fields: [{ name: 'to', type: 'Address' }] };
+    const deep = (name) => (name === 'com.shop.Line' ? line : library(name));
+    const order = { type: 'record', name: 'Order', namespace: 'com.shop', fields: [{ name: 'lines', type: { type: 'array', items: 'Line' } }, { name: 'tags', type: { type: 'map', values: ['null', 'Address'] } }] };
+    const expanded = expandAvro(order, deep);
+    deepStrictEqual(expanded.fields[0].type.items.fields[0].type, ADDRESS, 'Line was written in, and Address inside it');
+    deepStrictEqual(expanded.fields[1].type.values, ['null', 'Address'], 'named by then');
+  });
+});
 
 const vectors = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'avro-vectors.json'), 'utf8'));
 

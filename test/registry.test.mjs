@@ -249,3 +249,43 @@ describe('resetRegistry', () => {
     strictEqual(register('a-value', ACCOUNT, 'JSON').id, 1);
   });
 });
+
+/**
+ * References: the sibling files a `.proto` imports, registered under their own subjects and named
+ * on the schema that imports them — which is how Confluent's deserializer finds `common/money.proto`
+ * when it parses the schema it fetched by id.
+ */
+describe('references', () => {
+  const MONEY = 'syntax = "proto3"; package acme.common; message Money { string currency = 1; }';
+  const PAYMENT = 'syntax = "proto3"; package acme; import "common/money.proto"; message Payment { acme.common.Money amount = 1; }';
+  let money;
+  let plain;
+  let referenced;
+
+  it('makes the same text over different references a different schema, and none the same as before', () => {
+    resetRegistry();
+    money = register('common/money.proto', MONEY, 'PROTOBUF');
+    plain = register('payments-value', PAYMENT, 'PROTOBUF');
+    referenced = register('payments-value', PAYMENT, 'PROTOBUF', [{ name: 'common/money.proto', subject: 'common/money.proto', version: money.version }]);
+    ok(plain.id !== referenced.id, 'a schema over a different common.proto is a different schema');
+    strictEqual(register('payments-value', PAYMENT, 'PROTOBUF').id, plain.id, 'and no references is still what it was');
+    strictEqual(register('payments-value', PAYMENT, 'PROTOBUF', [{ name: 'common/money.proto', subject: 'common/money.proto', version: 1 }]).id, referenced.id);
+  });
+
+  it('answers them beside the schema wherever a consumer asks, and only when there are some', () => {
+    const expected = [{ name: 'common/money.proto', subject: 'common/money.proto', version: 1 }];
+    deepStrictEqual(call('GET', `/__registry/schemas/ids/${referenced.id}`).body.references, expected);
+    strictEqual('references' in call('GET', `/__registry/schemas/ids/${plain.id}`).body, false);
+    deepStrictEqual(call('GET', '/__registry/subjects/payments-value/versions/latest').body.references, expected);
+    deepStrictEqual(versionAt('payments-value', 'latest').references, expected);
+    strictEqual('references' in versionAt('common/money.proto', 'latest'), false);
+  });
+
+  it('takes them in a registration body and finds them in a lookup, as a client sends them', () => {
+    const references = [{ name: 'common/money.proto', subject: 'common/money.proto', version: 1 }];
+    strictEqual(call('POST', '/__registry/subjects/payments-value/versions', { schema: PAYMENT, schemaType: 'PROTOBUF', references }).body.id, referenced.id);
+    strictEqual(call('POST', '/__registry/subjects/payments-value', { schema: PAYMENT, schemaType: 'PROTOBUF', references }).body.id, referenced.id);
+    strictEqual(call('POST', '/__registry/subjects/payments-value', { schema: PAYMENT, schemaType: 'PROTOBUF' }).body.id, plain.id);
+    deepStrictEqual(lookup('payments-value', PAYMENT, 'PROTOBUF', references).references, references);
+  });
+});

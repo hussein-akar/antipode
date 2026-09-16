@@ -1,6 +1,6 @@
 ---
 name: antipode-config
-description: Build an Antipode config from a Spring Boot service — read the outbound call sites to generate the systems the service calls, and read the service's own controllers, listeners and OpenAPI document — whichever of them it has — to generate the channels that call it. Use when someone wants to stand up Antipode for their service, generate antipode.json, refresh it after the code changed, or add a channel for an endpoint their service publishes.
+description: Build an Antipode config from a Spring Boot service — read the outbound call sites to generate the systems the service calls, and read the service's own controllers, its Kafka, RabbitMQ, SQS and SNS listeners, the Avro or Protobuf schemas behind them and its OpenAPI document — whichever of them it has — to generate the channels that call it. Use when someone wants to stand up Antipode for their service, generate antipode.json, refresh it after the code changed, or add a channel for an endpoint, a topic or a queue their service reads.
 ---
 
 # An Antipode config, from the source
@@ -39,6 +39,12 @@ follow it end to end.
    that mounts a directory into Antipode, or a `CLAUDE.md`/`AGENTS.md`/README that names one, beats
    any default.
    Absent that, `antipode/antipode.json` in the repo root.
+
+   **That folder is Antipode's config folder, not only where the file goes.** `antipode/schemas/` is
+   where a `.proto` or an `.avsc` a channel needs is read from, and `antipode/assets/` where a file a
+   delivery carries is. You can write into both — Phase 2.6 copies schema files there — and when
+   Antipode runs with the folder mounted, which is the README's command
+   (`-v "$PWD/antipode:/app/config"`), everything you put there is already on the server.
 
    Then say **how the file gets loaded**, because a committed config is inert until something reads it,
    and this is the question the next person on the team asks:
@@ -247,7 +253,7 @@ the truth:
 | `spring-boot-starter-amqp` | `@RabbitListener` |
 | `spring-cloud-aws-starter-sqs` | `@SqsListener`, `SqsMessageDrivenChannelAdapter` |
 | `springdoc-openapi` | a spec at `/v3/api-docs` — 2.1's first rung |
-| the `avro` or `protobuf` plugin | `src/main/avro`, `src/main/proto` — 2.6 |
+| `org.apache.avro`, `com.google.protobuf`, `kafka-avro-serializer`, `kafka-protobuf-serializer`, `kafka-json-schema-serializer`, or the `avro` / `protobuf` build plugin | `*.avsc`, `*.proto`, `SpecificRecord`, `parseFrom(` — a message that is not JSON, 2.2 |
 
 A build with no messaging line in it is a service with no listeners. That is an answer, not a search
 that failed.
@@ -581,6 +587,38 @@ blank whatever the repository has in it: the server reads the environment, and a
 `application-local.yml` into a file the team commits is the one mistake here with a blast radius
 outside this repository.
 
+**Then decide what each listener reads, and prove it.** This is the step that gets skipped, and it
+gets skipped in one direction: a listener is called JSON because JSON is the default, and the `.proto`
+two directories away is found by the consumer's stack trace a week later. So the rule is the reverse
+of the default — **a schema file anywhere in the repository is a claim that some message is not
+JSON, and every listener has to be matched against it before you may call that listener JSON.** Run
+these before reading a single listener:
+
+```bash
+rg --files -g '*.avsc' -g '*.avdl' -g '*.proto'
+rg -n -F -e 'SpecificRecord' -e 'GenericRecord' -e 'parseFrom(' -e 'GeneratedMessage' -e 'KafkaAvroDeserializer' -e 'KafkaProtobufDeserializer' -e 'KafkaJsonSchemaDeserializer' -e 'schema.registry.url' -e 'specific.avro.reader'
+```
+
+Then, per listener, the evidence — any one of these decides it, and the first two are the ones
+that are usually there:
+
+| evidence | it says |
+|---|---|
+| the payload type in the listener's signature extends `SpecificRecordBase` or `GenericRecord` | Avro |
+| it extends `GeneratedMessageV3` / `GeneratedMessage`, or the body arrives as `byte[]` / `String` and the method calls `Something.parseFrom(…)` | Protobuf — and this is the SQS and SNS shape, where nothing is a deserializer |
+| `spring.kafka.consumer.value-deserializer`, the binder's `value.deserializer`, or a `ConsumerFactory` bean naming `KafkaAvroDeserializer` / `KafkaProtobufDeserializer` / `KafkaJsonSchemaDeserializer` | `avro` / `protobuf` / `json-schema` |
+| a `JsonDeserializer`, a `MessageConverter` on a `Jackson2JsonMessageConverter`, or a plain POJO with no schema anywhere in the repository | JSON — and say *which* of those you saw |
+
+Write the verdict down per listener, in the report, with the evidence beside it: *Order feed: Avro —
+`OrderPlaced extends SpecificRecordBase`, `src/main/avro/order-placed.avsc`.* A verdict of JSON with
+nothing beside it is the omission this paragraph exists to stop. The file each schema type came from
+is what 2.6 copies: a generated `com.acme.orders.OrderPlaced` is the `.avsc` declaring that
+`namespace` and `name`, or the `.proto` whose `package` and `message` spell it.
+
+An `.avdl` (Avro IDL) is a schema this server cannot read; the `.avsc` it generates is usually in
+`build/` or `target/`, and that is the file to copy. If nothing generated it, say so in the report
+rather than translating the IDL by hand.
+
 ### 2.3 Let the user choose
 
 **Do not import everything.** A service with sixty operations and nine topics needs four channels; the
@@ -831,27 +869,34 @@ hundred times.
 
 ### 2.6 What the message is
 
-Skip this whole step when the topic carries JSON, which is most of them and the default. It matters
-when the consumer is deserializing something else, because then a message this server can send and a
-message the app can *read* are two different things.
+2.2 decided, per listener, what it reads. This step writes that down for every listener that is not
+JSON — there is nothing to do here for one that is — because a message this server can send and a
+message the app can *read* are two different things, and the schema is what closes the gap.
 
-**Decide from the deserializer, not from the payload.** `spring.kafka.consumer.value-deserializer`,
-or the binder's `spring.cloud.stream.kafka.binder.configuration.value.deserializer`, is the fact:
-`KafkaAvroDeserializer` → `avro`, `KafkaProtobufDeserializer` → `protobuf`,
-`KafkaJsonSchemaDeserializer` → `json-schema`, anything else → leave `format` out. A listener typed
-to a plain POJO with a `JsonDeserializer` is plain JSON: say so and stop here.
+**Copy the schema file into `antipode/schemas/`, and its imports with it.** Not the text into the
+JSON: the file. `src/main/proto/orders.proto` becomes `antipode/schemas/orders.proto`, and the config
+names it with `file`. It is the same file the app compiles, it diffs as one, and when the app's
+changes it is a copy rather than a transcription to redo. Three things go with it:
 
-**Then find the schema text.** `src/main/avro/*.avsc`, `src/main/proto/*.proto`, or the source
-directory named by an `avro-maven-plugin` / `protobuf-gradle-plugin` block. The generated class in
-the listener's signature tells you which file: a `com.acme.orders.OrderPlaced` is the `.avsc`
-declaring that `namespace` and `name`.
+- **Every sibling a `.proto` imports.** `import "common/money.proto";` is read from
+  `antipode/schemas/common/money.proto`, or from `antipode/schemas/money.proto` if you copy the tree
+  in flat — either is fine. The `google/protobuf/*.proto` imports are built in and need nothing.
+  An import that is neither is not an error until a field needs a type from it; then the save
+  refuses with the file named, and until then `validate` warns, because the consumer fetching this
+  schema from the registry will go looking for it. Copy it in and it is registered as a reference.
+- **Every `.avsc` an `.avsc` names.** `Customer` saying `"type": "com.shop.Address"` finds
+  `Address` in any `.avsc` in the folder, and the registered schema has it written in at its first
+  mention — which is what the generated class carries too. Copy the whole `src/main/avro/` directory
+  rather than choosing.
+- **An `.avdl` is not a schema this server reads**; copy the `.avsc` it generated, from `build/` or
+  `target/`.
 
-Write it down once, top-level, and point the destination at it:
+Then write the entry once, top-level, and point the destination at it:
 
 ```json
 "schemas": [
-  { "key": "order-placed", "kind": "avro", "subject": "myservice.intake.orders-value",
-    "definition": { "type": "record", "name": "OrderPlaced", "namespace": "com.acme.orders", "fields": [] } }
+  { "key": "order-placed", "kind": "avro", "subject": "myservice.intake.orders-value", "file": "order-placed.avsc" },
+  { "key": "payment-result", "kind": "protobuf", "subject": "payments-results-value", "file": "payments.proto", "message": "PaymentResult" }
 ],
 "transports": [
   { "key": "registry", "kind": "registry", "url": "http://localhost:8090/__registry" }
@@ -863,21 +908,39 @@ Write it down once, top-level, and point the destination at it:
                  "format": "avro", "schema": "order-placed" }
 ```
 
+The same two keys on a queue, and nothing more — no `framing`, no `registry` transport:
+
+```json
+"destination": { "transport": "sqs", "target": "payments-results",
+                 "format": "protobuf", "schema": "payment-result" }
+```
+
+That sends the bare protobuf message, base64 in the body, with a `Content-Transfer-Encoding: base64`
+message attribute beside it. It is what an `@SqsListener` that base64-decodes the body and calls
+`PaymentResult.parseFrom(bytes)` reads, which is the usual shape of "protobuf on SQS".
+
+**When you cannot write a file** — you are producing the document for somebody else's machine, or
+the folder is not yours — the same entry takes `definition` inline instead of `file`, with the schema
+as an object for Avro and JSON Schema and as a string for a `.proto`. Say in your report that you did
+that and why: a four-hundred-line `.proto` inside a JSON string is a thing to move out again, and an
+inline `.proto` with sibling imports still needs those siblings copied into the folder.
+
 Six things to get right. The first four are refused at save rather than at send, which is the whole
 point of declaring a schema here — a framed record is five bytes and a body, and the broker reads
 neither, so every one of these would otherwise be a successful delivery and an exception in somebody
 else's consumer:
 
-- **`definition` inline, or `file`, and never both.** `file` reads out of `config/schemas/`, which is
-  the answer for a `.proto` of four hundred lines. You are writing **one JSON document** and cannot
-  put a second file anywhere, so if you choose `file`, **say in your report that the schema has to be
-  copied into `config/schemas/`** — the same honesty an asset needs. Inline is the safer default
-  precisely because it travels with the document.
+- **`file` or `definition`, never both.** A config that says a thing twice is a config with a stale
+  half, and the save refuses it rather than guess which.
 - **`kind` has to agree with the `format` naming it.** An `avro` schema under a `protobuf` format is
   refused, not coerced.
-- **Leave `framing` out.** `avro` and `json-schema` both imply `confluent`, which is the five bytes
-  the deserializer reads first. Set it only for `avro-single-object`, which carries the schema's own
-  fingerprint instead of a registry id and so needs no registry at all.
+- **Leave `framing` out.** It follows the wire. On Kafka, `avro`, `protobuf` and `json-schema` imply
+  `confluent`, the five bytes a registry-aware deserializer reads first. On SQS, SNS, RabbitMQ and
+  HTTP they imply `none`: the consumer is handed the body and calls `parseFrom` itself, and on the
+  two AWS queues the message travels as base64 in the body, which is what "protobuf on SQS" means
+  in every listener that reads one. Set it only for `avro-single-object`, which carries the schema's
+  own fingerprint instead of a registry id and so needs no registry at all — or for a queue whose
+  consumer really does go through a registry, which is rare enough to be worth writing down.
 - **Name the `message` on a `protobuf` schema whenever the `.proto` declares more than one.** It is
   optional and falls back to the first top-level message, which is a *valid* encode of the wrong
   shape when the file holds several — and the message index that goes on the wire is derived from
@@ -896,6 +959,44 @@ else's consumer:
 `GET /__admin/config/schema` serves `messageFormats`, `messageFramings`, `schemaFormats`,
 `impliedFramings` and `schemaKinds` from the build you are talking to, so a format that arrived after
 this page was written is one you find rather than one nobody told you about.
+
+### 2.7 The transports
+
+One entry in `transports` per broker the listeners in 2.2 are bound to, plus `registry` when
+anything in 2.6 is confluent-framed. A channel's `destination.transport` names one by `key`. Take the
+shape from `GET /__admin/config/schema` rather than from memory; what is here is which fields matter:
+
+```json
+"transports": [
+  { "key": "kafka", "kind": "kafka", "brokers": "host.docker.internal:9092" },
+  { "key": "rabbit", "kind": "amqp", "url": "http://host.docker.internal:15672", "username": "app", "password": "app", "vhost": "/" },
+  { "key": "sqs", "kind": "sqs", "endpoint": "http://host.docker.internal:4566", "region": "eu-west-1", "accountId": "000000000000" },
+  { "key": "sns", "kind": "sns", "endpoint": "http://host.docker.internal:4566", "region": "eu-west-1", "accountId": "000000000000" },
+  { "key": "registry", "kind": "registry", "url": "http://localhost:8090/__registry" }
+]
+```
+
+- **The address is where the broker is *from Antipode*, and that depends on how Antipode runs.** The
+  README's command runs it in Docker with `host.docker.internal` mapped to the machine, so a broker
+  in a container of its own with a published port is `host.docker.internal:<port>`; the same broker
+  from an Antipode started with `node server.mjs` is `localhost:<port>`; and inside one Compose
+  project it is the service's name, `kafka:9092`, which is what the defaults already say. Take the
+  port from the repository's `compose.yaml` and the host from that rule, and say in the report which
+  case you wrote for.
+- **The registry's URL is the one address the *app* has to reach**, not Antipode: it goes into the
+  app's `schema.registry.url`. `http://localhost:8090/__registry` for an app on the machine and
+  Antipode's port published; `http://antipode:8090/__registry` inside Compose.
+- **RabbitMQ is the management API, port 15672, not 5672**, and `guest` only works from localhost —
+  write the user the repository's `compose.yaml` creates. Region and account for SQS and SNS come
+  from `spring.cloud.aws.region.static` and the queue URL or ARN in the properties; LocalStack's
+  account is `000000000000`.
+- **The queue or the topic does not have to exist.** Kafka, SQS and SNS create it on the first send,
+  so nothing has to be run before a channel can be pressed. A RabbitMQ queue is declared by the app
+  when it starts, so the app has to be up.
+- **The `registry` transport is for Kafka.** A `protobuf` or `avro` channel on SQS or SNS carries no
+  registry id — see 2.6 — so a world with queues and no topics needs no registry entry, and the
+  app's `schema.registry.url` is not a line to hand over.
+- **Credentials stay blank**, as 2.2 says.
 
 ---
 
@@ -954,6 +1055,12 @@ this page was written is one you find rather than one nobody told you about.
    broker, which is the point: it is the one check that closes the gap between "the document is
    well-formed" and "the app could read what this sends".
 
+   **On a queue the proof is shorter, and that is right.** A `protobuf` or `avro` channel on SQS, SNS
+   or RabbitMQ comes back with `format` and `bytes` and no `framing` and no `schemaId`, because
+   nothing is put in front of the message and no registry is asked — see 2.6. That is the message
+   the consumer reads, not a rehearsal that skipped a step. Only a Kafka channel, or one whose config
+   says `"framing": "confluent"` on purpose, should show an id.
+
    **A channel you have not loaded can be rehearsed too.** `POST /__admin/config/channels/{key}/preview`
    with `{"channel": {…}}` renders three deliveries of a channel that exists in your file and nowhere
    else, and sends nothing — the document stays unloaded, which is what step 2 asks of you. It is worth
@@ -979,6 +1086,16 @@ this page was written is one you find rather than one nobody told you about.
 7. Report what you could not resolve — a base URL built at runtime, a path from a variable you could
    not follow — rather than inventing a plausible endpoint. A missing endpoint is a `404` the developer
    will notice; a wrong one is a bug they will chase.
+8. **End the report with what has to be true before the first send**, as a short list, because the
+   next person reads that and nothing else:
+   - the files you copied into `antipode/schemas/`, and any import you could not find;
+   - the address you wrote for each transport, and the case it assumes (Antipode in Docker, from
+     source, or in Compose) — see 2.7;
+   - the one line the app needs: `schema.registry.url`, when anything is framed;
+   - the environment Antipode needs: `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for an `sqs` or
+     `sns` transport, even against LocalStack, which accepts anything but not nothing;
+   - which listeners you decided were JSON, with the evidence from 2.2 — so a wrong call is one line
+     away from being corrected rather than rediscovered.
 
 ---
 
@@ -996,9 +1113,11 @@ generate. So a second run **merges**:
 - **Keep the existing `schemas` and every `destination`.** A subject renamed to match a convention, a
   `message` picked out of a `.proto` that holds six, and above all a `registry` `url` corrected to an
   address the app can actually reach are exactly the edits somebody made *because* a generated guess
-  was wrong. Refresh a schema's `definition` when the `.avsc` or `.proto` in the repository has
-  genuinely changed, and say that you did — a schema that changes gets a new registry id, and records
-  already on a topic still carry the old one.
+  was wrong. Copy the files in `antipode/schemas/` afresh from the repository when the `.avsc` or
+  `.proto` there has genuinely changed, imports included, and say that you did — a schema that changes
+  gets a new registry id, and records already on a topic still carry the old one. A listener that
+  was JSON last time and reads a generated class now is a format change; 2.2's evidence rule applies
+  on every run, not only the first.
 
 ---
 

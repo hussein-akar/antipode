@@ -3990,9 +3990,14 @@
             {
               mono: true,
               hint: files.length
-                ? 'a file in config/schemas/ \u2014 for the definitions too big to read inside a JSON string'
-                : 'nothing in config/schemas/ yet. Drop a .avsc or a .proto in there and it appears here.',
+                ? 'a file in config/schemas/ \u2014 for the definitions too big to read inside a JSON string. A .proto\u2019s imports go in the same folder; the google.protobuf types are built in.'
+                : 'nothing in config/schemas/ yet. Add the service\u2019s own .avsc or .proto below, or drop it in the folder \u2014 either way it appears here.',
             },
+          ),
+          h(
+            'button',
+            { class: 'quiet tiny', type: 'button', onclick: () => uploadSchemaFile(schema) },
+            'Add a file\u2026',
           ),
           definition,
         ]),
@@ -4730,6 +4735,7 @@
       fixedBox(
         'What the message is',
         serdeControls(channel.destination, (structural) => { if (structural) redraw(true); else commit(false); }, {
+          wire: channel.kind,
           tombstoneHint: channel.kind === 'kafka' ? 'json is the default; tombstone sends no value at all, which deletes the key on a compacted topic' : undefined,
         }),
       ),
@@ -5111,6 +5117,32 @@
       };
       reader.readAsDataURL(file);
     });
+
+  /**
+   * Choose a schema file and put it in `config/schemas/`, then point this entry at it.
+   *
+   * Sent as text rather than base64, because that is what a `.proto` or an `.avsc` is. The kind is
+   * read off the extension when it says one — a `.proto` is protobuf, an `.avsc` is Avro — and the
+   * entry stops being inline, since it cannot be both. The file is on the server the moment it is
+   * chosen; the entry naming it is saved with the rest of the document.
+   */
+  async function uploadSchemaFile(schema) {
+    const file = await chooseFile();
+    if (!file) return;
+    try {
+      const answer = await api('POST', '/__admin/schemas', { name: file.name, text: await file.text() });
+      // The file list travels with the vocabulary, so it is the vocabulary that is refreshed.
+      state.schema = await api('GET', '/__admin/config/schema');
+      schema.file = answer.file.name;
+      schema.definition = null;
+      const kind = /\.proto$/i.test(answer.file.name) ? 'protobuf' : /\.avsc$/i.test(answer.file.name) ? 'avro' : null;
+      if (kind) schema.kind = kind;
+      toast(answer.file.name + (answer.replaced ? ' replaced' : ' added') + ' — this schema now reads it', 'ok');
+      commit(true);
+    } catch (e) {
+      toast(e.message, 'bad');
+    }
+  }
 
   /** Choose a file and put it in the store. Its entry, or null if nothing was chosen or it would not
    *  go — the refusal is a toast rather than a thrown error, because the caller is a button. */
@@ -8105,7 +8137,11 @@
     const keyFormats = state.schema.messageKeyFormats ?? ['string'];
     const framings = state.schema.messageFramings ?? ['none'];
     const schemaFormats = state.schema.schemaFormats ?? [];
-    const implied = (state.schema.impliedFramings ?? {})[spec.format] ?? 'none';
+    // What a schema format is framed as when nobody says depends on the wire: a registry prefix on
+    // a Kafka topic, the bare message on a queue — the same rule the server applies.
+    const wire = options.wire ?? 'kafka';
+    const framed = (state.schema.framedKinds ?? ['kafka']).includes(wire);
+    const implied = framed ? ((state.schema.impliedFramings ?? {})[spec.format] ?? 'none') : 'none';
     const schemas = state.config.schemas ?? [];
     // A schema is needed for two independent reasons — the format may encode against one, or the
     // framing may point at one — which is the same rule `validate` applies. See lib/config.mjs.
@@ -8138,7 +8174,13 @@
             spec.framing,
             [{ value: null, label: 'default for this body (' + implied + ')' }, ...framings],
             (value) => { spec.framing = value; commit(true); },
-            { hint: 'what goes in front of the body' },
+            {
+              hint: framed
+                ? 'what goes in front of the body'
+                : (wire === 'sqs' || wire === 'sns')
+                  ? 'nothing, unless you say so: the consumer reads the message itself. It travels base64 in the body, which is what a queue carries.'
+                  : 'nothing, unless you say so: the consumer reads the message itself',
+            },
           ),
         ),
       );
@@ -8186,7 +8228,9 @@
               jsonArea('Payload', emit.payload, (value) => { emit.payload = value; commit(false); }, { rows: 5 }),
               // The same controls a channel's destination gets, because it is the same object and the
               // same encoder behind it — see `serdeControls`.
-              ...serdeControls(emit, () => { renderDrawer(service, endpoint); commit(false); }),
+              ...serdeControls(emit, () => { renderDrawer(service, endpoint); commit(false); }, {
+                wire: state.config.transports.find((transport) => transport.key === emit.transport)?.kind ?? 'http',
+              }),
               expression('Only when', emit.when ?? '', (value) => { emit.when = value || null; commit(false); }, { service: service.key, hint: 'optional' }),
             ),
           )

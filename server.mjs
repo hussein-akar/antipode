@@ -37,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { adminRoutes as configRoutes } from './configure.mjs';
 
 import { assetRoutes } from './lib/assets.mjs';
+import { schemaRoutes } from './lib/schemas.mjs';
 import { bootPacks, loadPacks, packsUsedBy } from './lib/behaviors.mjs';
 import { channelRoutes } from './lib/channels.mjs';
 import { collectionRoutes, sow } from './lib/collections.mjs';
@@ -119,7 +120,7 @@ function rebuild(live = config()) {
   // How far back the request log can see is derived from the config like everything else here, so a
   // document that asks for a bigger window gets one without a restart.
   setWindow(live.server.requestLogLimit);
-  adminRoutes = [...coreAdmin, ...assetRoutes, ...channelRoutes(config), ...collectionRoutes(config), ...configRoutes, ...registryAdminRoutes, ...buildBehaviorAdmin(live)];
+  adminRoutes = [...coreAdmin, ...assetRoutes, ...schemaRoutes, ...channelRoutes(config), ...collectionRoutes(config), ...configRoutes, ...registryAdminRoutes, ...buildBehaviorAdmin(live)];
   // Every schema the document declares gets its id now rather than at the first delivery, so the ids
   // follow the order they are written in and a world's first schema is 1. Registration is idempotent
   // on identical text, so a save that moved a card re-registers nothing. See lib/registry.mjs.
@@ -421,11 +422,13 @@ async function handle(req, res) {
 
   if (method === 'OPTIONS') return writeResult(res, empty(204));
 
-  // `PUT /__admin/assets/<name>` is the one request in this server whose body is not a document but
-  // a file: `curl -T order.pdf …`. Every other route wants UTF-8 and JSON, which is the one thing a
-  // PDF does not survive — so the exception is named here rather than guessed from a content type,
-  // which would put a second meaning on every body in the server to serve one route. See lib/assets.mjs.
-  const uploading = method === 'PUT' && pathname.startsWith('/__admin/assets/');
+  // `PUT /__admin/assets/<name>` and `PUT /__admin/schemas/<name>` are the two requests in this
+  // server whose body is not a document but a file: `curl -T order.pdf …`, `curl -T orders.proto …`.
+  // Every other route wants UTF-8 and JSON, which is the one thing a PDF does not survive and a
+  // `.proto` is not — so the exceptions are named here rather than guessed from a content type,
+  // which would put a second meaning on every body in the server to serve two routes. See
+  // lib/assets.mjs and lib/schemas.mjs.
+  const uploading = method === 'PUT' && (pathname.startsWith('/__admin/assets/') || pathname.startsWith('/__admin/schemas/'));
   // Read once, kept as bytes, parsed from what was kept.
   //
   // It used to be one or the other: `readBytes` for the single route whose body is a file, and

@@ -109,6 +109,20 @@ describe('what goes on the queue', () => {
     strictEqual(result.encoding, 'base64');
   });
 
+  it('base64s an encoded record whatever its bytes look like, when the sender says it is one', async () => {
+    // "Protobuf on SQS" is base64 in the body and the consumer's own parseFrom on the way out. A
+    // message of short strings is valid UTF-8 by accident, and used to go out raw.
+    const protobuf = Buffer.from('0a055041592d311207534554544c4544', 'hex');
+    const { result, call } = await captured('order-events', protobuf, { ...localstack, binary: true });
+    const sent = JSON.parse(call.init.body);
+    strictEqual(sent.MessageBody, protobuf.toString('base64'));
+    deepStrictEqual(sent.MessageAttributes['Content-Transfer-Encoding'], { DataType: 'String', StringValue: 'base64' });
+    strictEqual(result.encoding, 'base64');
+    // And a JSON document is still text, because that is what it is.
+    const json = await captured('order-events', Buffer.from('{"id":"o-1"}'), { ...localstack, binary: false });
+    strictEqual(JSON.parse(json.call.init.body).MessageBody, '{"id":"o-1"}');
+  });
+
   it('carries headers as message attributes, which is how a header-driven listener routes', async () => {
     const { call } = await captured('order-events', Buffer.from('{}'), { ...localstack, headers: { __TypeId__: 'OrderPlaced' } });
     deepStrictEqual(JSON.parse(call.init.body).MessageAttributes, {
@@ -239,5 +253,73 @@ describe('when it does not go', () => {
 
   it('refuses a delivery with no queue to send to', async () => {
     deepStrictEqual(await sendMessage('', Buffer.from('{}'), localstack), { published: false, error: 'No queue to send to' });
+  });
+});
+
+/**
+ * The queue is not there yet — a fresh LocalStack, a name nobody ran `create-queue` for — so it is
+ * made and the message is sent again. `fetch` answers a scripted sequence and every call is kept,
+ * so what is checked is the conversation: a refusal, a CreateQueue, a send that went.
+ */
+describe('a queue that is not there yet', () => {
+  const missing = { ok: false, status: 400, text: async () => '{"__type":"com.amazonaws.sqs#QueueDoesNotExist","message":"The specified queue does not exist."}' };
+  const made = { ok: true, status: 200, text: async () => '{"QueueUrl":"http://localstack:4566/000000000000/order-events"}' };
+  const went = { ok: true, status: 200, text: async () => '{"MessageId":"m-1"}' };
+
+  async function conversation(answers, queue, options = localstack) {
+    const real = globalThis.fetch;
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url, init });
+      return answers[calls.length - 1] ?? went;
+    };
+    try {
+      return { result: await sendMessage(queue, Buffer.from('{}'), options), calls };
+    } finally {
+      globalThis.fetch = real;
+    }
+  }
+
+  it('creates the queue and sends again, and says that it did', async () => {
+    const { result, calls } = await conversation([missing, made, went], 'order-events');
+    strictEqual(calls.length, 3);
+    strictEqual(calls[1].init.headers['x-amz-target'], 'AmazonSQS.CreateQueue');
+    deepStrictEqual(JSON.parse(calls[1].init.body), { QueueName: 'order-events' });
+    strictEqual(calls[2].init.headers['x-amz-target'], 'AmazonSQS.SendMessage');
+    strictEqual(result.published, true);
+    strictEqual(result.created, true);
+    strictEqual(result.messageId, 'm-1');
+  });
+
+  it('declares a .fifo name FIFO, since SQS refuses to make a standard queue under that suffix', async () => {
+    const { calls } = await conversation([missing, made, went], 'order-events.fifo');
+    deepStrictEqual(JSON.parse(calls[1].init.body), { QueueName: 'order-events.fifo', Attributes: { FifoQueue: 'true' } });
+  });
+
+  it('speaks the query protocol’s CreateQueue when that is what the transport speaks', async () => {
+    const queryMissing = { ok: false, status: 400, text: async () => '<ErrorResponse><Error><Code>AWS.SimpleQueueService.NonExistentQueue</Code></Error></ErrorResponse>' };
+    const { result, calls } = await conversation([queryMissing, made, went], 'order-events.fifo', { ...localstack, protocol: 'query' });
+    const form = new URLSearchParams(calls[1].init.body);
+    strictEqual(form.get('Action'), 'CreateQueue');
+    strictEqual(form.get('QueueName'), 'order-events.fifo');
+    strictEqual(form.get('Attribute.1.Name'), 'FifoQueue');
+    strictEqual(calls[1].url, 'http://localstack:4566/', 'addressed to the endpoint, not to a queue that is not there');
+    strictEqual(result.published, true);
+  });
+
+  it('keeps the original refusal when the queue cannot be made, rather than reporting the second one', async () => {
+    const denied = { ok: false, status: 403, text: async () => '{"__type":"com.amazonaws.sqs#AccessDenied"}' };
+    const { result, calls } = await conversation([missing, denied], 'order-events');
+    strictEqual(calls.length, 2);
+    strictEqual(result.published, false);
+    strictEqual(result.error, 'QueueDoesNotExist');
+    strictEqual('created' in result, false);
+  });
+
+  it('does not try to make a queue for any other refusal', async () => {
+    const denied = { ok: false, status: 403, text: async () => '{"__type":"com.amazonaws.sqs#AccessDenied"}' };
+    const { result, calls } = await conversation([denied], 'order-events');
+    strictEqual(calls.length, 1);
+    strictEqual(result.error, 'AccessDenied');
   });
 });

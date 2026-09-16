@@ -19,7 +19,7 @@ import { after, describe, it } from 'node:test';
 const dataDir = mkdtempSync(join(tmpdir(), 'antipode-serde-'));
 process.env.ANTIPODE_DATA_DIR = dataDir;
 
-const { contentTypeOf, encodeKey, encodeValue, framingOf, FORMATS, FRAMINGS, KEY_FORMATS, resolveCodec } = await import('../lib/serde.mjs');
+const { contentTypeOf, encodeKey, encodeValue, framingOf, isBinary, FORMATS, FRAMINGS, KEY_FORMATS, resolveCodec } = await import('../lib/serde.mjs');
 
 after(() => rmSync(dataDir, { recursive: true, force: true }));
 
@@ -138,6 +138,41 @@ describe('framingOf', () => {
     strictEqual(framingOf({ format: 'json-schema', framing: 'none' }), 'none');
     strictEqual(framingOf({ format: 'json', framing: 'confluent' }), 'confluent');
   });
+
+  it('implies the registry prefix on a Kafka topic only — a queue’s consumer reads the message itself', () => {
+    for (const wire of ['sqs', 'sns', 'amqp', 'http']) {
+      strictEqual(framingOf({ format: 'protobuf' }, wire), 'none', wire);
+      strictEqual(framingOf({ format: 'avro' }, wire), 'none', wire);
+    }
+    strictEqual(framingOf({ format: 'protobuf' }, 'kafka'), 'confluent');
+    strictEqual(framingOf({ format: 'protobuf' }), 'confluent', 'and Kafka when nobody says which wire');
+    strictEqual(framingOf({ format: 'protobuf', framing: 'confluent' }, 'sqs'), 'confluent', 'unless the config says so');
+  });
+});
+
+describe('what is bytes and what is text', () => {
+  it('is decided by the format, never by what the bytes happen to look like', () => {
+    strictEqual(isBinary({ format: 'protobuf' }, 'sqs'), true);
+    strictEqual(isBinary({ format: 'avro' }, 'sqs'), true);
+    strictEqual(isBinary({ format: 'bytes' }, 'sqs'), true);
+    strictEqual(isBinary({ format: 'json' }, 'sqs'), false);
+    strictEqual(isBinary({ format: 'string' }, 'sqs'), false);
+    strictEqual(isBinary(undefined, 'sqs'), false);
+  });
+
+  it('counts a framed document as bytes, since the prefix is not text', () => {
+    strictEqual(isBinary({ format: 'json-schema' }, 'kafka'), true);
+    strictEqual(isBinary({ format: 'json', framing: 'confluent' }, 'sqs'), true);
+    strictEqual(isBinary({ format: 'json-schema' }, 'sqs'), false, 'unframed on a queue, a JSON document is text');
+  });
+
+  it('is settled on the codec, with the framing, against the wire the message goes down', () => {
+    const queued = resolveCodec({ schemas: [] }, { format: 'json' }, 'sqs');
+    strictEqual(queued.framing, 'none');
+    strictEqual(queued.binary, false);
+    const framedJson = resolveCodec({ schemas: [] }, { format: 'json', framing: 'none' }, 'kafka');
+    strictEqual(framedJson.binary, false);
+  });
 });
 
 describe('confluent framing', () => {
@@ -212,7 +247,12 @@ describe('resolveCodec', () => {
 
   it('hands an unframed message straight back without touching the registry', () => {
     const spec = { format: 'json', keyFormat: 'string' };
-    strictEqual(resolveCodec(world, spec), spec, 'the same object, so every existing config costs nothing');
+    const codec = resolveCodec(world, spec);
+    // Nothing resolved, nothing compiled, no id: the two things settled on it — that it is unframed
+    // and that it is text — are what every sender reads next, and cost no lookup.
+    deepStrictEqual(codec, { ...spec, framing: 'none', binary: false });
+    strictEqual('schemaId' in codec, false);
+    strictEqual('compiled' in codec, false);
   });
 
   it('resolves a named schema to the id the registry gave it', () => {

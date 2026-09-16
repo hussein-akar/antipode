@@ -111,7 +111,7 @@ lib/aws.mjs           SigV4, shared by SQS and SNS
 lib/sqs.mjs           a message on an SQS queue
 lib/sns.mjs           a publish to an SNS topic
 lib/serde.mjs         what a message is made of, and what goes in front of it
-lib/schemas.mjs       the schemas a world declares
+lib/schemas.mjs       the schemas a world declares, and the folder their files and imports are read from
 lib/registry.mjs      a schema registry, served at /__registry
 lib/avro.mjs          Avro binary, the canonical form and the fingerprint
 lib/proto.mjs         a proto3 parser and wire encoder

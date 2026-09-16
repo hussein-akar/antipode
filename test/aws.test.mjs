@@ -134,6 +134,17 @@ describe('a body that has to travel as text', () => {
     strictEqual(isText(Buffer.alloc(0)), true);
   });
 
+  it('base64s what the sender says is binary, even when the bytes happen to read as text', () => {
+    // A protobuf of short strings: 0a 05 "PAY-1" — every byte valid UTF-8, none of it text. Left to
+    // the bytes, this went out raw and the next message, with a varint in it, went out base64.
+    const protobuf = Buffer.from('0a055041592d31', 'hex');
+    strictEqual(bodyOf(protobuf).text, true, 'the bytes alone say text');
+    const { text, body } = bodyOf(protobuf, { binary: true });
+    strictEqual(text, false);
+    strictEqual(body, protobuf.toString('base64'));
+    strictEqual(bodyOf(Buffer.from('{"id":1}'), { binary: false }).text, true);
+  });
+
   it('says which it was, so a listener is not left to guess at a string of A-Za-z0-9', () => {
     deepStrictEqual(attributesFrom({}, false), { 'Content-Transfer-Encoding': { DataType: 'String', StringValue: 'base64' } });
     deepStrictEqual(attributesFrom({}, true), {});

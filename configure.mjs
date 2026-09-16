@@ -26,7 +26,7 @@ import { lazyCatalogue, lazyFunctions, render, roots, run, sources } from './lib
 import { functionCatalogue, standardFunctions } from './lib/functions.mjs';
 import { encodeJson, marked } from './lib/money.mjs';
 import { forgetStore, storeFor } from './lib/store.mjs';
-import { FORMATS, FRAMINGS, IMPLIED_FRAMINGS, KEY_FORMATS, SCHEMA_FORMATS } from './lib/serde.mjs';
+import { FORMATS, FRAMED_KINDS, FRAMINGS, IMPLIED_FRAMINGS, KEY_FORMATS, SCHEMA_FORMATS } from './lib/serde.mjs';
 import { SCHEMA_KINDS, schemaFiles } from './lib/schemas.mjs';
 import { DATABASE_ENGINES, SSL_MODES } from './lib/database.mjs';
 import {
@@ -140,6 +140,9 @@ const schema = () =>
     // form that offers a combination the server refuses.
     schemaFormats: SCHEMA_FORMATS,
     impliedFramings: IMPLIED_FRAMINGS,
+    // …and on which wires that implication holds. Kafka's consumer reads through a registry; a
+    // queue's calls parseFrom itself, so a schema format there is the bare message.
+    framedKinds: FRAMED_KINDS,
     // What a `config.schemas` entry may be, and what is already sitting in `config/schemas/` for one
     // to point at. The file list is read per request, like the asset library is: a `.avsc` dropped in
     // with `cp` should be nameable without a restart.
