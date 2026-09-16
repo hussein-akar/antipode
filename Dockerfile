@@ -1,8 +1,8 @@
 # Antipode ships as what it is: a stock Node runtime with the source in it.
 #
 # One stage, because there is nothing to build — no dependencies, no lockfile, no compile step (see
-# README.md § Why not a canned stub for why that is a design choice rather than an omission). A
-# builder stage would have nothing to hand over.
+# CONTRIBUTING.md, *The one rule: no dependencies*, for why that is a design choice rather than an
+# omission). A builder stage would have nothing to hand over.
 #
 # What a team owns is *not* in here: the config, the live state, the behaviour packs. Those are
 # mounted at run time, which is what keeps one image able to play anybody's systems.
@@ -24,6 +24,11 @@ COPY package.json LICENSE server.mjs configure.mjs console.html designer.html ./
 COPY lib/ ./lib/
 COPY presets/ ./presets/
 COPY skill/ ./skill/
+
+# The examples too, so the image can play the other side of its own demonstrations: the demo service
+# that stands in the middle for the tour, and the real ledger proxy mode is shown against. Neither
+# is read by the server; each is `docker run … node examples/<name>/<file>.mjs` away.
+COPY examples/ ./examples/
 
 # The three directories a team owns, created empty and owned by `node` so the server can write them
 # with nothing mounted over them: a config it writes on first boot, the state that config's seeds are

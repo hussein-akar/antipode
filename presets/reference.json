@@ -2,7 +2,7 @@
   "version": 1,
   "meta": {
     "name": "Reference world",
-    "description": "A worked world with genuinely stateful systems in it: six services the core calls — a directory that filters, accounts, stock that really move, reservations checked against them, labels and fees — and ten channels that call it, over REST, Kafka and AMQP. Every endpoint is answered by the config (rules, templates, seed state, idempotency, delayed changes) and so is every delivery, including an agent upload that presigns, PUTs the scan to object storage and registers the key it was given. Two more channels are the app’s own side of that: the walks make the calls it would make, at this server’s own port, so the six services move with nothing else running. No behaviour pack behind any of it.",
+    "description": "A worked world with genuinely stateful systems in it: six services the core calls — a directory that filters, accounts, stock that really move, reservations checked against them, labels and fees — and ten channels that call it, over REST, Kafka and AMQP. Every endpoint is answered by the config (rules, templates, seed state, idempotency, delayed changes) and so is every delivery, including an agent upload that presigns, PUTs the scan to object storage and registers the key it was given. Two more channels, the walks, are an order and a dispatch aimed at your service: run examples/demo-service to stand in for it, and the six systems move. No behaviour pack behind any of it.",
     "updatedAt": null
   },
   "server": {
@@ -2938,7 +2938,7 @@
     {
       "key": "walk-order",
       "name": "Order walk",
-      "sub": "REST · the calls the app makes, made here",
+      "sub": "REST · one order in, six calls out",
       "enabled": true,
       "kind": "http",
       "adhoc": false,
@@ -2949,88 +2949,27 @@
       },
       "request": {
         "method": "POST",
-        "url": "http://localhost:8090/api/surcharges",
+        "url": "{{ core.baseUrl }}/api/orders",
         "contentType": "application/json",
-        "headers": {},
-        "steps": [
-          {
-            "as": "match",
-            "method": "POST",
-            "url": "http://localhost:8090/api/customers/search",
-            "contentType": "application/json",
-            "headers": {},
-            "body": {
-              "$let": {
-                "drawn": "{{ pick(filter(services.directory.customers, it.legalEntity == values.legalEntity && it.profile == values.buyer)) }}"
-              },
-              "$in": {
-                "lastName": "{{ drawn.lastName }}",
-                "firstName": "{{ values.buyer == \"duplicate\" ? \"\" : drawn.firstName }}",
-                "dateOfBirth": "{{ values.buyer == \"duplicate\" ? \"\" : drawn.dateOfBirth }}",
-                "legalEntity": "{{ values.legalEntity }}"
-              }
-            },
-            "via": null
-          },
-          {
-            "as": "accounts",
-            "method": "GET",
-            "url": "http://localhost:8090/api/customers/{{ first(match.body.matches).customerId }}/accounts",
-            "contentType": "application/json",
-            "headers": {},
-            "body": null,
-            "via": null
-          },
-          {
-            "as": "screening",
-            "method": "GET",
-            "url": "http://localhost:8090/api/customers/{{ first(match.body.matches).customerId }}/restrictions",
-            "contentType": "application/json",
-            "headers": {},
-            "body": null,
-            "via": null
-          },
-          {
-            "as": "levels",
-            "method": "POST",
-            "url": "http://localhost:8090/api/stock/levels",
-            "contentType": "application/json",
-            "headers": {},
-            "body": {
-              "accountIds": "{{ pluck(filter(accounts.body.accounts, it.status == \"ACTIVE\"), \"accountId\") }}"
-            },
-            "via": null
-          },
-          {
-            "as": "hold",
-            "method": "POST",
-            "url": "http://localhost:8090/api/reservations",
-            "contentType": "application/json",
-            "headers": {
-              "Idempotency-Key": "{{ derived(seed, channel.key, i) }}"
-            },
-            "body": {
-              "$let": {
-                "affordable": "{{ filter(levels.body.stock, cents(it.available) >= cents(values.amount)) }}",
-                "account": "{{ len(affordable) > 0 ? affordable[i % len(affordable)] : first(levels.body.stock) }}",
-                "asked": "{{ values.cover == \"short\" ? addAmount(account.available, \"100.00\") : values.amount }}"
-              },
-              "$in": {
-                "accountId": "{{ account.accountId }}",
-                "amount": "{{ decimal(amount(cents(asked))) }}",
-                "currency": "{{ account.currency }}"
-              }
-            },
-            "via": null
-          }
-        ],
+        "headers": {
+          "Idempotency-Key": "{{ derived(seed, channel.key, i) }}"
+        },
+        "steps": [],
         "body": {
-          "reference": "{{ hold.body.reservationReference }}",
-          "customerId": "{{ first(match.body.matches).customerId }}",
-          "orderId": "{{ values.externalReference }}",
-          "amount": "{{ decimal(amount(cents(values.amount))) }}",
-          "currency": "EUR",
-          "restrictions": "{{ screening.body.restrictions }}"
+          "$let": {
+            "drawn": "{{ pick(filter(services.directory.customers, it.legalEntity == values.legalEntity && it.profile == values.buyer)) }}"
+          },
+          "$in": {
+            "externalReference": "{{ values.externalReference }}",
+            "legalEntity": "{{ values.legalEntity }}",
+            "customer": {
+              "lastName": "{{ drawn.lastName }}",
+              "firstName": "{{ values.buyer == \"duplicate\" ? \"\" : drawn.firstName }}",
+              "dateOfBirth": "{{ values.buyer == \"duplicate\" ? \"\" : drawn.dateOfBirth }}"
+            },
+            "amount": "{{ decimal(amount(cents(values.cover == \"short\" ? \"9999999.00\" : values.amount))) }}",
+            "currency": "EUR"
+          }
         },
         "parts": []
       },
@@ -3085,7 +3024,7 @@
             }
           ],
           "default": "enough",
-          "hint": "short asks the account for a hundred more than it holds, so Reservations answers 422 and the walk stops at that step",
+          "hint": "short sends an amount no account can cover, so Reservations answers 422 and the order comes back 422 with the same sentence",
           "width": "",
           "showWhen": null
         },
@@ -3132,7 +3071,7 @@
           "type": "text",
           "options": [],
           "default": "",
-          "hint": "blank invents one; it reaches Surcharges as the order id",
+          "hint": "blank invents one; it is the order id, and reaches Surcharges as one",
           "width": "md",
           "showWhen": null,
           "advanced": true,
@@ -3150,7 +3089,7 @@
     {
       "key": "walk-dispatch",
       "name": "Dispatch walk",
-      "sub": "REST · pays the consignee, then lets the hold go — run Order walk first",
+      "sub": "REST · pays the consignee, lets the hold go",
       "enabled": true,
       "kind": "http",
       "adhoc": false,
@@ -3161,28 +3100,17 @@
       },
       "request": {
         "method": "POST",
-        "url": "http://localhost:8090/api/reservations/{{ first(filter(entries(services.reservations.reservations), it.value.status == \"ACTIVE\" && cents(it.value.remaining) > 0)).key ?? \"nothing-held\" }}/release",
+        "url": "{{ core.baseUrl }}/api/dispatch",
         "contentType": "application/json",
-        "headers": {},
-        "steps": [
-          {
-            "as": "payment",
-            "method": "POST",
-            "url": "http://localhost:8090/api/movements",
-            "contentType": "application/json",
-            "headers": {
-              "Idempotency-Key": "{{ derived(seed, channel.key, i) }}"
-            },
-            "body": {
-              "consigneeIban": "{{ values.consigneeIban }}",
-              "amount": "{{ decimal(amount(cents(values.amount))) }}",
-              "currency": "EUR"
-            },
-            "via": null
-          }
-        ],
+        "headers": {
+          "Idempotency-Key": "{{ derived(seed, channel.key, i) }}"
+        },
+        "steps": [],
         "body": {
-          "amount": "{{ decimal(amount(cents(values.amount))) }}"
+          "reservationReference": "{{ first(filter(entries(services.reservations.reservations), it.value.status == \"ACTIVE\" && cents(it.value.remaining) > 0)).key ?? \"nothing-held\" }}",
+          "consigneeIban": "{{ values.consigneeIban }}",
+          "amount": "{{ decimal(amount(cents(values.amount))) }}",
+          "currency": "EUR"
         },
         "parts": []
       },

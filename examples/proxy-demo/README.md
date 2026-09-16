@@ -46,7 +46,7 @@ replied.
 
 **Running the image instead of the source?** `localhost:8085` inside a container is the container.
 The preset already says `http://host.docker.internal:8085`, which is the address the run command's
-`--add-host` provides — see *The four addresses* in the main README. Against `node server.mjs` on
+`--add-host` provides — see *The addresses that change* in the main README. Against `node server.mjs` on
 your own machine, change `services[ledger].uri` to `http://localhost:8085`.
 
 The three channels need no such treatment, and it is worth knowing why they don't. They are aimed at

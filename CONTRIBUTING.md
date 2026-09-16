@@ -1,6 +1,6 @@
 # Contributing
 
-Antipode is a mock server with **no dependencies**, whose documentation is one long README and whose
+Antipode is a mock server with **no dependencies**, whose documentation is its README and whose
 release is decided by the subject line of a commit. Three unusual things, and all three of them
 change what a contribution to this repository looks like — so they are the first three sections
 here rather than a footnote at the bottom.
@@ -75,16 +75,64 @@ is most of the review.
   constraint it is under; the comments inside it explain the decisions a reader would otherwise
   undo. `// increment the counter` above `count++` is noise; the paragraph explaining why the
   inbound request log is written *before* the delivery rather than after it is the file.
-- **The README is the documentation.** There is no docs site to update separately. A change to
-  behaviour, a new config field, a new transport or a new admin route changes the README in the same
-  commit — including its **Layout** and **Admin API** tables, which are meant to be complete.
+- **The README is the documentation**, and it teaches Antipode the way people use it: through the
+  designer, the console and the skill. There is no docs site to update separately. A change somebody
+  will notice — a new button, a new config field, a new transport — changes the README in the same
+  commit. The detail of a field belongs in its hint in the designer, where the person filling it in
+  reads it, rather than in a table here.
 - **A new config field is three places, not one.** `lib/config.mjs` normalises and validates it, the
-  designer's form has to be able to ask for it (see *The fields a form can ask for* in the README),
-  and the README documents it. A field only the file can set is a field the designer silently drops
-  on the next save.
+  designer's form has to be able to ask for it, with a hint that says what it is for, and the skill
+  (`skill/antipode-config/SKILL.md`) has to know how to write it. A field only the file can set is a
+  field the designer silently drops on the next save.
 - **Presets are worlds, not fixtures.** `presets/starter.json` is what a stranger meets first and
   `presets/reference.json` is the one that exercises everything; if you add a capability, the
   reference world is where it gets shown off.
+
+## Where things are
+
+```
+server.mjs            routing, fault injection, the core admin API
+configure.mjs         the config API the designer is a front end for
+console.html          the console, served at /
+designer.html         the designer, served at /__admin/designer
+lib/config.mjs        loading, normalising, validating and saving the config
+lib/engine.mjs        what answers a configured endpoint: rules, templates, mutations, idempotency
+lib/expr.mjs          the expression language
+lib/functions.mjs     what an expression can call
+lib/fake.mjs          invented people, places and bank details
+lib/invent.mjs        the inventors a field names, and the seed that makes them repeat
+lib/channels.mjs      deliveries into the core, and the custom call
+lib/wiring.mjs        where a delivery lands, and whether it passes through the core on the map
+lib/collections.mjs   the records inside a service's state, and the routes over them
+lib/transports.mjs    one way to send down a configured Kafka, AMQP, SQS, SNS or HTTP transport
+lib/kafka.mjs         the Kafka wire protocol, by hand
+lib/amqp.mjs          RabbitMQ over its management API
+lib/aws.mjs           SigV4, shared by SQS and SNS
+lib/sqs.mjs           a message on an SQS queue
+lib/sns.mjs           a publish to an SNS topic
+lib/serde.mjs         what a message is made of, and what goes in front of it
+lib/schemas.mjs       the schemas a world declares
+lib/registry.mjs      a schema registry, served at /__registry
+lib/avro.mjs          Avro binary, the canonical form and the fingerprint
+lib/proto.mjs         a proto3 parser and wire encoder
+lib/varint.mjs        varints, zigzag and plain
+lib/behaviors.mjs     finding, loading and naming the packs
+lib/forward.mjs       proxy mode: sending a matched call on to the real system
+lib/redact.mjs        what the request log may keep of a real system's answers
+lib/assets.mjs        the files a delivery carries, in config/assets/
+lib/database.mjs      the connection string a behaviour pack reads off a database transport
+lib/store.mjs         the state files, re-read when they change on disk
+lib/http.mjs          request and response plumbing on node:http
+lib/log.mjs           the request log
+lib/money.mjs         amounts in cents, never floats
+presets/              worlds you can load whole
+skill/antipode-config the skill that writes a config from a service's source, served at /__admin/skill
+examples/proxy-demo   a tiny real ledger to run proxy mode against
+examples/demo-service a small real service to stand in the middle, for the tour
+test/                 the suite, and the golden vectors for the wire formats
+config/               the world (gitignored), its history, assets and schema files
+data/                 live state (gitignored), created from each service's seed, safe to delete
+```
 
 ## Commit messages, which cut releases
 

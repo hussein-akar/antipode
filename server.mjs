@@ -25,8 +25,8 @@
  *   data/       live state, gitignored — created from each service's `seed`, safe to edit or delete
  *
  * No dependencies, deliberately: it runs on a stock `node:22-alpine` with the source mounted, so
- * there is no install step, no lockfile, and nothing to keep up to date. See README.md for the admin
- * API and the flows worth driving through it.
+ * there is no install step, no lockfile, and nothing to keep up to date. See README.md for how it is
+ * used; GET /__admin lists the admin API.
  */
 
 import { createServer } from 'node:http';
@@ -368,7 +368,7 @@ function index() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Fault injection — see README.md
+// Fault injection — the power and clock buttons on the console's cards
 // ---------------------------------------------------------------------------------------------
 
 /**

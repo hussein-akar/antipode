@@ -190,11 +190,9 @@ jobs:
           git push origin HEAD:main
           git push origin "v$VERSION"
 
-      # A page written for this surface rather than README.md, which does not fit: Docker Hub caps
-      # the overview at 25,000 bytes and the full README is more than twice that, so syncing it
-      # published the first 42% and stopped mid-sentence. README.docker.md is what somebody landing
-      # on the image needs — what it is, how to run it, what to mount — and points at the repository
-      # for the rest, which is also the half that was being truncated away.
+      # A page written for this surface rather than README.md: Docker Hub caps the overview at
+      # 25,000 bytes, and what somebody landing on the image needs is what it is, how to run it and
+      # what to mount. README.docker.md is that, and it points at the repository for the rest.
       #
       # Only from `main`: a `v*` tag builds from a commit already on it, and re-sending the same
       # text is noise.

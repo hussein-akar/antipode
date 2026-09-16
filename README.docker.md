@@ -2,184 +2,167 @@
 
 ![Antipode — Gain Architectural Control](https://raw.githubusercontent.com/hussein-akar/antipode/main/assets/antipode.jpeg)
 
-**Gain Architectural Control.** A stateful stand-in for every external system your service calls.
+**The world your service thinks is real.**
 
-Instead of mocking endpoints in code, Antipode is a stateful simulator on one port — and it remembers
-what happened: a hold subtracts from a ledger, and the *next* balance call computes what it says.
-Nobody writes the reduced balance down. It plays the systems that call **your** service too: a
-document down a channel, a record on a topic, a message on a queue, each over its real transport.
+Your service calls other systems: a ledger, a customer directory, a stock service, a partner's API.
+Antipode plays all of them, on one port, and remembers what happened. Take a payment and the balance
+goes down. Ask for the balance and you get the new number. Retry with the same idempotency key and the
+money still leaves only once.
 
-**Nothing about any one product is compiled in.** The service under test, the systems around it, their
-endpoints, their seed state, the channels and where each sits on the map are one JSON file — with no
-JavaScript in it.
+It plays the other direction too. Webhooks, Kafka records and RabbitMQ, SQS or SNS messages go into
+your service over the real transport, at the press of a button. You build the whole world in your
+browser, or a coding agent writes it for you from your service's code.
 
-## 1. Quick start
+![The console: channels that call your service on the left, your service in the middle, the systems it calls on the right](https://raw.githubusercontent.com/hussein-akar/antipode/main/assets/console.jpg)
+
+## Run it
 
 ```bash
-docker run -p 8090:8090 \
-  --name antipode \
+docker run -p 8090:8090 --name antipode \
   -v "$PWD/antipode:/app/config" \
   --add-host host.docker.internal:host-gateway \
   husseinakar/antipode
 ```
 
-`--add-host` is how Antipode reaches your app to deliver into it. Docker Desktop provides that name
-already and does not mind being told; Linux needs telling.
+| Part | Why it is there |
+|---|---|
+| `-p 8090:8090` | Your browser and your service reach Antipode here. |
+| `-v "$PWD/antipode:/app/config"` | Your world is saved in `antipode/antipode.json` on your disk, so it outlives the container and can be committed. |
+| `--add-host host.docker.internal:host-gateway` | Lets Antipode reach your service on your machine. Docker Desktop has this built in; Linux needs the line. |
+
+Then open:
 
 | | |
 |---|---|
-| **the console** | <http://localhost:8090/> |
-| **the designer** | <http://localhost:8090/__admin/designer> |
+| **The designer**, where you build the world | <http://localhost:8090/__admin/designer> |
+| **The console**, where you use it | <http://localhost:8090/> |
 
-### Load a world
+## Take the tour
 
-It boots empty. `starter` is a shop — a directory that filters, a ledger whose balance really moves,
-and a payment endpoint that honours its `Idempotency-Key` and settles on a queue ten seconds later:
+1. Start the demo service that stands in for yours, from the same image:
 
-```bash
-curl -X POST localhost:8090/__admin/config/presets/starter/apply
-```
+   ```bash
+   docker run --rm -p 8080:8080 --add-host host.docker.internal:host-gateway \
+     -e ANTIPODE_URL=http://host.docker.internal:8090 \
+     husseinakar/antipode node examples/demo-service/service.mjs
+   ```
 
-Everything in it but that settle is HTTP, so it is worth loading before a broker is anywhere near
-this. `reference` is the harder one.
+2. In the designer, click **Template**, then **Presets**. Under **Reference world**, press **Load it**
+   and confirm.
+3. Press **Console →**. Your service is in the middle: today that is the demo service. The channels
+   that call it are on the left, and the systems it calls are on the right.
+4. Hover the **Order walk** card and press ▶. One order goes in, and six calls go out to the systems
+   on the right.
+5. Hover **Reservations** and press its list button, **what it holds**. The hold that order placed is
+   in the table.
+6. Press the power button on **Reservations** and choose **once** and **503 Unavailable**. Send
+   another order: it stops at Reservations. **All live** in the top bar clears every break.
 
-## 2. Volumes
+## Use it with your service
 
-Three directories are yours. Mount none of them and it writes all three inside the container — a fine
-way to look around, a poor way to keep anything.
+**1. Run it from your service's repository**, with the command above. The `antipode/` folder there is
+Antipode's config folder from now on.
 
-| path | what it is | |
-|---|---|---|
-| `/app/config` | the world | mount it and your config is a file in your repository, versioned with the service it stands in for |
-| `/app/data` | live state | sown from each service's seed; safe to delete |
-| `/app/behaviors` | behaviour packs | the escape hatch, for answers no config should hold |
-
-**On Linux**, the container runs as **uid 1000** and a bind mount keeps the host's ownership — so a
-`config/` the designer saves into has to be writable by that uid, or run the container as yourself
-with `--user "$(id -u):$(id -g)"`.
-
-## 3. Your own config
-
-Nobody writes the JSON by hand. Two ways, and both write the same document.
-
-### Option A (recommended) — have an agent read it out of your service
-
-**This is the one to start with.** The container carries a skill that writes the document from your
-service's own source: the Feign / `WebClient` call sites and the `${…base-url}` each resolves
-against for the systems you call, and your OpenAPI document for the channels that call you. It is
-already written down; nobody should be typing it a second time.
+**2. Generate the world from your code.** A skill for coding agents reads your Feign clients,
+`WebClient` and `RestTemplate` calls, controllers, listeners and OpenAPI document, and writes
+`antipode/antipode.json`. Install it into your service's repository:
 
 ```bash
-cd ~/code/your-service
 mkdir -p .claude/skills/antipode-config
-curl -s localhost:8090/__admin/skill -o .claude/skills/antipode-config/SKILL.md
+curl -s localhost:8090/__admin/skill \
+  -o .claude/skills/antipode-config/SKILL.md
 ```
 
-Then invoke `/antipode-config` in that repository. It asks three things — which module is the service
-under test, which port Antipode is on, and which of your published operations become inbound channels
-— and writes a file for you to read and commit. Loading it into a running instance is a separate act,
-and deliberately not its job.
+Then run `/antipode-config` in Claude Code. The file is plain Markdown, so Cursor, Gemini CLI and any
+agent that reads `AGENTS.md` can follow it too.
 
-**The path above is the only Claude-specific thing about it.** The file itself is plain Markdown —
-a procedure, tables of what to grep for, and `curl` calls against this container. It names no
-vendor, no tool call and no SDK, so any coding agent that can read a file, search a repository and
-run a shell command can follow it. Save it where yours looks: `GEMINI.md` (or a file it `@`-imports)
-for Gemini CLI, `.cursor/rules/antipode-config.mdc` for Cursor, `AGENTS.md` for anything that reads
-one — or any path at all, and tell it *follow `antipode-config.md` in this repository*.
+**3. Check it in the designer.** Because the folder is mounted, the new world is already loaded:
+refresh the designer. Open each system, use **Try it** on its endpoints, and **Save**. A config from
+somewhere else goes in through **Template → Import**. You can also build the world by hand: drag
+**External service** and **Inbound channel** onto the map.
 
-### Option B — the designer
+**4. Point your service at Antipode.** Set the base URL of every system your service calls to
+`http://localhost:8090`. Antipode tells them apart by path. In the designer, **Your service → Base URL**
+is where channels deliver to your service: `http://host.docker.internal:8080` by default.
 
-<http://localhost:8090/__admin/designer>. Drag the map together: the systems, their endpoints, the
-state each starts with, the channels that call you. It saves into the `config/` you mounted. This is
-also where you *edit* what Option A generated, which is the usual order.
+**5. Commit `antipode/antipode.json`**, and add `antipode/history/` to `.gitignore`. A colleague who
+runs the same command gets the same world.
 
-## 4. Networking
+## What you can do in the console
 
-Four addresses, two in each direction. **They are the only thing that changes** between the quick
-start above and running Antipode inside your own compose project:
+Hover a card to see its buttons.
 
-| | standalone container | inside your compose project |
+- **On a system:** see and edit **what it holds**, **Reset to seed**, break it with a status of your
+  choice, or slow it down, for one call or until you stop.
+- **On a channel:** fill in the form, choose how many to send, from **Once** to **×1000**, and press ▶.
+  A field can invent its value, such as a name or an amount, so a hundred deliveries are a hundred
+  different documents.
+- **In the top bar:** **All live** clears every break, **Reset counts** zeroes the counters.
+
+## Folders
+
+| Path | What it holds | Mount it? |
 |---|---|---|
-| your app's base URLs for the systems Antipode plays | `http://localhost:8090` | `http://antipode:8090` |
-| `core.baseUrl` — where channels deliver into your app | `http://host.docker.internal:8080` ᵈ | `http://your-app:8080` |
-| a `kafka` transport's `brokers` | `host.docker.internal:9092` | `kafka:9092` ᵈ |
-| an `amqp` transport's `url` | `http://host.docker.internal:15672` | `http://rabbitmq:15672` ᵈ |
-| an `sqs` or `sns` transport's `endpoint` | `http://host.docker.internal:4566` | `http://localstack:4566` ᵈ |
+| `/app/config` | `antipode.json`, its earlier versions, uploaded files | Yes, to keep your world |
+| `/app/data` | Each system's live data | Only to keep data between containers |
+| `/app/behaviors` | Behaviour packs, JavaScript for answers a config can't give | Only if you have one |
 
-ᵈ the built-in default, so a config that agrees with it says nothing at all.
+**On Linux**, the container runs as user 1000, and a bind mount keeps your folder's owner. Make the
+folder writable by that user, or add `--user "$(id -u):$(id -g)"`.
 
-### Brokers
-
-**RabbitMQ — port 15672, not the 5672 your app is bound to.** Antipode publishes over the HTTP
-management API with `fetch` and opens no AMQP connection, which is what keeps this half of a flow free
-of a dependency. Enable the management plugin (the `rabbitmq:management` image has it), publish that
-port, and give the transport the user your own compose creates — the built-in `guest`/`guest` is a
-user RabbitMQ admits only from loopback, which a published port is not.
-
-**SQS and SNS — wherever they are, over HTTP.** Neither has any other kind of API, so the client is a
-`fetch` this container signs itself: no SDK, and the same bytes against real AWS, LocalStack or
-ElasticMQ. Point the transport's `endpoint` at whichever is standing in, or leave it empty for the real
-thing and let `region` decide the host. Leave the credentials blank and export `AWS_ACCESS_KEY_ID` /
-`AWS_SECRET_ACCESS_KEY` into the container instead — the config is the file the team commits.
-
-**Kafka — port 9092, spoken directly.** The wire protocol, so there is nothing to expose over HTTP and
-no REST proxy to run. A single-node broker advertising `PLAINTEXT://localhost:9092` is reachable from
-inside a container as it stands: Antipode produces on the connection it opened and never follows the
-leader out of the metadata response, so it is never handed that address to dial.
-
-### Joining your project's network
-
-Staying out of your compose *file* does not mean staying off its network. One command, on the
-container you already have:
-
-```bash
-docker network connect your-project_default antipode
-```
-
-Compose registers every service under its plain name there, so `kafka:9092` and
-`http://rabbitmq:15672` — the built-in defaults — resolve from inside Antipode, and an `s3`
-transport's `connect` can name the object store's service instead of a published port. Those rows of
-the table flip to the right-hand column. The other two do not: your app is still where it was.
-
-It is additive. The container keeps the network it started on, so the published 8090 and
-`host.docker.internal` both go on working, and `--add-host` is still doing its job.
-
-This is convenience rather than repair — a published broker port works without it — and what it buys
-is that the defaults become correct, so the config names nothing. Two things to know: the network is
-named after the compose project, which is its directory unless `COMPOSE_PROJECT_NAME` says otherwise,
-and `docker compose down` will end on `Network your-project_default  Resource is still in use`. Its
-own containers stop and are removed regardless; the network survives, and the next `up` reuses it.
-
-### Inside your compose project
-
-The right-hand column above is what the defaults already assume, so a config naming a transport needs
-telling nothing:
+## In your Docker Compose file
 
 ```yaml
+services:
   antipode:
-    image: 'husseinakar/antipode:latest'
+    image: husseinakar/antipode:latest
     ports: ['8090:8090']
     volumes:
-      - './antipode:/app/config'                  # your world, versioned with the service
-      # - './antipode-pack:/app/behaviors/mine'   # a behaviour pack, if your repository ships one
+      - ./antipode:/app/config
     extra_hosts: ['host.docker.internal:host-gateway']
 ```
 
-`extra_hosts` earns its place there too, for the common case of an app you start yourself rather than
-from that compose file — it is still on the host.
+Keep `extra_hosts` if you start your service from your IDE, outside Compose. Antipode's data stops
+with the project, so a standalone container is better when your app restarts often. It can still join
+the project's network: `docker network connect your-project_default antipode`.
 
-What you give up is a lifetime. Antipode is stateful, which is the whole argument for it over canned
-stubs, and in someone else's compose project the world goes down when the project does — which under
-Spring Boot's docker-compose support is every restart of the app.
+## Brokers
 
-## Everything else
+Set each broker's address on its transport, under **Transports** in the designer.
 
-The config format, the expression language, channels, seeds, idempotency, fault injection, the admin
-API and the skill in full:
+| Address | Standalone container | In your Compose project |
+|---|---|---|
+| Antipode, in your service's base URLs | `http://localhost:8090` | `http://antipode:8090` |
+| Your service, in **Base URL** | `http://host.docker.internal:8080` ᵈ | `http://your-app:8080` |
+| Kafka, in the transport's **brokers** | `host.docker.internal:9092` | `kafka:9092` ᵈ |
+| RabbitMQ, in the transport's **url** | `http://host.docker.internal:15672` | `http://rabbitmq:15672` ᵈ |
+| SQS or SNS, in the transport's **endpoint** | `http://host.docker.internal:4566` | `http://localstack:4566` ᵈ |
 
+ᵈ is the default.
+
+- **RabbitMQ is reached on port 15672**, its management API, not on 5672. Use the
+  `rabbitmq:management` image and a real user: RabbitMQ only lets `guest` in from localhost.
+- **SQS and SNS** work against real AWS, LocalStack and ElasticMQ. Leave the credentials empty and pass
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to the container.
+- **Kafka** is spoken directly on port 9092. A single-node broker that advertises `localhost:9092`
+  works from inside the container.
+- **Avro, Protobuf and JSON Schema:** point your service's `schema.registry.url` at
+  `http://localhost:8090/__registry`.
+
+## Environment variables
+
+| Variable | What it does |
+|---|---|
+| `ANTIPODE_PORT` | The port. Default `8090` |
+| `ANTIPODE_MODE` | `mock` answers calls, `proxy` sends them to the real systems |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credentials for SQS and SNS |
+
+## More
+
+The full guide, with the designer, the console, proxy mode and behaviour packs:
 **<https://github.com/hussein-akar/antipode>**
 
-**Tags** — `latest` follows the default branch. `1.2.3` and `1.2` are published when a push to it
-carries a commit that asks for a release. Built for `linux/amd64` and `linux/arm64`.
+**Tags:** `latest` follows the main branch. Each release is also published as its version, such as
+`1.9.0` and `1.9`. Built for `linux/amd64` and `linux/arm64`.
 
-**Licence** — [Apache License 2.0](https://github.com/hussein-akar/antipode/blob/main/LICENSE).
+**Licence:** [Apache License 2.0](https://github.com/hussein-akar/antipode/blob/main/LICENSE).

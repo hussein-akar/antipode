@@ -2,7 +2,7 @@
   "version": 1,
   "meta": {
     "name": "Starter shop",
-    "description": "A whole world with no JavaScript in it: a directory that filters, a ledger whose balance really moves, a payment endpoint that honours its Idempotency-Key, and a webhook that fires afterwards. Load it to see what a configured service can do before you write a behaviour.",
+    "description": "A whole world with no JavaScript in it: a directory that filters, a ledger whose balance really moves, a payment endpoint that honours its Idempotency-Key, and a stock shelf that runs out. The partner webhook is aimed at your service: run examples/demo-service to stand in for it, and the order it describes looks the customer up, reserves the stock and takes the payment.",
     "updatedAt": null
   },
   "server": {
@@ -157,7 +157,7 @@
           "sample": "/api/customers/search",
           "display": "/api/customers/search",
           "caller": "whoever resolves a name to an id",
-          "note": "read \u00b7 every supplied field narrows; an absent one does not constrain",
+          "note": "read · every supplied field narrows; an absent one does not constrain",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -188,7 +188,7 @@
           "sample": "/api/customers/00000000-0000-0000-0000-000000000000",
           "display": "/api/customers/{customerId}",
           "caller": "",
-          "note": "read \u00b7 a 404 for somebody who does not exist, which is the branch worth testing",
+          "note": "read · a 404 for somebody who does not exist, which is the branch worth testing",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -235,7 +235,7 @@
           "sample": "/api/customers",
           "display": "/api/customers",
           "caller": "",
-          "note": "write \u00b7 appends to this service\u2019s own state file, with an id derived from the name so it is stable",
+          "note": "write · appends to this service’s own state file, with an id derived from the name so it is stable",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -271,7 +271,7 @@
     {
       "key": "ledger",
       "name": "Ledger",
-      "sub": "balances \u00b7 payments",
+      "sub": "balances · payments",
       "enabled": true,
       "behavior": null,
       "layout": {
@@ -372,7 +372,7 @@
           "sample": "/api/accounts/accountid",
           "display": "/api/accounts/{accountId}",
           "caller": "",
-          "note": "read \u00b7 available is balance minus what is held, computed in minor units",
+          "note": "read · available is balance minus what is held, computed in minor units",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -425,7 +425,7 @@
           "sample": "/api/payments",
           "display": "/api/payments",
           "caller": "whatever pays somebody",
-          "note": "write \u00b7 replaying the key returns the original reference and moves no money",
+          "note": "write · replaying the key returns the original reference and moves no money",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": {
@@ -534,7 +534,7 @@
         "y": 174
       },
       "seed": {
-        "comment": "Reserving stock takes it off the shelf, so the second reservation of the last item is refused \u2014 the thing a fixed stub can never show you.",
+        "comment": "Reserving stock takes it off the shelf, so the second reservation of the last item is refused — the thing a fixed stub can never show you.",
         "items": {
           "SKU-1": {
             "name": "Blue widget",
@@ -605,7 +605,7 @@
           "sample": "/api/stock",
           "display": "/api/stock",
           "caller": "",
-          "note": "read \u00b7 everything on the shelf",
+          "note": "read · everything on the shelf",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -636,7 +636,7 @@
           "sample": "/api/stock/sku/reserve",
           "display": "/api/stock/{sku}/reserve",
           "caller": "",
-          "note": "write \u00b7 takes it off the shelf, so the next read is smaller",
+          "note": "write · takes it off the shelf, so the next read is smaller",
           "behavior": null,
           "latencyMs": 0,
           "idempotency": null,
@@ -712,7 +712,7 @@
     {
       "key": "webhook",
       "name": "Partner webhook",
-      "sub": "REST \u00b7 JSON",
+      "sub": "REST · JSON · an order placed",
       "enabled": true,
       "kind": "http",
       "adhoc": false,
@@ -725,18 +725,20 @@
         "method": "POST",
         "url": "{{ core.baseUrl }}/api/webhooks/orders",
         "contentType": "application/json",
-        "headers": {},
+        "headers": {
+          "Idempotency-Key": "{{ derived(seed, channel.key, i) }}"
+        },
         "body": {
           "eventId": "{{ uuid() }}",
-          "type": "{{ values.type }}",
-          "orderId": "ORD-{{ pad(1000 + i, 6) }}",
-          "customerId": "{{ values.customerId }}",
+          "type": "ORDER_PLACED",
+          "orderId": "{{ ref(\"ORD\") }}",
           "customer": {
-            "name": "{{ values.customer.fullName }}",
-            "email": "{{ values.customer.email }}",
-            "city": "{{ values.customer.city }}",
-            "country": "{{ values.customer.country }}"
+            "firstName": "{{ split(values.customer, \" \")[0] }}",
+            "lastName": "{{ split(values.customer, \" \")[1] }}"
           },
+          "sku": "{{ values.sku }}",
+          "quantity": "{{ number(values.quantity) }}",
+          "accountId": "{{ values.accountId }}",
           "amount": "{{ decimal(values.amount) }}",
           "currency": "{{ values.currency }}",
           "occurredAt": "{{ now() }}"
@@ -750,43 +752,79 @@
       },
       "fields": [
         {
-          "name": "type",
-          "label": "event",
+          "name": "customer",
+          "label": "customer",
           "type": "select",
           "options": [
             {
-              "value": "ORDER_PLACED",
-              "label": "ORDER_PLACED"
+              "value": "Erika Muller",
+              "label": "Erika Muller"
             },
             {
-              "value": "ORDER_CANCELLED",
-              "label": "ORDER_CANCELLED"
+              "value": "Bernd Schmidt",
+              "label": "Bernd Schmidt"
             },
             {
-              "value": "ORDER_REFUNDED",
-              "label": "ORDER_REFUNDED"
+              "value": "Julia Muller",
+              "label": "Julia Muller"
+            },
+            {
+              "value": "Nobody Known",
+              "label": "somebody Directory has never heard of"
             }
           ],
-          "default": "",
-          "hint": "blank or `random` picks one",
+          "default": "Erika Muller",
+          "hint": "looked up in Directory by name. The stranger is not found, and the order stops there with a 404.",
           "width": "",
-          "showWhen": null,
-          "invent": {
-            "as": "oneOf"
-          }
+          "showWhen": null
         },
         {
-          "name": "customerId",
-          "label": "customerId",
-          "type": "text",
+          "name": "sku",
+          "label": "item",
+          "type": "select",
+          "options": [
+            {
+              "value": "SKU-1",
+              "label": "SKU-1 · Blue widget, 3 on the shelf"
+            },
+            {
+              "value": "SKU-2",
+              "label": "SKU-2 · Red widget, none left"
+            }
+          ],
+          "default": "SKU-1",
+          "hint": "reserved in Inventory before the payment is taken, so every order that gets that far takes one off the shelf. Once the three are gone, the next is refused with a 409.",
+          "width": "",
+          "showWhen": null
+        },
+        {
+          "name": "quantity",
+          "label": "quantity",
+          "type": "number",
           "options": [],
-          "default": "",
-          "hint": "blank invents one, stable for this seed",
-          "width": "md",
-          "showWhen": null,
-          "invent": {
-            "as": "uuid"
-          }
+          "default": "1",
+          "hint": "",
+          "width": "sm",
+          "showWhen": null
+        },
+        {
+          "name": "accountId",
+          "label": "pays from",
+          "type": "select",
+          "options": [
+            {
+              "value": "acc-1001",
+              "label": "acc-1001 · 1250.00"
+            },
+            {
+              "value": "acc-1002",
+              "label": "acc-1002 · 80.00"
+            }
+          ],
+          "default": "acc-1001",
+          "hint": "charged in Ledger. The small account refuses anything over what it holds with a 422.",
+          "width": "",
+          "showWhen": null
         },
         {
           "name": "amount",
@@ -794,14 +832,14 @@
           "type": "text",
           "options": [],
           "default": "",
-          "hint": "blank invents one between 5 and 500",
+          "hint": "blank invents one between 5 and 120",
           "width": "sm",
           "showWhen": null,
           "invent": {
             "as": "amount",
             "args": {
               "min": 5,
-              "max": 500
+              "max": 120
             }
           }
         },
@@ -813,24 +851,8 @@
           "default": "EUR",
           "hint": "",
           "width": "sm",
-          "showWhen": null
-        },
-        {
-          "name": "customer",
-          "label": "customer",
-          "type": "json",
-          "options": [],
-          "default": "",
-          "hint": "a whole coherent person, for the fields below",
-          "width": "",
           "showWhen": null,
-          "advanced": true,
-          "invent": {
-            "as": "person",
-            "args": {
-              "locale": "EN"
-            }
-          }
+          "advanced": true
         }
       ],
       "defaults": {},
@@ -839,7 +861,7 @@
     {
       "key": "events",
       "name": "Event stream",
-      "sub": "Kafka \u00b7 orders",
+      "sub": "Kafka · orders",
       "enabled": true,
       "kind": "kafka",
       "adhoc": false,
@@ -947,7 +969,7 @@
     {
       "key": "custom",
       "name": "Custom call",
-      "sub": "any method \u00b7 any path",
+      "sub": "any method · any path",
       "enabled": true,
       "kind": "http",
       "adhoc": true,
