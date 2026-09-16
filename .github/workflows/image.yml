@@ -131,15 +131,18 @@ jobs:
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
 
-      # Docker Hub. Both are repository secrets: the account name, and an access token from
-      # hub.docker.com → Account Settings → Personal access tokens. **Read, Write, Delete** — the
-      # push alone would take Read & Write, but the overview sync below writes repository metadata
-      # and Docker Hub answers a narrower token with `Forbidden` after authenticating it, which
-      # reads like a bad credential and is not one.
+      # Docker Hub. Both are repository secrets, `DOCKER_USERNAME` and `DOCKER_PASSWORD`: the account
+      # name, and an access token from hub.docker.com → Account Settings → Personal access tokens.
+      # **Read, Write, Delete** — the push alone would take Read & Write, but the overview sync
+      # below writes repository metadata and Docker Hub answers a narrower token with `Forbidden`
+      # after authenticating it, which reads like a bad credential and is not one. A name that is
+      # not set is worse than a wrong token: `login-action` stops with `Username and password
+      # required` before it has asked Docker Hub anything, and the run says nothing about which
+      # name it was looking for.
       - uses: docker/login-action@v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
 
       - id: meta
         uses: docker/metadata-action@v6
@@ -200,8 +203,8 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: peter-evans/dockerhub-description@v5
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
           repository: ${{ env.IMAGE }}
           short-description: 'A stateful stand-in for every external system your service calls, and the channels that call it.'
           readme-filepath: ./README.docker.md
