@@ -6420,7 +6420,9 @@
   function seedTable(service, collection, redraw) {
     const rows = seedRecords(service, collection);
     const columns = seedColumns(collection);
-    const flush = () => { writeSeedRows(service, collection, rows); commit(false); };
+    const cells = [];
+    const sown = seedSown(service, collection, rows, cells);
+    const flush = () => { writeSeedRows(service, collection, rows); commit(false); sown.soon(); };
     const template = { gridTemplateColumns: 'repeat(' + columns.length + ', minmax(112px, 1fr)) auto' };
 
     const note = h('p', { class: 'seednote' }, '');
@@ -6437,7 +6439,7 @@
     };
     sayKeys();
 
-    return h(
+    const table = h(
       'div',
       {},
       h(
@@ -6458,7 +6460,11 @@
             h(
               'div',
               { class: 'row', style: template },
-              ...columns.map((column) => seedCell(collection, column, row, () => { flush(); sayKeys(); })),
+              ...columns.map((column) => {
+                const el = seedCell(collection, column, row, () => { flush(); sayKeys(); });
+                cells.push({ row, column, el, fills: seedFill(collection, column) });
+                return el;
+              }),
               h(
                 'div',
                 { class: 'acts' },
@@ -6487,6 +6493,81 @@
             'No records yet. A world that starts empty is a fine world — add one here when the first call you are mocking has to find something already there.',
           ),
     );
+    sown.now();
+    return table;
+  }
+
+  /**
+   * What each blank cell will hold, written into the cell.
+   *
+   * A blank used to say only *how* it would be filled — `~ firstName` — and the value itself turned
+   * up nowhere but the Preview mode and `data/`. So a row of blanks read as a row nobody had filled
+   * in, before *and after* Apply, when every one of them was already a person: the seed keeps the
+   * blank on purpose (a reset re-sows it, a changed inventor re-invents it), and the only page that
+   * showed the seed was the one page that could not show what it had become.
+   *
+   * Asked of the server, the same sowing the Preview mode and a reset do, rather than guessed here —
+   * a guess would be a second inventor, and the day the two disagreed the cell would be lying. The
+   * value goes where the placeholder went, so it keeps the grey that says *not typed*; a cell with
+   * something in it is left alone. Until the answer comes, or when the seed will not sow, the cell
+   * says what it said before.
+   */
+  function seedSown(service, collection, rows, cells) {
+    let asked = 0;
+    let timer = null;
+
+    const show = (cell, value) => {
+      const held = cell.column.isKey ? cell.row.key : cell.row.value[cell.column.name];
+      const blank = held === undefined || held === null || held === '';
+      const said = !blank || value === undefined || value === null
+        ? cell.fills
+        : cell.column.type === 'checkbox' ? (value === true ? 'on' : 'off') : seedShown(value);
+      if (cell.el.tagName === 'SELECT') cell.el.options[0].textContent = seedBlank(said);
+      else cell.el.placeholder = said;
+      cell.el.title = blank && said !== cell.fills
+        ? 'left blank \u2014 sown as ' + said + (cell.fills ? ' (' + cell.fills + ')' : '')
+        : cell.column.isKey ? 'the key this record is filed under' : 'values.' + cell.column.name;
+    };
+
+    // Which sown record a row became. A list keeps its positions; a map keeps its keys, and the one
+    // row with a blank key is the one sown key no row asked for.
+    const sownFor = (container) => {
+      if (collection.shape !== 'map') {
+        return Array.isArray(container) && container.length === rows.length ? (row) => ({ key: row.key, value: container[Number(row.key)] }) : null;
+      }
+      if (!container || typeof container !== 'object' || Array.isArray(container)) return null;
+      const minted = Object.keys(container).filter((key) => !rows.some((row) => row.key === key));
+      return (row) => {
+        const key = row.key !== '' ? row.key : minted.length === 1 ? minted[0] : undefined;
+        return { key, value: key === undefined ? undefined : container[key] };
+      };
+    };
+
+    const now = async () => {
+      clearTimeout(timer);
+      if (!cells.length) return;
+      const mine = ++asked;
+      let world;
+      try {
+        const result = await api('POST', '/__admin/config/services/' + service.key + '/seed/preview', { service: clone(service) });
+        if (!result.ok) return;
+        world = result.world;
+      } catch {
+        return;
+      }
+      // A newer keystroke has asked since; its answer is the one to show.
+      if (mine !== asked) return;
+      const container = String(collection.at ?? '').split('.').filter(Boolean)
+        .reduce((node, part) => (node === null || node === undefined ? undefined : node[part]), world);
+      const recordOf = sownFor(container);
+      if (!recordOf) return;
+      for (const cell of cells) {
+        const made = recordOf(cell.row);
+        show(cell, cell.column.isKey ? made.key : made.value?.[cell.column.name]);
+      }
+    };
+
+    return { now, soon: () => { clearTimeout(timer); timer = setTimeout(now, 250); } };
   }
 
   /** What the seed makes, asked of the server rather than guessed at here. The draft goes up with
@@ -6549,7 +6630,7 @@
         h('code', {}, 'data/' + service.key + '.json'),
         ' on first use and on every reset — and written finished: a cell left blank takes the field’s default and then whatever its ',
         h('b', {}, 'invents'),
-        ' picker says, and a cell holding ',
+        ' picker says (the grey value in it is the one it gets), and a cell holding ',
         h('code', {}, '{{ fullName(\'DE\') }}'),
         ' is run like any other template. All of it from a fixed seed, so the same starting world comes back on every reset.',
       ),
