@@ -110,3 +110,62 @@ describe('sowing a seed', () => {
     deepStrictEqual(sow(config, service), world);
   });
 });
+
+describe('a field that invents a record of another service', () => {
+  const customers = [{ customerId: 'c-1', firstName: 'Anna' }, { customerId: 'c-2', firstName: 'Bruno' }];
+  const context = { services: { adenine: { customers } }, ids: { 'adenine.customers': 'customerId' } };
+  const one = (name, of, type = 'text') => inventRecord([{ name, type, invent: { as: 'record', args: { of } } }], {}, { record: 'r', seedOf: () => 'r/x', context })[name];
+  const ids = customers.map((customer) => customer.customerId);
+
+  it('takes the id when the field is named for it', () => {
+    ok(ids.includes(one('customerId', 'adenine.customers')));
+  });
+
+  it('takes the collection’s id when the field is named something else', () => {
+    ok(ids.includes(one('userId', 'adenine.customers')));
+  });
+
+  it('takes the field a longer path names', () => {
+    ok(['Anna', 'Bruno'].includes(one('owner', 'adenine.customers.firstName')));
+  });
+
+  it('keeps the whole record in a json field, which is what a channel body reads through', () => {
+    ok(customers.includes(one('known', 'adenine.customers', 'json')));
+  });
+
+  it('takes the key a map filed it under when the record does not carry its id', () => {
+    const made = inventRecord([{ name: 'accountId', type: 'text', invent: { as: 'record', args: { of: 'carbonium.accounts' } } }], {}, {
+      record: 'r',
+      seedOf: () => 'r/x',
+      context: { services: { carbonium: { accounts: { 'a-1': { status: 'ACTIVE' } } } }, ids: { 'carbonium.accounts': 'id' } },
+    });
+    equal(made.accountId, 'a-1');
+  });
+});
+
+describe('sowing a seed that refers to another service', () => {
+  const refer = (key, of) => ({ key, name: key, collections: [{ key: 'items', at: 'items', id: 'id', fields: [{ name: 'id', type: 'text', invent: { as: 'uuid' } }, { name: 'ownerId', type: 'text', invent: { as: 'record', args: { of } } }] }], seed: { items: [{}] } });
+  const config = normalise({
+    services: [
+      { key: 'adenine', name: 'Adenine', collections: [{ key: 'customers', label: 'Customers', at: 'customers', id: 'customerId', fields: [{ name: 'customerId', type: 'text' }] }], seed: { customers: [{ customerId: 'c-1' }, { customerId: 'c-2' }] } },
+      refer('carbonium', 'adenine.customers'),
+      // Two that name each other: a loop, which has to end rather than overflow.
+      refer('left', 'right.items'),
+      refer('right', 'left.items'),
+    ],
+  });
+  const service = (key) => config.services.find((entry) => entry.key === key);
+
+  it('hands the record a customer the other service starts with, and the same one on every reset', () => {
+    const [account] = sow(config, service('carbonium')).items;
+    ok(['c-1', 'c-2'].includes(account.ownerId), JSON.stringify(account));
+    deepStrictEqual(sow(config, service('carbonium')), sow(config, service('carbonium')));
+  });
+
+  it('ends a loop between two services instead of following it', () => {
+    const [left] = sow(config, service('left')).items;
+    ok(left.id);
+    const [right] = sow(config, service('right')).items;
+    ok(right.id);
+  });
+});

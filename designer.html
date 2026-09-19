@@ -1256,10 +1256,19 @@
   .fieldrows .arg > span { font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
   .fieldrows .arg > input { width: 88px; }
   .fieldrows .arg > select { width: auto; }
-  /* Fixed, so the arguments and the hint beside it keep their room. Left to grow, the picker takes
-     the whole line and the thing it needs explaining sits off the edge of it. */
-  .fieldrows .extra > select { flex: 0 0 168px; }
-  .fieldrows .extra > .why { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* An inventor's own arguments share what the line has left, up to a width a value is read at:
+     `of` holds `adenine.customers.customerId`, and 88px showed `adenine.cu`. Several of them split
+     it evenly, so `minDays` and `maxDays` stay a pair. The `width` picker is an `.arg` too and is
+     not one of these, so it keeps its own size. */
+  .fieldrows .arg.inventor { flex: 1 1 0; min-width: 0; max-width: 340px; }
+  .fieldrows .arg.inventor > input { width: 100%; min-width: 72px; }
+  /* Fixed, and no wider than the longest inventor's name, so what the arguments get is the rest. */
+  .fieldrows .extra > select { flex: 0 0 132px; }
+  /* What the chosen inventor does, on a line of its own under the pickers. Beside them it was cut
+     to a few words by whatever the arguments left, and a sentence you can only read in a tooltip
+     is not one you read. */
+  .fieldrows .extra.invents { flex-wrap: wrap; row-gap: 4px; }
+  .fieldrows .extra > .why { flex: 0 0 100%; font-size: 11px; line-height: 1.4; color: var(--muted); white-space: normal; }
   .fieldsum > .item > .inv { font: 10.5px var(--mono); color: var(--accent); }
   .fieldsum > .item > .req-dot { font: 10.5px var(--mono); color: var(--warn); }
 
@@ -1733,10 +1742,14 @@
     }
 
     try {
+      // A grey value in a seed is a draft, and saving is deciding: every one is written in before the
+      // document goes, so what is saved is what was on screen. See `settleSeed`.
+      await Promise.all(state.config.services.map(settleSeed));
       const result = await api('PUT', '/__admin/config', state.config);
       state.config = clone(result.config);
       state.saved = clone(result.config);
       renderAll(true);
+      rebindDrawer();
       // What was wrong with it is the chip's sentence, not this one's — it is still true afterwards.
       toast('saved', 'ok');
       if (result.config.server.port !== servedPort()) offerRestart(result.config.server.port);
@@ -1746,6 +1759,20 @@
       if (errors.length) showProblems({ errors, warnings: e.detail?.warnings ?? [] });
       toast(errors.length ? `not saved — ${errors.length} problem${errors.length === 1 ? '' : 's'}` : `not saved: ${e.message}`, 'bad');
     }
+  }
+
+  /**
+   * An open drawer, pointed at the document a save has just replaced.
+   *
+   * The same orphan `rebindCollection` exists for, reached the other way: `save()` swaps
+   * `state.config` for the server's answer just as `load()` does, and a collection drawer left open
+   * across it went on showing the draft — grey values the save had just written in — and putting
+   * every later keystroke into a copy nothing saves. The seed drawer holds a key, but its box was
+   * drawn from the old copy and writes back into it, so it is drawn again too.
+   */
+  function rebindDrawer() {
+    if (collectionTarget) rebindCollection(collectionTarget.service.key, collectionTarget.collection.key);
+    else if (seedTarget) renderSeedDrawer();
   }
 
   const servedPort = () => Number(location.port || (location.protocol === 'https:' ? 443 : 80));
@@ -5901,7 +5928,7 @@
     // how somebody who used the raw view once meets `{}` on the next collection they open instead of
     // the form this tab exists to offer.
     seedMode = 'form';
-    renderCollectionDrawer();
+    renderCollectionDrawer('top');
     $('drawer').classList.add('wide');
     $('scrim').hidden = false;
     $('drawer').hidden = false;
@@ -5948,9 +5975,9 @@
     renderCollectionDrawer();
   }
 
-  function renderCollectionDrawer() {
+  function renderCollectionDrawer(scroll = 'keep') {
     const { service, collection } = collectionTarget;
-    const redraw = (deep) => { commit(deep); renderCollectionDrawer(); };
+    const redraw = (deep, where) => { commit(deep); renderCollectionDrawer(where); };
 
     // The route used to sit in the head band, above the boxes that spelled it. It is now a chip
     // under the path that derives it, which is where the service and channel panels put theirs.
@@ -5959,13 +5986,15 @@
 
     const started = seedRecords(service, collection).length;
     const tab = (key, label) =>
-      h('button', { type: 'button', 'aria-selected': collectionTab === key ? 'true' : 'false', onclick: () => { collectionTab = key; renderCollectionDrawer(); } }, label);
+      h('button', { type: 'button', 'aria-selected': collectionTab === key ? 'true' : 'false', onclick: () => { collectionTab = key; renderCollectionDrawer('top'); } }, label);
 
+    const back = placeIn($('drawer-body'));
     const body = clear($('drawer-body'));
     body.append(
       h('div', { class: 'tabs' }, tab('record', 'Collection'), tab('seed', 'Seeds' + (started ? ' (' + started + ')' : ''))),
       ...(collectionTab === 'record' ? collectionRecordTab(service, collection, redraw) : collectionSeedTab(service, collection, redraw)).filter(Boolean),
     );
+    back(scroll);
 
     const foot = clear($('drawer-foot'));
     foot.append(
@@ -6498,19 +6527,18 @@
   }
 
   /**
-   * What each blank cell will hold, written into the cell.
+   * What each blank cell will hold, written into the cell — until the next save writes it in.
    *
    * A blank used to say only *how* it would be filled — `~ firstName` — and the value itself turned
    * up nowhere but the Preview mode and `data/`. So a row of blanks read as a row nobody had filled
-   * in, before *and after* Apply, when every one of them was already a person: the seed keeps the
-   * blank on purpose (a reset re-sows it, a changed inventor re-invents it), and the only page that
-   * showed the seed was the one page that could not show what it had become.
+   * in, before *and after* Apply, when every one of them was already a person. Now the value sits in
+   * the placeholder, and the grey is the draft register: this is what the record gets if you keep
+   * it, and nobody has kept it yet. Saving — or applying — is keeping it; see `settleSeed`.
    *
    * Asked of the server, the same sowing the Preview mode and a reset do, rather than guessed here —
-   * a guess would be a second inventor, and the day the two disagreed the cell would be lying. The
-   * value goes where the placeholder went, so it keeps the grey that says *not typed*; a cell with
-   * something in it is left alone. Until the answer comes, or when the seed will not sow, the cell
-   * says what it said before.
+   * a guess would be a second inventor, and the day the two disagreed the cell would be lying. A
+   * cell with something in it is left alone. Until the answer comes, or when the seed will not sow,
+   * the cell says what it said before.
    */
   function seedSown(service, collection, rows, cells) {
     let asked = 0;
@@ -6525,41 +6553,18 @@
       if (cell.el.tagName === 'SELECT') cell.el.options[0].textContent = seedBlank(said);
       else cell.el.placeholder = said;
       cell.el.title = blank && said !== cell.fills
-        ? 'left blank \u2014 sown as ' + said + (cell.fills ? ' (' + cell.fills + ')' : '')
+        ? 'not saved yet \u2014 saving writes ' + said + ' in' + (cell.fills ? ' (' + cell.fills + ')' : '')
         : cell.column.isKey ? 'the key this record is filed under' : 'values.' + cell.column.name;
-    };
-
-    // Which sown record a row became. A list keeps its positions; a map keeps its keys, and the one
-    // row with a blank key is the one sown key no row asked for.
-    const sownFor = (container) => {
-      if (collection.shape !== 'map') {
-        return Array.isArray(container) && container.length === rows.length ? (row) => ({ key: row.key, value: container[Number(row.key)] }) : null;
-      }
-      if (!container || typeof container !== 'object' || Array.isArray(container)) return null;
-      const minted = Object.keys(container).filter((key) => !rows.some((row) => row.key === key));
-      return (row) => {
-        const key = row.key !== '' ? row.key : minted.length === 1 ? minted[0] : undefined;
-        return { key, value: key === undefined ? undefined : container[key] };
-      };
     };
 
     const now = async () => {
       clearTimeout(timer);
       if (!cells.length) return;
       const mine = ++asked;
-      let world;
-      try {
-        const result = await api('POST', '/__admin/config/services/' + service.key + '/seed/preview', { service: clone(service) });
-        if (!result.ok) return;
-        world = result.world;
-      } catch {
-        return;
-      }
+      const world = await sowDraft(service);
       // A newer keystroke has asked since; its answer is the one to show.
-      if (mine !== asked) return;
-      const container = String(collection.at ?? '').split('.').filter(Boolean)
-        .reduce((node, part) => (node === null || node === undefined ? undefined : node[part]), world);
-      const recordOf = sownFor(container);
+      if (!world || mine !== asked) return;
+      const recordOf = sownRecordOf(collection, rows, sownSlice(world, collection));
       if (!recordOf) return;
       for (const cell of cells) {
         const made = recordOf(cell.row);
@@ -6568,6 +6573,93 @@
     };
 
     return { now, soon: () => { clearTimeout(timer); timer = setTimeout(now, 250); } };
+  }
+
+  /** The service as it stands on screen, sown by the server — or `null` when it will not sow, which
+   *  every caller treats as "leave things as they are". */
+  async function sowDraft(service) {
+    try {
+      const result = await api('POST', '/__admin/config/services/' + service.key + '/seed/preview', { service: clone(service) });
+      return result.ok ? result.world : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** This collection's part of a sown world. */
+  const sownSlice = (world, collection) =>
+    String(collection.at ?? '').split('.').filter(Boolean)
+      .reduce((node, part) => (node === null || node === undefined ? undefined : node[part]), world);
+
+  /**
+   * Which sown record each seed row became, or `null` when the two cannot be lined up.
+   *
+   * A list keeps its positions, so it lines up only when sowing made exactly as many as there are
+   * rows — a `$map` that grew one into fifty is not a row this form can speak for. A map keeps its
+   * keys, and the one row with a blank key is the one sown key no row asked for.
+   */
+  function sownRecordOf(collection, rows, container) {
+    if (collection.shape !== 'map') {
+      return Array.isArray(container) && container.length === rows.length ? (row) => ({ key: row.key, value: container[Number(row.key)] }) : null;
+    }
+    if (!container || typeof container !== 'object' || Array.isArray(container)) return null;
+    const minted = Object.keys(container).filter((key) => !rows.some((row) => row.key === key));
+    return (row) => {
+      const key = row.key !== '' ? row.key : minted.length === 1 ? minted[0] : undefined;
+      return { key, value: key === undefined ? undefined : container[key] };
+    };
+  }
+
+  /**
+   * The grey values, written in: what a save and an apply do to a seed before it leaves this page.
+   *
+   * A blank is a draft. It shows the record it would make, and it goes on being re-invented for as
+   * long as it stays blank — which is right while somebody is still deciding (change the market and
+   * the person moves with it) and wrong the moment they have decided. Saved, the customer is
+   * *somebody*: the same name after a change to the inventor, the same id after the rows are
+   * reordered, and a value in the file that a reader can see without sowing anything.
+   *
+   * Only blanks are filled, from the same sowing the cells were showing, so what is saved is what was
+   * on screen. A cell holding `{{ fullName('DE') }}` is not a blank and stays a template. A key the
+   * form does not draw — the id of a list whose id is not a field — is filled the same way, because
+   * a derived id that moves when a row above it is removed is not an id anything can hold on to.
+   * A collection the form cannot show is left as it is, and so is a service whose seed will not sow.
+   */
+  async function settleSeed(service) {
+    const collections = (service.collections ?? []).filter((collection) => !seedFormBlocked(service, collection) && seedRecords(service, collection).length);
+    if (!collections.length) return;
+    const world = await sowDraft(service);
+    if (!world) return;
+    for (const collection of collections) {
+      const rows = seedRecords(service, collection);
+      const recordOf = sownRecordOf(collection, rows, sownSlice(world, collection));
+      if (!recordOf) continue;
+      let changed = false;
+      for (const row of rows) {
+        const made = recordOf(row);
+        if (collection.shape === 'map' && row.key === '' && made.key !== undefined) {
+          row.key = made.key;
+          changed = true;
+        }
+        if (!made.value || typeof made.value !== 'object' || Array.isArray(made.value)) continue;
+        const filled = (name) => {
+          const held = row.value[name];
+          return held !== undefined && held !== null && held !== '';
+        };
+        const fills = Object.entries(made.value).filter(([name, value]) => !filled(name) && value !== undefined && value !== null && value !== '');
+        if (!fills.length) continue;
+        // Rebuilt in the order sowing wrote it — the fields' order — rather than appended to what
+        // the row already held, so a record whose market was picked first does not come out of the
+        // file with `legalEntity` at the top and every other row the other way round.
+        const kept = { ...row.value, ...Object.fromEntries(fills) };
+        row.value = Object.fromEntries([
+          ...Object.keys(made.value).filter((name) => name in kept).map((name) => [name, kept[name]]),
+          ...Object.entries(kept).filter(([name]) => !(name in made.value)),
+        ]);
+        changed = true;
+      }
+      if (changed) writeSeedRows(service, collection, rows);
+    }
   }
 
   /** What the seed makes, asked of the server rather than guessed at here. The draft goes up with
@@ -6581,8 +6673,7 @@
         into.className = 'out bad';
         return;
       }
-      const slice = String(collection.at ?? '').split('.').filter(Boolean)
-        .reduce((node, part) => (node === null || node === undefined ? undefined : node[part]), result.world);
+      const slice = sownSlice(result.world, collection);
       into.className = 'out';
       into.textContent = slice === undefined
         ? 'Nothing at state.' + collection.at + ' — this collection starts empty.'
@@ -6619,7 +6710,7 @@
         type: 'button',
         disabled: !!off,
         title: why,
-        onclick: () => { seedMode = key; redraw(false); },
+        onclick: () => { seedMode = key; redraw(false, 'top'); },
       }, label);
 
     const out = [
@@ -6630,7 +6721,7 @@
         h('code', {}, 'data/' + service.key + '.json'),
         ' on first use and on every reset — and written finished: a cell left blank takes the field’s default and then whatever its ',
         h('b', {}, 'invents'),
-        ' picker says (the grey value in it is the one it gets), and a cell holding ',
+        ' picker says — shown in grey until you save, which writes it in for good — and a cell holding ',
         h('code', {}, '{{ fullName(\'DE\') }}'),
         ' is run like any other template. All of it from a fixed seed, so the same starting world comes back on every reset.',
       ),
@@ -6662,12 +6753,17 @@
             type: 'button',
             onclick: () => {
               const rows = seedRecords(service, collection);
-              // Blank, deliberately: every cell of it says what it will fill itself with, and a row
-              // of placeholders is a better invitation than a row of values somebody has to clear.
+              // Blank, deliberately: every cell of it shows, in grey, what it will fill itself with,
+              // and a row of drafts is a better invitation than a row of values somebody has to
+              // clear. Saving writes them in — see `settleSeed`.
               rows.push({ key: '', value: {} });
               writeSeedRows(service, collection, rows);
               redraw(true);
               fitDrawer();
+              // Appended, so it is at the bottom, and so is the button you will press for the next
+              // one. After `fitDrawer`, because growing the sheet changes how far the bottom is.
+              const scroller = $('drawer-body');
+              scroller.scrollTop = scroller.scrollHeight;
             },
           }, '+ Record'),
         ),
@@ -6714,6 +6810,9 @@
             const serviceKey = service.key;
             const collectionKey = collection.key;
             try {
+              // Applying writes the seed to disk as well as to `data/`, so it keeps the drafts the
+              // way a save does — otherwise the grey would come back from the file it was written to.
+              await settleSeed(service);
               await api('PUT', '/__admin/config/services/' + serviceKey + '/seed', service.seed);
               await load('seeded ' + serviceKey);
               rebindCollection(serviceKey, collectionKey);
@@ -6743,17 +6842,18 @@
     collectionTarget = null;
     channelTarget = null;
     seedTarget = service.key;
-    renderSeedDrawer();
+    renderSeedDrawer('top');
     $('drawer').classList.add('wide');
     $('scrim').hidden = false;
     $('drawer').hidden = false;
     fitDrawerOnOpen();
   }
 
-  function renderSeedDrawer() {
+  function renderSeedDrawer(scroll = 'keep') {
     const service = find('service', seedTarget);
     // Renamed or removed under the drawer — by a discard, a template, another tab's save.
     if (!service) return closeDrawer();
+    const back = placeIn($('drawer-body'));
 
     $('drawer-title').textContent = service.name + ' - Seed state';
     const chip = $('drawer-chip');
@@ -6777,6 +6877,7 @@
         placeholder: seedShape(service),
       }),
     );
+    back(scroll);
 
     // The two buttons that reach past the document to the running server, kept out of the box they
     // used to sit under: neither of them edits the seed, and one of them overwrites a live world.
@@ -6788,6 +6889,7 @@
         title: 'write this seed over the live state file now',
         onclick: async () => {
           try {
+            await settleSeed(service);
             await api('PUT', '/__admin/config/services/' + service.key + '/seed', service.seed);
             await load('seeded ' + service.key);
             renderSeedDrawer();
@@ -6870,6 +6972,29 @@
     drawer.style.height = Math.round(Math.max(now, drawer.getBoundingClientRect().height)) + 'px';
   }
 
+  /**
+   * Where you were in a drawer, so rebuilding it does not take you somewhere else.
+   *
+   * The collection and seed drawers redraw by clearing `drawer-body` and building it again, and an
+   * emptied box has nothing to be scrolled down, so every rebuild used to land at the top: adding a
+   * seed record, removing one, `Apply to live state`, a save. Twenty records down, that is your place
+   * lost for a click that changed one row. So a rebuild reads the position first and puts it back —
+   * the body's, and each JSON box's inside it, which scroll on their own — and only a different view
+   * starts from the top: opening a drawer, another tab, another of Form, JSON and Preview.
+   */
+  function placeIn(body) {
+    const top = body.scrollTop;
+    const boxes = [...body.querySelectorAll('textarea')].map((box) => box.scrollTop);
+    return (scroll) => {
+      if (scroll === 'top') {
+        body.scrollTop = 0;
+        return;
+      }
+      body.querySelectorAll('textarea').forEach((box, index) => { box.scrollTop = boxes[index] ?? 0; });
+      body.scrollTop = top;
+    };
+  }
+
   /** What a drawer opens at: measured from nothing, so it does not inherit the height of whatever
    *  was in it last. Everywhere else `fitDrawer` may only grow it. */
   function fitDrawerOnOpen() {
@@ -6924,24 +7049,29 @@
 
     return h(
       'div',
-      { class: 'extra' },
+      { class: 'extra invents' },
       // The inventors are served, so a config whose server publishes none has nothing to pick from.
       // The two flags after them are this file's own and belong on the row either way.
       ...(catalogue.length
         ? [
             h('span', {}, 'Invents'),
-            barePicker(
-              entry.invent?.as ?? '',
-              [{ value: '', label: 'nothing \u2014 sends the default as-is' }, ...catalogue.map((inventor) => inventor.name)],
-              (value) => {
-                entry.invent = value ? { as: value, args: entry.invent?.as === value ? entry.invent.args : {} } : null;
-                redrawKeepingFocus(redraw, false, rowIndex, 1);
-              },
+            Object.assign(
+              barePicker(
+                entry.invent?.as ?? '',
+                // Short, because the picker is only as wide as the longest inventor's name. What
+                // `nothing` means is the picker's tooltip.
+                [{ value: '', label: 'nothing' }, ...catalogue.map((inventor) => inventor.name)],
+                (value) => {
+                  entry.invent = value ? { as: value, args: entry.invent?.as === value ? entry.invent.args : {} } : null;
+                  redrawKeepingFocus(redraw, false, rowIndex, 1);
+                },
+              ),
+              { title: 'what fills this field when it is left blank \u2014 nothing sends the default as-is' },
             ),
             ...(chosen?.args ?? []).map((arg) =>
               h(
                 'label',
-                { class: 'arg' },
+                { class: 'arg inventor' },
                 h('span', {}, arg.name),
                 bareInput(entry.invent.args?.[arg.name] ?? '', (value) => put(arg.name, value), { mono: true, placeholder: arg.hint || '', title: arg.hint || '' }),
               ),
@@ -6997,8 +7127,8 @@
         }),
         h('span', {}, 'Sometimes'),
       ),
-      // Truncated to keep the row one line, so the whole sentence lives in the tooltip.
-      chosen ? h('span', { class: 'why', title: chosen.hint }, chosen.hint) : null,
+      // Last, and a line to itself — see `.extra > .why`.
+      chosen ? h('span', { class: 'why' }, chosen.hint) : null,
     );
   }
 

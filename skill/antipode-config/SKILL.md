@@ -135,6 +135,15 @@ Six things in there are load-bearing and easy to get wrong:
   are which of those fields the console shows as table columns, in order — a display choice, not a
   schema; leaving it out shows the first five, so a collection with more than five fields has to name
   the rest here to see them.
+- **A field holding another service's record names the column it takes.** An account's `customerId`
+  is `{ "name": "customerId", "type": "text", "invent": "record", "of": "adenine.customers.customerId" }`:
+  the service key, the referenced collection's `at`, then the column — its real id field, so
+  `customerId` and not `id`, which that record does not have and which comes back blank. Write the
+  column even when it matches the field's own name. Left off, the server has to guess (the field's
+  name, then that collection's `id`), and nobody reading the config can tell which one it took. The
+  only `of` without a column is on a `json` field that wants the whole record — a channel field the
+  body reads several properties through, `{{ values.known.firstName }}`. A seed record leaving the
+  field blank then points at a record the other service really starts with.
 - **`schemas` is top-level**, beside `transports` — not inside the channel or the destination that
   names one. A destination says `"schema": "consignment"`; what that key stands for is written down
   once, up here, because several destinations and emits can name the same one. Most configs leave the
