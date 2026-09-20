@@ -183,3 +183,102 @@ describe('the catalogue the designer draws its argument cells from', () => {
     equal(argOf('sometimes', 'of').kind, undefined);
   });
 });
+
+describe('a reference that follows a link the record already has', () => {
+  // Three services and the shape that made this necessary: a pot names an account, the account
+  // names a customer, and the pot has to claim the customer whose account it actually named.
+  const world = (via) => normalise({
+    services: [
+      {
+        key: 'adenine',
+        name: 'Adenine',
+        collections: [{ key: 'customers', at: 'customers', id: 'customerId', fields: [{ name: 'customerId', type: 'text' }] }],
+        seed: { customers: [{ customerId: 'c-1' }, { customerId: 'c-2' }, { customerId: 'c-3' }, { customerId: 'c-4' }] },
+      },
+      {
+        key: 'carbonium',
+        name: 'Carbonium',
+        collections: [{
+          key: 'accounts',
+          at: 'accounts',
+          id: 'accountId',
+          fields: [{ name: 'accountId', type: 'text' }, { name: 'customerId', type: 'text' }],
+        }],
+        seed: { accounts: [{ accountId: 'a-1', customerId: 'c-1' }, { accountId: 'a-2', customerId: 'c-2' }, { accountId: 'a-3', customerId: 'c-3' }, { accountId: 'a-4', customerId: 'c-4' }] },
+      },
+      {
+        key: 'wolframium',
+        name: 'Wolframium',
+        collections: [{
+          key: 'spaces',
+          at: 'spaces',
+          id: 'id',
+          fields: [
+            { name: 'id', type: 'text', invent: { as: 'uuid' } },
+            { name: 'accountId', type: 'text', invent: { as: 'record', args: { of: 'carbonium.accounts.accountId' } } },
+            { name: 'userId', type: 'text', invent: { as: 'record', args: { of: 'carbonium.accounts.customerId', ...(via ? { via: 'accountId' } : {}) } } },
+          ],
+        }],
+        seed: { spaces: [{}, {}, {}, {}, {}, {}] },
+      },
+    ],
+  });
+  const spacesOf = (via) => {
+    const config = world(via);
+    return sow(config, config.services.find((entry) => entry.key === 'wolframium')).spaces;
+  };
+  const accountsOf = (via) => {
+    const config = world(via);
+    return sow(config, config.services.find((entry) => entry.key === 'carbonium')).accounts;
+  };
+  const owner = (spaces, via) => {
+    const accounts = accountsOf(via);
+    return spaces.map((space) => accounts.find((account) => account.accountId === space.accountId)?.customerId);
+  };
+
+  it('claims the customer who actually owns the account it named', () => {
+    const spaces = spacesOf(true);
+    deepStrictEqual(spaces.map((space) => space.userId), owner(spaces, true));
+  });
+
+  it('is two unrelated draws without it, which is the bug', () => {
+    const spaces = spacesOf(false);
+    notEqual(JSON.stringify(spaces.map((space) => space.userId)), JSON.stringify(owner(spaces, false)));
+  });
+
+  it('gives the same answer on every reset, as every other reference does', () => {
+    deepStrictEqual(spacesOf(true), spacesOf(true));
+  });
+
+  it('follows the link wherever the field sits, not only when it is declared after it', () => {
+    const config = normalise(world(true));
+    const spaces = config.services.find((entry) => entry.key === 'wolframium').collections[0];
+    spaces.fields.reverse();
+    const sown = sow(config, config.services.find((entry) => entry.key === 'wolframium')).spaces;
+    const accounts = accountsOf(true);
+    deepStrictEqual(
+      sown.map((space) => space.userId),
+      sown.map((space) => accounts.find((account) => account.accountId === space.accountId)?.customerId),
+    );
+  });
+
+  // Left out, which is what every inventor with nothing to say leaves behind — see the null guard
+  // in `valuesFor`. The point of the test is the other half: it is not quietly somebody else's.
+  it('leaves the field out rather than filling it with somebody else when the link names nothing', () => {
+    const config = world(true);
+    const service = config.services.find((entry) => entry.key === 'wolframium');
+    service.seed.spaces = [{ accountId: 'a-nope' }];
+    const [space] = sow(config, service).spaces;
+    equal(Object.prototype.hasOwnProperty.call(space, 'userId'), false);
+    ok(!['c-1', 'c-2', 'c-3', 'c-4'].includes(space.userId));
+  });
+
+  it('keeps the account the record was given rather than drawing over it', () => {
+    const config = world(true);
+    const service = config.services.find((entry) => entry.key === 'wolframium');
+    service.seed.spaces = [{ accountId: 'a-3' }];
+    const [space] = sow(config, service).spaces;
+    equal(space.accountId, 'a-3');
+    equal(space.userId, 'c-3');
+  });
+});

@@ -7472,7 +7472,7 @@
    * same bargain the function list already makes. Choosing one redraws the row, because a different
    * inventor has different arguments and so a different set of cells.
    */
-  function inventRow(entry, redraw, rowIndex) {
+  function inventRow(owner, entry, redraw, rowIndex) {
     const catalogue = state.schema.inventors ?? [];
     const chosen = catalogue.find((inventor) => inventor.name === entry.invent?.as) ?? null;
 
@@ -7515,7 +7515,21 @@
                     put(arg.name, value);
                     if (moved) redrawKeepingFocus(redraw, false, rowIndex, 2);
                   })
-                : null;
+                // A field of this record, not a path into another service: the answer is the list of
+                // names on this very table, so it is a picker for the same reason `of` is one. Blank
+                // is a real choice and the one every other inventor makes — draw a fresh record —
+                // so it heads the list rather than being the absence of an answer.
+                : arg.kind === 'field'
+                  ? [Object.assign(
+                      barePicker(entry.invent.args?.[arg.name] ?? '', [
+                        { value: '', label: 'nothing — draw one' },
+                        ...(owner.fields ?? [])
+                          .filter((one) => one !== entry && one.name)
+                          .map((one) => ({ value: one.name, label: one.name })),
+                      ], (value) => put(arg.name, value)),
+                      { title: arg.hint || '' },
+                    )]
+                  : null;
               return h(
                 'label',
                 { class: 'arg inventor' + (pair ? ' ref' : '') },
@@ -7718,7 +7732,7 @@
                     }, { mono: true, placeholder: 'comma separated' }),
                   )
                 : null,
-              inventRow(entry, redraw, index),
+              inventRow(owner, entry, redraw, index),
               showWhenRow(entry, redraw),
             ),
           ),
