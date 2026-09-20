@@ -1257,11 +1257,16 @@
   .fieldrows .arg > input { width: 88px; }
   .fieldrows .arg > select { width: auto; }
   /* An inventor's own arguments share what the line has left, up to a width a value is read at:
-     `of` holds `adenine.customers.customerId`, and 88px showed `adenine.cu`. Several of them split
-     it evenly, so `minDays` and `maxDays` stay a pair. The `width` picker is an `.arg` too and is
-     not one of these, so it keeps its own size. */
+     `sometimes` holds a whole value in its `of`, and 88px showed ten characters of it. Several of
+     them split it evenly, so `minDays` and `maxDays` stay a pair. The `width` picker is an `.arg`
+     too and is not one of these, so it keeps its own size. */
   .fieldrows .arg.inventor { flex: 1 1 0; min-width: 0; max-width: 340px; }
   .fieldrows .arg.inventor > input { width: 100%; min-width: 72px; }
+  /* A reference is two pickers where the others have one box — the collection, then the column of
+     it — so it is allowed the width of two and they share it. `select` sizes itself to its longest
+     option otherwise, which is a service name and a collection name end to end. */
+  .fieldrows .arg.inventor.ref { max-width: 460px; }
+  .fieldrows .arg.inventor.ref > select { flex: 1 1 0; min-width: 0; }
   /* Fixed, and no wider than the longest inventor's name, so what the arguments get is the rest. */
   .fieldrows .extra > select { flex: 0 0 132px; }
   /* What the chosen inventor does, on a line of its own under the pickers. Beside them it was cut
@@ -1391,6 +1396,62 @@
   .seedrows input::placeholder { color: var(--faint); font-style: italic; }
   .seednote { margin: 8px 2px 0; font-size: 11.5px; line-height: 1.45; color: var(--warn); }
   .seednote:empty { display: none; }
+
+  /* A cell whose value points at a record somewhere else: the id, as the file holds it, and beside
+     it who that is. The name takes what the id does not need — a uuid is unreadable at any width,
+     so the box is not the half worth growing. */
+  .seedrows .refcell { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .seedrows .refcell > input { flex: 1 1 0; min-width: 0; }
+  .seedrows .refcell > .who {
+    flex: 0 1 auto;
+    max-width: 52%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    display: block;
+  }
+  /* The same grey the placeholder beside it is written in, and it means the same thing: this is the
+     record a reset would pick, and nobody has kept it. */
+  .seedrows .refcell > .who.draft { color: var(--faint); font-style: italic; }
+
+  /* Choosing which record a cell points at, as the collection's own table: every column it says is
+     worth showing, and the value picking one writes. The same two-axis scroll `.seedwrap` gives the
+     seed form, and for the same reason — a record is as wide as its columns and a dialog is not. */
+  .refpick > p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); }
+  .refpick > input { width: 100%; margin-bottom: 8px; }
+  .refwrap { overflow: auto; max-height: 46vh; }
+  .reftable { display: grid; gap: 4px; min-width: min-content; }
+  .reftable > .head,
+  .reftable > .row { display: grid; gap: 12px; align-items: baseline; }
+  .reftable > .head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .09em;
+    color: var(--faint);
+    padding: 2px 10px 4px;
+  }
+  /* `color` said outright, and it is not decoration: a bare `button` is the accent one, which is
+     white on blue, and a row that set only its background printed the record in white on white. */
+  .reftable > .row {
+    width: 100%;
+    text-align: left;
+    font-weight: 500;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    padding: 7px 10px;
+  }
+  .reftable > .row:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--accent-wash); }
+  .reftable > .row > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* The one column that is not about the record but about what picking it does. */
+  .reftable > .row > .val { font: 11px var(--mono); color: var(--muted); }
+  .reftable > .nothing { font-size: 12px; color: var(--faint); padding: 6px 1px; }
 
   pre.out {
     font-family: var(--mono);
@@ -3043,6 +3104,45 @@
     if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
     const inner = src.slice(open + 1, -1);
     return { name, args: inner.trim() === '' ? [] : splitTop(inner, [',']).parts };
+  }
+
+  /**
+   * Every collection in the config, by the name a reference calls it: `adenine.customers`.
+   *
+   * The same walk the lookup builder makes, kept apart from it because the two want different names
+   * for the same shelf. An expression reaches its own service's state as `state.customers` and
+   * everybody else's as `services.adenine.customers`; a reference has one name from everywhere,
+   * including from inside the service that owns the records. A collection with no `at` is left out
+   * — there is nowhere for a reference to point.
+   */
+  const everyCollection = () =>
+    (state.config.services ?? []).flatMap((service) =>
+      (service.collections ?? [])
+        .filter((collection) => collection.at)
+        .map((collection) => ({
+          ref: service.key + '.' + collection.at,
+          // Named by whatever it has: a card being typed has no name yet and a collection may have
+          // neither label nor key, and `undefined · undefined` in a picker is worse than the path.
+          label: (service.name || service.key) + ' \u00b7 ' + (collection.label || collection.key || collection.at),
+          service,
+          collection,
+        })),
+    );
+
+  /**
+   * Which collection a reference lands in, and what of the path is left over.
+   *
+   * The longest match wins, because `at` is a path of its own often enough — `regions.de.customers`
+   * — that the short one would take `de` for a column and then offer the columns of the wrong
+   * collection. Null for a reference this config cannot account for, which is the answer a picker
+   * has to be given rather than a nearest guess.
+   */
+  function readReference(value) {
+    const text = String(value ?? '');
+    const hit = everyCollection()
+      .filter((entry) => text === entry.ref || text.startsWith(entry.ref + '.'))
+      .sort((a, b) => b.ref.length - a.ref.length)[0];
+    return hit ? { ...hit, column: text.slice(hit.ref.length + 1) } : null;
   }
 
   /** The fields a table can offer: what the author already called worth showing, then the form's
@@ -6403,7 +6503,88 @@
   const seedShown = (held) =>
     held === undefined || held === null ? '' : typeof held === 'object' ? JSON.stringify(held) : String(held);
 
-  /** One cell of the seed form. `isKey` writes the row's key, everything else writes a property. */
+  /**
+   * The collection a column's values point into, when its field invents them from one.
+   *
+   * `record` is the only inventor that names somewhere else, and the `of` it names is the whole of
+   * what a cell needs to stop being a box you paste ids into. Null for every other column, which is
+   * nearly all of them, and null for a reference this config cannot account for — a cell offering
+   * the records of a collection that is not there would be worse than the box.
+   */
+  const columnReference = (column) => (column.invent?.as === 'record' ? readReference(column.invent.args?.of) : null);
+
+  /**
+   * What a record is worth showing by — `columnsFor` in lib/collections.mjs, restated.
+   *
+   * Restated rather than imported because this file imports nothing, and the rule is three lines and
+   * one that must not drift: the author's own `columns` where they said what a table shows, the
+   * first five fields where they did not, and the keys of a record that is already there when the
+   * collection declares neither. Every table in Antipode shows a record this way, so the picker
+   * showing one any other way would be the odd one out.
+   */
+  const recordColumns = (collection, entries) => {
+    if (collection.columns?.length) return collection.columns;
+    if (collection.fields?.length) return collection.fields.map((field) => field.name).slice(0, 5);
+    const first = entries.find((entry) => entry.record && typeof entry.record === 'object' && !Array.isArray(entry.record));
+    return first ? Object.keys(first.record).slice(0, 5) : [];
+  };
+
+  /** Values a person cannot tell apart on sight, which is the whole reason any of this is here. */
+  const OPAQUE = /^[0-9a-f]{8}-[0-9a-f]{4}-|^[0-9a-f]{16,}$|^\d{8,}$/i;
+
+  /**
+   * Who a record is, in the few words a cell has room for.
+   *
+   * Guessed, and it has to be: a collection says which column holds its id and nothing anywhere says
+   * which one holds its *name*. So the names a name is usually called first, then the first couple of
+   * short strings that are not another opaque id — `Ada Lovelace` for a person, `MAIN OPEN` for an
+   * account, which is a poor name for an account and still says more than `c556468a` does. The id is
+   * the last resort and the one case where this has added nothing.
+   */
+  function recordLabel(collection, record, key) {
+    if (record === null || record === undefined) return '';
+    if (typeof record !== 'object' || Array.isArray(record)) return seedShown(record);
+    for (const name of ['name', 'fullName', 'displayName', 'title', 'label']) {
+      if (typeof record[name] === 'string' && record[name].trim()) return record[name].trim();
+    }
+    // The record's own field order rather than the table's column order, which is what `matchFields`
+    // would have given: `columns` is how somebody chose to *read* a table — `lastName, firstName`
+    // sorts a roster — and reading a name back in that order gets you `Lehmann Petra`.
+    const said = [];
+    for (const name of [...new Set([...(collection.fields ?? []).map((field) => field.name), ...(collection.columns ?? [])])]) {
+      const held = record[name];
+      if (name === collection.id || typeof held !== 'string' || !held.trim() || held.length > 32 || OPAQUE.test(held.trim())) continue;
+      said.push(held.trim());
+      if (said.length === 2) break;
+    }
+    return said.join(' ') || seedShown(record[collection.id] ?? key ?? '');
+  }
+
+  /**
+   * What pointing at this record is worth to this column — the same three tries `referenceTo` makes
+   * in lib/invent.mjs, in the same order, because a picker that wrote a different value than the
+   * inventor would have is a picker that changes the record by being used.
+   *
+   * A reference that named a column of its own is that column and nothing else, which is the case
+   * this form is nearly always in: `adenine.customers.customerId` picked a customer to get its id.
+   */
+  function referenceValue(points, column, key, record) {
+    if (points.column) return points.column.split('.').reduce((node, part) => (node === null || node === undefined ? undefined : node[part]), record);
+    if (column.type === 'json' || !record || typeof record !== 'object' || Array.isArray(record)) return record;
+    const has = (name) => name && record[name] !== null && record[name] !== undefined && record[name] !== '';
+    if (has(column.name)) return record[column.name];
+    if (has(points.collection.id)) return record[points.collection.id];
+    if (key !== null && key !== undefined) return key;
+    return record;
+  }
+
+  /**
+   * One cell of the seed form. `isKey` writes the row's key, everything else writes a property.
+   *
+   * It answers with the parts rather than the element, because the table keeps hold of two of them
+   * afterwards: `box` is the input or picker the sowing writes its placeholder into, and `who` is
+   * the name beside a reference, which is filled in when the records at the far end arrive.
+   */
   function seedCell(collection, column, row, flush) {
     const held = column.isKey ? row.key : row.value[column.name];
     const put = (value) => {
@@ -6414,28 +6595,220 @@
     };
     const fills = seedFill(collection, column);
 
+    const only = (box) => ({ el: box, box, put, points: null, who: null });
+
     if (column.type === 'checkbox' && !column.isKey) {
       // Three states rather than two, because a seed has a third one an add form does not: a box
       // that was never ticked either way, which is what leaves the field's own default in charge.
-      return barePicker(held === true ? 'true' : held === false ? 'false' : '', [
+      return only(barePicker(held === true ? 'true' : held === false ? 'false' : '', [
         { value: '', label: seedBlank(fills) },
         { value: 'true', label: 'on' },
         { value: 'false', label: 'off' },
-      ], (value) => put(value === '' ? undefined : value === 'true'));
+      ], (value) => put(value === '' ? undefined : value === 'true')));
     }
 
     if (column.type === 'select' && !column.isKey && column.options?.length) {
-      return barePicker(seedShown(held), [
+      return only(barePicker(seedShown(held), [
         { value: '', label: seedBlank(fills) },
         ...column.options.map((option) => ({ value: option.value, label: option.label ?? option.value })),
-      ], (value) => put(value === '' ? undefined : value));
+      ], (value) => put(value === '' ? undefined : value)));
     }
 
-    return bareInput(seedShown(held), (value) => put(seedTyped(column, value)), {
+    const box = bareInput(seedShown(held), (value) => put(seedTyped(column, value)), {
       mono: column.isKey || column.type === 'json',
       placeholder: fills,
       title: column.isKey ? 'the key this record is filed under' : 'values.' + column.name,
     });
+
+    /**
+     * A column that points somewhere else keeps its box and gains the one thing the box cannot say:
+     * *who this is*.
+     *
+     * The box stays because what is in the cell is what goes in the file, and because a seed cell
+     * takes more than an id — `{{ }}` renders here, and a pasted id from a log is how half of these
+     * get filled. A `select` would have taken both away to save a click.
+     *
+     * The name is a button rather than a caption for the same reason the two questions are one: the
+     * moment you can see that this account belongs to somebody else's customer is the moment you
+     * want a different one. `seedRefs` fills it in — until then it is an ellipsis, because the
+     * records it names have to be sown before anything can be said about them.
+     */
+    const points = columnReference(column);
+    if (!points) return only(box);
+    const who = h('button', {
+      class: 'who quiet tiny',
+      type: 'button',
+      title: 'which record this points at',
+    }, '\u2026');
+    return { el: h('div', { class: 'refcell' }, box, who), box, put, points, who };
+  }
+
+  /**
+   * The records a reference column can point at: fetched once, written into the cells as who they
+   * are, and offered as a list when somebody wants a different one.
+   *
+   * **Sown, not read off the live state.** A reference is resolved when a world is *made*, so the ids
+   * this list offers have to be the ids a reset will write. `/__admin/state/adenine` would answer
+   * with whatever the last hour of calls left there, and every id in the list would be one the next
+   * reset throws away — a picker that quietly fills a seed with values that stop existing. So it is
+   * `sowDraft`, the same call the placeholders in this very form are made of, against the config as
+   * it stands on screen. A service that will not sow says so where it is asked rather than in a
+   * toast nobody connected to the cell.
+   *
+   * One list per column and not per collection: what a reference is *worth* depends on the column
+   * asking — see `referenceValue` — and two columns pointing at the same customers may well keep
+   * different parts of them.
+   */
+  function seedRefs(cells) {
+    const lists = new Map();
+    const trouble = new Map();
+
+    /** What the button says, for one cell. Everything it needs is either in the row or in `lists`,
+     *  so the same call serves a keystroke, an arriving sowing and a pick. */
+    const say = (cell) => {
+      if (!cell.who) return;
+      const held = cell.column.isKey ? cell.row.key : cell.row.value[cell.column.name];
+      const blank = held === undefined || held === null || held === '';
+      const value = blank ? cell.sown : held;
+      const list = lists.get(cell.column.name);
+      const found = list?.find((entry) => String(entry.value) === String(value ?? ''));
+      // Muted while the value is still the sowing's rather than the file's, which is the same thing
+      // the grey placeholder beside it is saying: nobody has kept this yet.
+      cell.who.className = 'who quiet tiny' + (blank ? ' draft' : '');
+      if (found) {
+        cell.who.textContent = found.label;
+        cell.who.title = found.label + ' — in ' + cell.points.label + '. Click to choose another.';
+        return;
+      }
+      cell.who.textContent = list && value !== undefined && value !== null && value !== '' ? '?' : '…';
+      cell.who.title = !list
+        ? trouble.get(cell.column.name) ?? 'reading ' + cell.points.label + '…'
+        : value === undefined || value === null || value === ''
+          ? 'nothing here yet — click to choose a record from ' + cell.points.label
+          : 'nothing in ' + cell.points.label + ' answers to that. Click to choose a record that does.';
+    };
+
+    /** A record chosen, written where a typed one would have gone. The box is set by hand because
+     *  nothing redraws here: a table that rebuilt itself on a pick would take the scroll with it. */
+    const take = (cell, entry) => {
+      const value = entry === null ? '' : seedShown(entry.value);
+      cell.box.value = value;
+      cell.put(value === '' ? undefined : seedTyped(cell.column, value));
+      closeDialog();
+      say(cell);
+    };
+
+    /**
+     * The list, as the collection's own table: every column it says is worth showing, and the value
+     * picking one writes.
+     *
+     * A name and an id was the first answer and it was the wrong shape of answer. `Christian Wolf`
+     * is who a record is, which is only the question when the records differ by *name* — and half
+     * the time they do not. Twelve customers you are handing accounts out to differ by market, by
+     * city, by which of them is already restricted, and a picker showing two of nine columns makes
+     * you close it and go and look at the table you were already avoiding.
+     *
+     * Which columns is not a guess: `columnsFor` in lib/collections.mjs is the rule the console's
+     * table is built with — the author's own `columns` where they said, the first five fields
+     * where they did not — so the picker shows a record the way the rest of Antipode shows one.
+     * Capped at six here because this is a dialog and not the table itself, and the width the
+     * seventh column would have taken is the width the names need to stay readable.
+     *
+     * The value stays, last and in the mono grey, and gets a column of its own when it is not one
+     * of those already: it is what lands in the file, and a picker that showed only prose about the
+     * record would be asking to be trusted about the one thing this form exists to make visible.
+     */
+    const choose = (cell) => {
+      const list = lists.get(cell.column.name);
+      const shown = recordColumns(cell.points.collection, list ?? []).slice(0, 6);
+      // The written value is a column too, unless one of the above is already it. `customerId` on a
+      // roster whose `columns` are `lastName, firstName, city` is exactly that case — and it is the
+      // one column somebody may want to read character by character, so it is never merely implied.
+      const writes = cell.points.column && shown.includes(cell.points.column) ? null : (cell.points.column || 'reference');
+      const template = { gridTemplateColumns: shown.map(() => 'minmax(88px, auto)').join(' ') + (writes ? ' minmax(200px, auto)' : '') };
+      const rows = h('div', { class: 'reftable' });
+      const draw = (wanted) => {
+        const found = (list ?? []).filter((entry) => !wanted || entry.hunt.includes(wanted));
+        clear(rows).append(
+          found.length ? h('div', { class: 'head', style: template }, ...shown.map((name) => h('div', {}, name)), writes ? h('div', {}, writes) : null) : null,
+          ...found.map((entry) =>
+            h(
+              'button',
+              { class: 'row', type: 'button', style: template, onclick: () => take(cell, entry) },
+              ...shown.map((name) => h('span', {}, seedShown(entry.record?.[name]) || '\u2014')),
+              writes ? h('span', { class: 'val' }, seedShown(entry.value)) : null,
+            ),
+          ),
+        );
+        if (!found.length) rows.append(h('div', { class: 'nothing' }, list?.length ? 'No record here matches that.' : trouble.get(cell.column.name) ?? 'Nothing to choose from.'));
+      };
+      draw('');
+      openDialog(
+        'A record from ' + cell.points.label,
+        h(
+          'div',
+          { class: 'refpick' },
+          h(
+            'p',
+            {},
+            ...(cell.points.column
+              ? ['Picking one writes its ', h('code', {}, cell.points.column), ' into this cell.']
+              : ['Picking one writes a reference to it into this cell.']),
+            ' Leave it blank and ',
+            h('code', {}, '~ record'),
+            ' picks one at random on every reset \u2014 a different one each time anything changes.',
+          ),
+          // Every column is searched and not only the name, which is most of what showing them buys:
+          // `berlin` finds the customers in Berlin, `GERMANY` the ones in that market, and neither
+          // is something you could have asked a list of names.
+          h('input', { class: 'mono', type: 'search', placeholder: 'find a record \u2014 any column', oninput: (event) => draw(event.target.value.trim().toLowerCase()) }),
+          h('div', { class: 'refwrap' }, rows),
+        ),
+        [
+          h('button', { class: 'quiet', type: 'button', onclick: () => take(cell, null) }, 'Leave it blank'),
+          h('button', { type: 'button', onclick: () => closeDialog() }, 'Close'),
+        ],
+        'wide',
+      );
+    };
+
+    const load = async () => {
+      const mine = cells.filter((cell) => cell.points);
+      if (!mine.length) return;
+      for (const cell of mine) cell.who.addEventListener('click', () => choose(cell));
+      // One sowing per service however many columns point into it, and the far end sown whole rather
+      // than a collection at a time, because that is the unit `sowDraft` answers in.
+      const worlds = new Map();
+      for (const key of new Set(mine.map((cell) => cell.points.service.key))) {
+        worlds.set(key, await sowDraft(mine.find((cell) => cell.points.service.key === key).points.service));
+      }
+      for (const cell of mine) {
+        if (lists.has(cell.column.name) || trouble.has(cell.column.name)) continue;
+        const world = worlds.get(cell.points.service.key);
+        if (!world) {
+          trouble.set(cell.column.name, cell.points.service.name + ' will not sow, so there is nothing to choose from yet.');
+          continue;
+        }
+        // A list of records or a map of them, entries either way — the same shape, and the same
+        // reason, as the `record` inventor's own walk in lib/invent.mjs.
+        const container = sownSlice(world, cell.points.collection);
+        const entries = Array.isArray(container)
+          ? container.map((record) => [null, record])
+          : container && typeof container === 'object' ? Object.entries(container) : [];
+        if (!entries.length) trouble.set(cell.column.name, cell.points.label + ' has no records yet, so there is nothing to point at.');
+        else {
+          lists.set(cell.column.name, entries.map(([key, record]) => {
+            const value = referenceValue(cell.points, cell.column, key, record);
+            // Searched against whole rather than column by column: what somebody types is a word they
+            // remember about a record, not a column they have decided to search in.
+            return { value, record, key, label: recordLabel(cell.points.collection, record, key), hunt: (seedShown(record) + ' ' + seedShown(value)).toLowerCase() };
+          }));
+        }
+      }
+      for (const cell of mine) say(cell);
+    };
+
+    return { load, say };
   }
 
   /**
@@ -6450,9 +6823,14 @@
     const rows = seedRecords(service, collection);
     const columns = seedColumns(collection);
     const cells = [];
-    const sown = seedSown(service, collection, rows, cells);
+    const refs = seedRefs(cells);
+    const sown = seedSown(service, collection, rows, cells, refs);
     const flush = () => { writeSeedRows(service, collection, rows); commit(false); sown.soon(); };
-    const template = { gridTemplateColumns: 'repeat(' + columns.length + ', minmax(112px, 1fr)) auto' };
+    // A reference column carries a name as well as a value, so it is given the width of both. Every
+    // other column is the 112px a date or an amount is read at.
+    const template = {
+      gridTemplateColumns: columns.map((column) => (columnReference(column) ? 'minmax(200px, 1.6fr)' : 'minmax(112px, 1fr)')).join(' ') + ' auto',
+    };
 
     const note = h('p', { class: 'seednote' }, '');
     const sayKeys = () => {
@@ -6490,9 +6868,9 @@
               'div',
               { class: 'row', style: template },
               ...columns.map((column) => {
-                const el = seedCell(collection, column, row, () => { flush(); sayKeys(); });
-                cells.push({ row, column, el, fills: seedFill(collection, column) });
-                return el;
+                const made = seedCell(collection, column, row, () => { flush(); sayKeys(); refs.say(made); });
+                cells.push(Object.assign(made, { row, column, fills: seedFill(collection, column) }));
+                return made.el;
               }),
               h(
                 'div',
@@ -6523,6 +6901,7 @@
           ),
     );
     sown.now();
+    refs.load();
     return table;
   }
 
@@ -6540,7 +6919,7 @@
    * cell with something in it is left alone. Until the answer comes, or when the seed will not sow,
    * the cell says what it said before.
    */
-  function seedSown(service, collection, rows, cells) {
+  function seedSown(service, collection, rows, cells, refs) {
     let asked = 0;
     let timer = null;
 
@@ -6550,11 +6929,15 @@
       const said = !blank || value === undefined || value === null
         ? cell.fills
         : cell.column.type === 'checkbox' ? (value === true ? 'on' : 'off') : seedShown(value);
-      if (cell.el.tagName === 'SELECT') cell.el.options[0].textContent = seedBlank(said);
-      else cell.el.placeholder = said;
-      cell.el.title = blank && said !== cell.fills
+      if (cell.box.tagName === 'SELECT') cell.box.options[0].textContent = seedBlank(said);
+      else cell.box.placeholder = said;
+      cell.box.title = blank && said !== cell.fills
         ? 'not saved yet \u2014 saving writes ' + said + ' in' + (cell.fills ? ' (' + cell.fills + ')' : '')
         : cell.column.isKey ? 'the key this record is filed under' : 'values.' + cell.column.name;
+      // The value a blank is about to get, kept where the name beside it can read it: a customerId
+      // nobody has typed is still somebody, and `~ record` on its own never said who.
+      cell.sown = value;
+      refs.say(cell);
     };
 
     const now = async () => {
@@ -7027,6 +7410,61 @@
   const blankField = (n) => ({ name: 'field' + n, label: 'field', type: 'text', options: [], default: '', hint: '', width: '', showWhen: null, invent: null, advanced: false, required: false });
 
   /**
+   * An argument that names a collection somewhere else, drawn as the two questions it is.
+   *
+   * `adenine.customers.customerId` is three things you have to already know — which service, which
+   * collection inside it, which column of that — and a text box asks for all three at once from a
+   * row that shows you none of them. The config in this page knows every one, so the box becomes a
+   * picker of collections and, once one is chosen, a picker of its columns. What is written is the
+   * same string it always was: `lib/invent.mjs` reads a path, not a new config key.
+   *
+   * The pair is offered for an argument that says `kind: 'reference'` and not for one called `of`
+   * — `sometimes` has an `of` too and that one is a literal value. A config with no collections in
+   * it at all gets the text box back, the same way the inventor picker stands down when the server
+   * publishes no inventors.
+   */
+  function referenceArg(value, onChange) {
+    const known = everyCollection();
+    if (!known.length) return null;
+    const written = String(value ?? '');
+    const at = readReference(written);
+    // A reference this config cannot account for — typed by hand, or left behind by a collection
+    // that has since been renamed — stays on the list as itself: still visible, still the chosen
+    // one, and one click from being replaced by something that exists. Dropping it silently to the
+    // blank would be the picker editing the config for having read it.
+    const strange = !at && written ? [{ value: written, label: written + ' \u2014 nothing here is called that' }] : [];
+    const collection = Object.assign(
+      barePicker(at ? at.ref : written, [
+        { value: '', label: 'a collection\u2026' },
+        ...strange,
+        ...known.map((entry) => ({ value: entry.ref, label: entry.label })),
+      ], (ref) => onChange(ref, true)),
+      { title: 'the collection the value comes from' },
+    );
+    if (!at) return [collection];
+
+    // A column of the collection you have left is not a column of the one you arrived at, so the
+    // reference is rewritten down to the collection and the column asked again — `sourceRow` drops
+    // its `Record field` on the same move and for the same reason.
+    const columns = matchFields(at.collection);
+    const strayColumn = at.column && !columns.includes(at.column) ? [{ value: at.column, label: at.column }] : [];
+    return [
+      collection,
+      Object.assign(
+        barePicker(at.column, [
+          // Blank is a real answer here rather than an unanswered question: no column named, and the
+          // field is handed a reference to the whole record — its own name off it, then the id of
+          // the collection it came from. See `referenceTo` in lib/invent.mjs.
+          { value: '', label: 'a reference to it' },
+          ...strayColumn,
+          ...columns.map((name) => ({ value: name, label: name })),
+        ], (name) => onChange(at.ref + (name ? '.' + name : ''), false)),
+        { title: 'which column of it this field keeps' },
+      ),
+    ];
+  }
+
+  /**
    * The second line of a field row: what it fills itself in with when nobody answered it.
    *
    * The list of inventors and the arguments each one takes are served by `/__admin/config/schema`,
@@ -7068,14 +7506,23 @@
               ),
               { title: 'what fills this field when it is left blank \u2014 nothing sends the default as-is' },
             ),
-            ...(chosen?.args ?? []).map((arg) =>
-              h(
+            ...(chosen?.args ?? []).map((arg) => {
+              // Choosing a collection changes which columns there are to choose from, so that one
+              // rebuilds the row and the caret goes back on it — the selects in a row are the type,
+              // the inventor, then this pair. Choosing a column changes no control and stays put.
+              const pair = arg.kind === 'reference'
+                ? referenceArg(entry.invent.args?.[arg.name] ?? '', (value, moved) => {
+                    put(arg.name, value);
+                    if (moved) redrawKeepingFocus(redraw, false, rowIndex, 2);
+                  })
+                : null;
+              return h(
                 'label',
-                { class: 'arg inventor' },
+                { class: 'arg inventor' + (pair ? ' ref' : '') },
                 h('span', {}, arg.name),
-                bareInput(entry.invent.args?.[arg.name] ?? '', (value) => put(arg.name, value), { mono: true, placeholder: arg.hint || '', title: arg.hint || '' }),
-              ),
-            ),
+                ...(pair ?? [bareInput(entry.invent.args?.[arg.name] ?? '', (value) => put(arg.name, value), { mono: true, placeholder: arg.hint || '', title: arg.hint || '' })]),
+              );
+            }),
           ]
         : []),
       // How wide the console draws the input. Not decoration: a date and a claim amount beside a

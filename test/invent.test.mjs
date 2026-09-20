@@ -14,7 +14,7 @@ import { describe, it } from 'node:test';
 import { normalise } from '../lib/config.mjs';
 import { sow } from '../lib/collections.mjs';
 import { cities, firstNames, lastNames, namedLocale } from '../lib/fake.mjs';
-import { inventRecord } from '../lib/invent.mjs';
+import { inventorCatalogue, inventRecord } from '../lib/invent.mjs';
 
 const field = (name, as, args = {}) => ({ name, invent: as ? { as, args } : null });
 const market = field('legalEntity', null);
@@ -167,5 +167,19 @@ describe('sowing a seed that refers to another service', () => {
     ok(left.id);
     const [right] = sow(config, service('right')).items;
     ok(right.id);
+  });
+});
+
+describe('the catalogue the designer draws its argument cells from', () => {
+  const argOf = (name, arg) => inventorCatalogue().find((one) => one.name === name).args.find((one) => one.name === arg);
+
+  it('says which argument names a collection rather than holding a value', () => {
+    equal(argOf('record', 'of').kind, 'reference');
+  });
+
+  // Two inventors have an argument called `of` and only one of them points anywhere. The designer
+  // draws a pair of pickers for the kind, not for the name, which is the whole reason it is served.
+  it('says nothing of the kind about an argument that is a literal value', () => {
+    equal(argOf('sometimes', 'of').kind, undefined);
   });
 });
