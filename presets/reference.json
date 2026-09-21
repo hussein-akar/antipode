@@ -3276,20 +3276,14 @@
         "contentType": "application/json",
         "headers": {},
         "body": {
-          "$let": {
-            "roster": "{{ services.directory.customers }}",
-            "customer": "{{ len(roster) == 0 ? null : roster[i % len(roster)] }}"
-          },
-          "$in": {
-            "eventId": "{{ uuid() }}",
-            "type": "{{ values.type }}",
-            "orderReference": "{{ values.orderReference }}",
-            "customerId": "{{ customer == null ? null : customer.customerId }}",
-            "legalEntity": "{{ customer == null ? null : customer.legalEntity }}",
-            "amount": "{{ decimal(amount(cents(values.amount))) }}",
-            "currency": "EUR",
-            "occurredAt": "{{ now() }}"
-          }
+          "eventId": "{{ uuid() }}",
+          "type": "{{ values.type }}",
+          "orderReference": "{{ values.orderReference }}",
+          "customerId": "{{ customer == null ? null : customer.customerId }}",
+          "legalEntity": "{{ customer == null ? null : customer.legalEntity }}",
+          "amount": "{{ decimal(amount(cents(values.amount))) }}",
+          "currency": "EUR",
+          "occurredAt": "{{ now() }}"
         },
         "asset": null,
         "parts": [],
@@ -3298,7 +3292,7 @@
       "destination": {
         "transport": "events",
         "target": "myservice.orders.events",
-        "key": "{{ values.orderReference }}",
+        "key": "{{ customer == null ? values.orderReference : customer.customerId }}",
         "format": "json",
         "keyFormat": "string",
         "contentType": null,
@@ -3367,6 +3361,16 @@
               "max": 15000
             }
           }
+        }
+      ],
+      "derived": [
+        {
+          "name": "roster",
+          "value": "{{ services.directory.customers }}"
+        },
+        {
+          "name": "customer",
+          "value": "{{ len(roster) == 0 ? null : roster[i % len(roster)] }}"
         }
       ],
       "defaults": {},

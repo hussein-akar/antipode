@@ -209,6 +209,10 @@ Drag **Inbound channel** onto the left lane.
 - **The form the console asks**: the fields you fill in before sending. A field can invent its value
   when you leave it blank, such as a name, an IBAN, an amount or a date. That way a hundred deliveries
   are a hundred different documents.
+- **Values worked out per delivery**: what the channel decides for itself instead of asking. A value
+  called `customer` is `{{ customer.firstName }}` in every template on the channel, so a document
+  about one of the customers your service already holds is a line here rather than a box on the form
+  asking somebody to paste a record in. They read the form, the world and each other, in order.
 - **The payload**: the document itself. **Preview** shows what would be sent, without sending it.
 - **Steps before the delivery**: calls to make first, for a document that needs something your service
   hands out, like an upload URL.

@@ -141,13 +141,19 @@ Six things in there are load-bearing and easy to get wrong:
   `customerId` and not `id`, which that record does not have and which comes back blank. Write the
   column even when it matches the field's own name. Left off, the server has to guess (the field's
   name, then that collection's `id`), and nobody reading the config can tell which one it took. The
-  only `of` without a column is on a `json` field that wants the whole record — a channel field the
-  body reads several properties through, `{{ values.known.firstName }}`. A seed record leaving the
-  field blank then points at a record the other service really starts with.
+  only `of` without a column is on a `json` field that wants the whole record, which is a *seed*
+  record's field: leaving it blank then points at a record the other service really starts with.
+  **On a channel, the whole record belongs in `derived`, not on the form** — a form is what the
+  console asks, and nobody types a customer into a JSON box. See the `derived` bullet below.
 - **`schemas` is top-level**, beside `transports` — not inside the channel or the destination that
   names one. A destination says `"schema": "consignment"`; what that key stands for is written down
   once, up here, because several destinations and emits can name the same one. Most configs leave the
   array empty: it is needed only when a message is something other than a JSON document. Phase 2.6.
+- **What a channel works out rather than asks is `derived`**, top-level on the channel beside
+  `fields` — an ordered array of `{ "name", "value" }`. Each is rendered once per delivery, before
+  the steps, in a scope holding the ones above it, and bound under its own name: `{{ customer.city }}`,
+  with no `values.` in front. Use one when a value is *drawn* rather than answered, or when the same
+  branch is about to be written into more than one template. Phase 2.4 has the shape.
 - **A channel's prep calls are `request.steps`**, beside `body` inside `request` — not on the channel.
   A delivery carrying something the service minted needs them; most channels have none. Phase 2.4 has
   the shape.
@@ -723,6 +729,40 @@ behind a disclosure, still pinnable). The one left out is **`showWhen`** — an 
 form's other answers, `"showWhen": "values.status == \"CLOSED\""`, for a field the rest of the form
 sometimes makes nonsense of. The console does not ask it while that is false and does not send what
 it did not ask. Operators only, no functions.
+
+**`derived`: what the channel works out, beside what it asks.** Top-level on the channel, ordered,
+each one `{ "name": "…", "value": "…" }`. It is rendered once per delivery — before the steps, in a
+scope holding the form, the world, the run (`seed`, `i`, `n`) and the derived values above it — and
+bound under its own name.
+
+```json
+"derived": [
+  { "name": "customer",
+    "value": "{{ values.match == \"NONE\" ? values.stranger : pick(services.adenine.customers, seed + \"/\" + i) }}" },
+  { "name": "market", "value": "{{ customer.legalEntity ?? values.market }}" }
+]
+```
+
+Two rules decide whether something is a field or a derived value:
+
+- **A field is a question somebody can answer.** A text box holding an id, a select, an amount. If
+  the only honest way to fill the box is to paste a record into it, it is not a question — it is a
+  draw, and it belongs here. `"type": "json"` on a channel field is nearly always that mistake.
+- **A branch written into more than one template belongs here once.** Six body properties each
+  carrying their own copy of `values.match == "NONE" ? … : …` is six places for one typo to hide.
+
+**`derived` or `$let`.** A template can already name something for itself with
+`{ "$let": { "customer": "…" }, "$in": { … } }`, and for a value only *one* template uses, that is
+the smaller tool — keep it. `derived` is for a value more than one template needs: the body **and**
+the message key, the body **and** a step, two steps. Written as a `$let` in each of them it is not
+one value shared, it is two draws that disagree, and a message keyed by a customer the document does
+not name is the bug that follows.
+
+A derived value cannot be called `values`, `core`, `self`, `services`, `seed`, `count`, `channel`,
+`i`, `n`, the name of a step, or the name of any function (`sum`, `pick`, `merge`, …): it binds
+beside all of them and would take that name away from every template on the channel. Validation
+refuses the config rather than letting it render something else once. It also cannot read a step's
+answer — those are rendered after it, and they already have names.
 
 - **There is no `sub` in that example, and that is the shape to copy.** The card's tag already says
   HTTP and its panel already says `POST` and the URL. A `sub` here earns its line only when two cards

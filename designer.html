@@ -2343,6 +2343,7 @@
       request: { method: 'POST', url: `${state.config.core.baseUrl}/api/`, contentType: 'application/json', headers: {}, body: {}, parts: [], steps: [] },
       destination: { transport: null, target: '', key: null },
       fields: [],
+      derived: [],
       defaults: {},
       maxCount: 5000,
     };
@@ -2486,7 +2487,7 @@
       'label',
       { class: 'field' },
       label,
-      h('textarea', { rows: options.rows ?? 3, placeholder: options.placeholder ?? '', oninput: (event) => onChange(event.target.value), value: value ?? '' }),
+      h('textarea', { rows: options.rows ?? 3, class: options.mono ? 'mono' : '', placeholder: options.placeholder ?? '', oninput: (event) => onChange(event.target.value), value: value ?? '' }),
       options.hint ? h('span', { class: 'hint' }, options.hint) : null,
     );
   }
@@ -4355,6 +4356,10 @@
     parts.push(
       channelWayInBox(channel),
       channelFormBox(channel),
+      // Directly under the form, because it is the other half of it: one box is what this channel
+      // asks and the next is what it works out instead of asking, and the question you arrive with
+      // — where does `customer` come from — is answered by reading the two in order.
+      channelDerivedBox(channel),
       channelPayloadBox(channel),
       // A generator writes the whole document its own way and `runSteps` is never reached, so there
       // is nothing to put in order. The section goes with the pane — see `renderChannelDrawer`.
@@ -4377,6 +4382,11 @@
    * flattened for the same reason — a value with newlines in it is still one line here.
    *
    * The whole line opens the tab that edits it, which is the gesture a seed key already is.
+   *
+   * `name` may be null, and then the line is only what it says. That is for a section whose list is
+   * one row long and always will be: a label there names a thing there is only one of, and every
+   * row above it in the panel is `label, key`, so the name reads as the label of a field rather
+   * than the heading of a column. See `channelPayloadBox`.
    */
   const SAID_MAX = 160;
   const sumItem = (name, said, open, ...marks) => {
@@ -4385,7 +4395,7 @@
     return h(
       'div',
       { class: 'item', onclick: open ?? null, title: shown.length > 40 ? shown : null },
-      h('b', {}, name),
+      name === null ? null : h('b', {}, name),
       h('code', {}, shown),
       ...marks,
     );
@@ -4451,6 +4461,43 @@
       () => addChannelField(channel),
       '+ Field',
       channel.fields.length || null,
+      open,
+    );
+  }
+
+  /**
+   * In the panel: what this channel works out rather than asks, in order.
+   *
+   * A list rather than a count, for the reason the form is a list: you come back to these to find
+   * out where `customer` comes from, and a row reading `3 values` answers a question nobody has.
+   * Each row says the name a template reads and the first of what it is worked out from, which is
+   * as much of a long ternary as a panel column can hold without becoming the drawer.
+   */
+  function channelDerivedBox(channel) {
+    const derived = channel.derived ?? [];
+    const open = () => openChannel(channel, 'derived');
+    return listBox(
+      CHANNEL_PANES.derived,
+      derived.length
+        ? [
+            h(
+              'div',
+              { class: 'fieldsum facts' },
+              // `name, value` the way the form's rows are `label, key`: what a template says first,
+              // and what it is worked out from second.
+              ...derived.map((entry, index) => sumItem(entry.name || 'value' + (index + 1), describeValue(entry.value))),
+            ),
+          ]
+        : [
+            h(
+              'div',
+              { class: 'empty' },
+              'None, which is the ordinary case \u2014 a payload over the form\u2019s answers says what it means. Add one when a template repeats itself, or when a value is drawn rather than answered.',
+            ),
+          ],
+      () => addChannelDerived(channel),
+      '+ Value',
+      derived.length || null,
       open,
     );
   }
@@ -4540,9 +4587,17 @@
     if (carried === 'file') return rows([sumItem('a file', channel.request.asset || 'none chosen yet')], 'a file');
     if (carried === 'chosen') return rows([sumItem('the form picks', String(channel.request.asset))], 'the form picks');
 
-    // Not `document`: that name is the DOM's in every other function on this page, and a local one
-    // that shadows it here is a trap for whoever adds the next line to this function.
-    const doc = sumItem('document', describeDocument(channel.request.body));
+    // Named only where there is something to name it *against*. A multipart payload is two things
+    // and the rows have to say which of them is which; a template is one thing, in a box already
+    // headed `The payload` and badged `template`, so `document` there was a column heading sitting
+    // in a row slot. Worse, it sat directly under the form's rows, which are `label, key` — so
+    // `document market, documentType` read as a field called `document` whose key was whatever the
+    // template's first name happened to be.
+    //
+    // Not `document` for the variable: that name is the DOM's in every other function on this page,
+    // and a local one that shadows it here is a trap for whoever adds the next line to this
+    // function.
+    const doc = sumItem(multipart ? 'document' : null, describeDocument(channel.request.body));
     if (!multipart) return rows([doc], 'template');
 
     const parts = channel.request.parts;
@@ -4631,6 +4686,13 @@
     revealLastField();
   }
 
+  function addChannelDerived(channel) {
+    const derived = (channel.derived ??= []);
+    derived.push(blankDerived(derived.length + 1));
+    commit(true);
+    openChannel(channel, 'derived', derived.length - 1);
+  }
+
   function addChannelStep(channel) {
     const steps = (channel.request.steps ??= []);
     steps.push(blankStep(steps.length + 1));
@@ -4695,6 +4757,7 @@
   const CHANNEL_PANES = {
     way: 'The way in',
     form: 'The form the console asks',
+    derived: 'Values worked out per delivery',
     payload: 'The payload',
     steps: 'Steps before the delivery',
   };
@@ -4745,6 +4808,7 @@
     const shown =
       channelPane === 'way' ? channelWayInPane(channel, redraw)
       : channelPane === 'form' ? channelFormPane(channel, redraw)
+      : channelPane === 'derived' ? channelDerivedPane(channel, redraw)
       : channelPane === 'payload' ? channelPayloadPane(channel, redraw)
       : channelStepsPane(channel, redraw);
     body.append(...shown.filter(Boolean));
@@ -4800,6 +4864,127 @@
         }),
       ]),
     ];
+  }
+
+  /**
+   * What a delivery works out for itself, in order, and none of it on the form.
+   *
+   * The form is what the console *asks*. This is what it *knows*, and the two were one list for as
+   * long as `values` was the only per-delivery namespace a template could read — so the only way
+   * to reach a value that is *drawn* rather than typed was to put a box on the form and hope nobody
+   * ever typed in it. A `json` field labelled "matched customer", holding a whole record, is that:
+   * a question nobody can answer, sitting in a form among the ones they can.
+   *
+   * Ordered, and with Up and Down where the form’s fields have neither, for the reason the steps
+   * have them: a form is a set of questions and this is a sequence of conclusions, each rendered in
+   * a scope holding the ones above it.
+   *
+   * They are worked out *before* the steps run, so `{{ slot.body.storageKey }}` does not belong
+   * here — a step’s answer already has a name, and it is the step’s own.
+   */
+  function channelDerivedPane(channel, redraw) {
+    const derived = (channel.derived ??= []);
+    const move = (index, to) => { derived.splice(to, 0, derived.splice(index, 1)[0]); redraw(true); };
+
+    return [
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px', margin: '0 0 12px' } },
+        'Worked out once per delivery, before the steps, and in scope for everything after it under its own name: a value called ',
+        h('code', {}, 'customer'),
+        ' puts ',
+        h('code', {}, '{{ customer.firstName }}'),
+        ' in every template on this channel. It reads the form as ',
+        h('code', {}, 'values.\u2026'),
+        ', so the branch that picks one of three records is written here once instead of again in every line that needs it.',
+      ),
+      h(
+        'p',
+        { class: 'muted', style: { fontSize: '12px', margin: '0 0 12px' } },
+        'A value only the payload uses can stay inside it, as a ',
+        h('code', {}, '$let'),
+        '. Put it here when something else needs it too \u2014 the message key, a step, the URL \u2014 because the same draw written twice is two draws, free to disagree.',
+      ),
+      ...(derived.length
+        ? derived.map((entry, index) => derivedRow(derived, entry, index, move, redraw))
+        : [
+            h(
+              'div',
+              { class: 'empty' },
+              'None, and most channels need none \u2014 a payload over the form\u2019s answers says what it means. Add one when a template is repeating itself, or when a value is drawn rather than answered: which customer a document is about is not a question anybody can type into a form.',
+            ),
+          ]),
+      h(
+        'div',
+        { class: 'addrow' },
+        h('button', {
+          class: 'quiet tiny',
+          type: 'button',
+          onclick: () => {
+            derived.push(blankDerived(derived.length + 1));
+            redraw(true);
+            fitDrawer();
+          },
+        }, '+ Value'),
+      ),
+    ];
+  }
+
+  /** What `+ Value` makes. An expression, because that is what nearly all of them are — the
+   *  document shape is there for the one that builds a record rather than picking one. */
+  const blankDerived = (n) => ({ name: 'value' + n, value: '' });
+
+  /**
+   * One derived value.
+   *
+   * `commit(false)` on the boxes and `redraw(true)` on the buttons, the rule the step rows keep: a
+   * redraw under a caret takes the focus out of the box being typed in, and the two things here
+   * another control depends on — the name in the header, the shape of the value — are changed by a
+   * click. `asDocument` rather than `document` for the local, because that name is the DOM’s in
+   * every other function on this page.
+   */
+  function derivedRow(derived, entry, index, move, redraw) {
+    const named = entry.name || 'value' + (index + 1);
+    const asDocument = entry.value !== null && typeof entry.value === 'object';
+
+    return h(
+      'div',
+      { class: 'box', style: { background: 'var(--bg)' } },
+      h(
+        'header',
+        {},
+        h('b', {}, index + 1 + '. ' + named, ' ', keyChip('{{ ' + named + ' }}', 'what every template under this one reads it as')),
+        h('button', { class: 'quiet tiny', type: 'button', title: 'earlier', disabled: index === 0, onclick: () => move(index, index - 1) }, 'Up'),
+        h('button', { class: 'quiet tiny', type: 'button', title: 'later', disabled: index === derived.length - 1, onclick: () => move(index, index + 1) }, 'Down'),
+        h('button', { class: 'danger tiny', type: 'button', onclick: () => { derived.splice(index, 1); redraw(true); } }, 'Remove'),
+      ),
+      field('Named', entry.name, (value) => { entry.name = value.replace(/[^\w]/g, ''); commit(false); }, {
+        mono: true,
+        hint: 'letters, digits and underscores \u2014 a name in a template, and not one a function or the run already holds: count, seed, values, services, core',
+      }),
+      picker('Worked out as', asDocument ? 'json' : 'expression', [
+        { value: 'expression', label: 'an expression' },
+        { value: 'json', label: 'a JSON document' },
+      ], (value) => {
+        // Switching shape throws the old one away rather than trying to carry it across: an object
+        // rendered into a one-line box is JSON somebody has to hand-edit back, and an expression
+        // parked in a JSON box is a quoted string that no longer means what it says.
+        entry.value = value === 'json' ? {} : '';
+        redraw(true);
+      }),
+      asDocument
+        ? jsonArea('Value', entry.value, (value) => { entry.value = value; commit(false); }, {
+            rows: 6,
+            placeholder: '{\n  "firstName": "{{ values.stranger.firstName }}"\n}',
+            hint: 'a document whose leaves are templates \u2014 what a derived value is when it builds a record rather than picking one',
+          })
+        : area('Value', entry.value ?? '', (value) => { entry.value = value; commit(false); }, {
+            rows: 3,
+            mono: true,
+            placeholder: '{{ values.match == "NONE" ? values.stranger : pick(services.adenine.customers, seed + "/" + i) }}',
+            hint: 'an expression over the form, the world and the values above it \u2014 services.\u2026 reaches a collection, and seed with i makes the draw repeat when the run does',
+          }),
+    );
   }
 
   /**
@@ -4999,6 +5184,12 @@
       'The answers this run gave the form \u2014 every name here is a values.\u2026 the template can read:',
       JSON.stringify(run.values ?? {}, null, 2),
     ];
+    // Under the answers, because that is the order they happen in and the order they are read in: a
+    // derived value is worked out *from* the block above it. Shown at all because a value nobody
+    // asked for and nobody can see is the whole fault this pane exists to catch, one name over.
+    if (run.derived) {
+      lines.push('', 'Worked out from them, in scope under its own name \u2014 no values. in front:', JSON.stringify(run.derived, null, 2));
+    }
     if (run.steps?.length) {
       lines.push('', 'Steps, described and not run \u2014 so whatever the body reads off one is empty below:');
       run.steps.forEach((step) => lines.push('  ' + step.as + ' = ' + step.method + ' ' + step.url + (step.via ? '   via ' + step.via : '')));
@@ -5400,7 +5591,7 @@
     const choices = [
       { value: '', label: state.assets.length ? '\u2014 choose one \u2014' : 'nothing added yet' },
       // A name the store has not got is still what the document says, so it is on the list and
-      // selected. Left off, the box would show `\u2014 choose one \u2014` over a part that names
+      // selected. Left off, the box would show `— choose one —` over a part that names
       // something, and the first thing anybody did about it would be to pick a file it already had.
       ...(owner.asset && !entry ? [{ value: owner.asset, label: owner.asset + ' \u2014 missing' }] : []),
       ...state.assets.map((asset) => ({ value: asset.name, label: asset.name })),
@@ -6013,7 +6204,7 @@
    * In the drawer: the whole collection, at a width its rows fit on.
    *
    * The record's fields are the same table the console's form uses, rendered here rather than behind
-   * one more drawer \u2014 a collection *is* mostly its record, and sending you somewhere else to say
+   * one more drawer — a collection *is* mostly its record, and sending you somewhere else to say
    * what one looks like would be the step this change exists to remove.
    */
   let collectionTarget = null;
