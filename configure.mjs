@@ -30,6 +30,7 @@ import { FORMATS, FRAMED_KINDS, FRAMINGS, IMPLIED_FRAMINGS, KEY_FORMATS, SCHEMA_
 import { SCHEMA_KINDS, schemaFiles } from './lib/schemas.mjs';
 import { DATABASE_ENGINES, SSL_MODES } from './lib/database.mjs';
 import {
+  FIELD_TYPES,
   HTTP_METHODS,
   CHANNEL_KINDS,
   KINDS,
@@ -160,7 +161,8 @@ const schema = () =>
       { op: 'delete', hint: 'remove what is there' },
       { op: 'set', hint: 'write this value at this path — arithmetic included, as an expression' },
     ],
-    fieldTypes: ['text', 'number', 'select', 'checkbox', 'textarea', 'json'],
+    // Served rather than written twice — see FIELD_TYPES in lib/config.mjs.
+    fieldTypes: FIELD_TYPES,
     // What a form field can fill itself in with, and the arguments each one takes. Served for the
     // same reason `functions` is: the designer draws its picker from this, so adding an inventor to
     // lib/invent.mjs cannot leave the editor a version behind.

@@ -3920,7 +3920,11 @@
       input.value = typeof field.default === 'string' ? field.default : field.default ? JSON.stringify(field.default) : '';
     } else {
       input = el('input');
-      input.type = field.type === 'number' ? 'number' : 'text';
+      // `datetime-local` for an instant: the browser's own picker will not let a thirteenth month be
+      // typed, which is most of the point — the server refuses one now, and a form that lets you
+      // reach the refusal is a form that made you type a date twice.
+      input.type = field.type === 'number' ? 'number' : field.type === 'timestamp' ? 'datetime-local' : 'text';
+      if (field.type === 'timestamp') input.step = '1';
       input.value = field.default === null || field.default === undefined ? '' : String(field.default);
       input.placeholder = fillsWith(field);
       if (field.width === 'sm') input.className = 'w-sm';
@@ -3961,6 +3965,13 @@
       }
       if (raw === undefined || String(raw).trim() === '') continue;
       if (field.type === 'number') body[field.name] = Number(raw);
+      // What `datetime-local` hands back has no zone on it — `2026-09-21T14:03` — and the wire wants
+      // the instant. Read here rather than left to the server so what is sent is what is stored.
+      else if (field.type === 'timestamp') {
+        const when = new Date(raw);
+        if (Number.isNaN(when.getTime())) throw new Error(field.label + ' is not a date: ' + raw);
+        body[field.name] = when.toISOString();
+      }
       else if (field.type === 'json') {
         try {
           body[field.name] = JSON.parse(raw);
