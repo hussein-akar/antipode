@@ -6,14 +6,24 @@
  * was invented for every account, and twenty-seven open ones carried a close date. And a `text`
  * field holding an instant accepted `2026-13-45T99:99:99Z` without a word, so the first thing that
  * ever complained was whatever tried to parse it, three systems downstream.
+ *
+ * `ANTIPODE_DATA_DIR` is set before the first import for the reason test/registry.test.mjs gives:
+ * lib/store.mjs reads it at module load, and `build` reaches for the live states, so a static import
+ * at the top of this file would have these tests writing into somebody's world — which is exactly
+ * what they did until this line existed.
  */
 
 import { deepStrictEqual, equal, match, ok } from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { normalise, FIELD_TYPES } from '../lib/config.mjs';
-import { sow } from '../lib/collections.mjs';
-import { checkExpressions } from '../lib/engine.mjs';
+process.env.ANTIPODE_DATA_DIR = mkdtempSync(join(tmpdir(), 'antipode-asked-'));
+
+const { normalise, FIELD_TYPES } = await import('../lib/config.mjs');
+const { build, sow } = await import('../lib/collections.mjs');
+const { checkExpressions } = await import('../lib/engine.mjs');
 
 const world = (fields, records) => {
   const config = normalise({
@@ -113,7 +123,6 @@ describe('a value the field cannot hold', () => {
   });
 
   it('is refused on the way in, where the old answer was to keep it', async () => {
-    const { build } = await import('../lib/collections.mjs');
     const config = normalise({
       services: [{ key: 'carbonium', name: 'Carbonium', collections: [{ key: 'accounts', label: 'Accounts', at: 'accounts', id: 'accountId', fields: [{ name: 'accountId', type: 'text' }, { name: 'closedAt', type: 'timestamp' }] }], seed: { accounts: [] } }],
     });
@@ -127,7 +136,6 @@ describe('a value the field cannot hold', () => {
   });
 
   it('refuses a number that is not one, and json that is not json', async () => {
-    const { build } = await import('../lib/collections.mjs');
     const config = normalise({
       services: [{ key: 's', name: 'S', collections: [{ key: 'c', label: 'C', at: 'c', id: 'id', fields: [{ name: 'id', type: 'text' }, { name: 'n', type: 'number' }, { name: 'j', type: 'json' }] }], seed: { c: [] } }],
     });
