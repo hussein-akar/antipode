@@ -667,13 +667,16 @@
      wrong way round: nobody breaks eighteen systems, they break one — but they read all eighteen
      names, and the names were the half being cut to `Protected Accou…` to make room for buttons
      that were not going to be pressed. So on a packed map the controls are on the card you are
-     pointing at and the names are on all of them. Hover, focus, an open system and an armed loop
-     all bring them back; the LED and the card's own colour say what a system is doing either way,
-     so nothing that was being *read* went away with them. */
+     pointing at and the names are on all of them. Hover and focus bring them back, and so does a
+     channel whose panel is open; the LED and the card's own colour say what a system is doing
+     either way, so nothing that was being *read* went away with them.
+     An open *system* does not count. Opening one only unfolds its calls beside it, and a reader
+     who opens all of them to see every call gets back a lane of cards each wearing four buttons,
+     which is the crowding this rule exists to clear. */
   .topo.packed .node .btn, .topo.packed .node .ctl-fade { opacity: 0; transition: opacity .13s ease; }
   .topo.packed .node:hover .btn, .topo.packed .node:focus-within .btn,
-  .topo.packed .node.open .btn, .topo.packed .node:hover .ctl-fade,
-  .topo.packed .node:focus-within .ctl-fade, .topo.packed .node.open .ctl-fade { opacity: 1; }
+  .topo.packed .ch.open .btn, .topo.packed .node:hover .ctl-fade,
+  .topo.packed .node:focus-within .ctl-fade, .topo.packed .ch.open .ctl-fade { opacity: 1; }
   /* An armed loop is no exception to that, and it took two tries to see why it did not need to be.
      `×250` is the only place the map says the triangle beside it is about to send two hundred and
      fifty of something, which sounded like a setting you would press without seeing — so the loop
