@@ -1,19 +1,45 @@
-# Antipode ships as what it is: a stock Node runtime with the source in it.
+# Antipode ships as what it is: a Node runtime with the source in it, and nothing else.
 #
-# One stage, because there is nothing to build — no dependencies, no lockfile, no compile step (see
-# CONTRIBUTING.md, *The one rule: no dependencies*, for why that is a design choice rather than an
-# omission). A builder stage would have nothing to hand over.
+# There is still nothing to build — no dependencies, no lockfile, no compile step (see CONTRIBUTING.md,
+# *The one rule: no dependencies*, for why that is a design choice rather than an omission). The first
+# stage below is not a build. It is only where the `node` binary is taken from.
 #
 # What a team owns is *not* in here: the config, the live state, the behaviour packs. Those are
 # mounted at run time, which is what keeps one image able to play anybody's systems.
 
-FROM node:22-alpine
+# `node:22-alpine` is an image for *developing* in Node: it carries npm, npx, yarn and corepack, and
+# every package those bundle. This server installs nothing at run time, so none of it is ever used —
+# but all of it is scanned, and it is where most of what a scanner reports against `node:22-alpine`
+# lives. Those are fixed when Node ships a newer npm, on Node's schedule, which is the argument for
+# not carrying them at all. The binary is the one thing taken from here.
+FROM node:22-alpine AS node
+
+# The image itself: Alpine, plus what the official image adds for `node` to run — libstdc++ (which
+# brings libgcc) and a `node` user at uid 1000.
+#
+# `alpine:3` rather than a minor. The binary is built against whichever Alpine `node:22-alpine` is on,
+# and a musl binary runs on that Alpine or a newer one — the only way these two drift apart, since this
+# tag moves on Alpine's release day and Node's a few weeks later. Were that ever not so, `node
+# --version` below would fail the build rather than leave it to the smoke test.
+FROM alpine:3
 
 LABEL org.opencontainers.image.title="Antipode" \
       org.opencontainers.image.description="A stateful stand-in for every external system your service calls, and for the channels that call it." \
       org.opencontainers.image.source="https://github.com/hussein-akar/antipode" \
       org.opencontainers.image.documentation="https://github.com/hussein-akar/antipode#readme" \
       org.opencontainers.image.licenses="Apache-2.0"
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+
+# `apk upgrade` because a base image is only as patched as the day it was last published, and that
+# is Alpine's calendar, not ours. Upgrading here means a build carries every fix Alpine has shipped by
+# the day it runs — so rebuilding *is* patching, which is what the weekly run in
+# .github/workflows/image.yml counts on.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache libstdc++ \
+ && addgroup -g 1000 node \
+ && adduser -u 1000 -G node -s /bin/sh -D node \
+ && node --version
 
 WORKDIR /app
 
