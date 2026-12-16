@@ -82,6 +82,7 @@ if (process.env.GITHUB_OUTPUT) {
     `release=${result.release}`,
     `bump=${bump ?? ''}`,
     `version=${next ?? ''}`,
+    `previous=${last ?? ''}`,
     `minor=${next ? next.split('.').slice(0, 2).join('.') : ''}`,
     '',
   ].join('\n'));
