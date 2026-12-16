@@ -160,23 +160,33 @@ lowercase declarative sentence stating what is now true, not an imperative namin
 **body** says what was there before, why it was wrong, and what went with it. A reviewer should be
 able to understand the change from the message alone.
 
-When a release does go out, the workflow commits `chore(release): v1.3.0` and tags it on `main`. So
-**`git pull` before your next push** — that commit is on `main` and yours is not on top of it yet.
+When a release goes out, the workflow tags the released commit `vX.Y.Z` and publishes a GitHub
+release on that tag, its notes generated from the pull requests merged since the previous one. It
+commits nothing. The tag is the version: `package.json` in the repository says `0.0.0-development`,
+and only the published image's copy says the real number.
 
 ## Pull requests
 
-Branch off `main`, open a PR against `main`. CI runs two gates that check different things and
-neither gates the other, so you get both answers at once:
+`main` is protected: nobody pushes to it directly, and every change arrives as a pull request.
 
-- **the suite**, on Node 22, 24 and 26 — 22 is what the image ships and is the one that must pass;
-  the two above it are the forward signal.
-- **the image**, built and then actually run: it must boot, answer `/__admin/health`, load the
-  `starter` preset, and compute `acc-1001`'s balance out of the world rather than replay a canned
-  body. A mock server that builds and boots into a broken config is one somebody pulls into their
-  compose and debugs for an hour.
+1. Fork the repository (or, with write access, branch off `main`) and push your branch.
+2. Open a pull request against `main`.
+3. CI runs two gates side by side. They check different things and neither gates the other, so you
+   get both answers at once, and both must pass:
+   - **The suite**, on Node 22, 24 and 26. 22 is what the image ships and is the one that must pass;
+     the two above it are the forward signal.
+   - **The image**, built and then actually run: it must boot, answer `/__admin/health`, load the
+     `starter` preset, and compute `acc-1001`'s balance out of the world rather than replay a canned
+     body. A mock server that builds and boots into a broken config is one somebody pulls into their
+     compose and debugs for an hour.
+4. The maintainer, the code owner in [`.github/CODEOWNERS`](.github/CODEOWNERS), approves it. A new
+   push after an approval needs approving again, and every review conversation must be resolved.
+5. It is merged, and the push to `main` publishes the image — and, if its commits add up to one, a
+   release.
 
-Both must be green before anything publishes. Small, single-argument PRs get read faster than large
-ones; if a change is really two arguments, it is really two PRs.
+On a pull request from a fork, the workflow waits for the maintainer to approve running it. Small,
+single-argument PRs get read faster than large ones; if a change is really two arguments, it is
+really two PRs.
 
 ## What not to commit
 
