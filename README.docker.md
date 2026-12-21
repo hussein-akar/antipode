@@ -159,6 +159,7 @@ Set each broker's address on its transport, under **Transports** in the designer
 |---|---|
 | `ANTIPODE_PORT` | The port. Default `8090` |
 | `ANTIPODE_MODE` | `mock` answers calls, `proxy` sends them to the real systems |
+| `ANTIPODE_ALLOWED_HOSTS` | Other hostnames the console and admin API answer on, comma-separated. `localhost`, IP addresses, one-word names like `antipode`, and `host.docker.internal` always work |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credentials for SQS and SNS |
 
 ## More
