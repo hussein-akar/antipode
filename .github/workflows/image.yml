@@ -95,6 +95,22 @@ jobs:
           # rather than replaying a canned body — so this asserts the engine, not the router.
           curl -fsS localhost:8090/api/accounts/acc-1001 | tee /dev/stderr | grep -q '"available":1250.00'
 
+      # The admin API has no login, so the only thing between it and a website the operator happens to
+      # have open is lib/guard.mjs. Asserted against the image as well as in the suite, because a guard
+      # the router stopped calling would pass every unit test it has.
+      - name: A web page on another site cannot drive it
+        run: |
+          refused() {
+            test "$(curl -s -o /dev/null -w '%{http_code}' "$@")" = 403 || { echo "not refused: $*"; exit 1; }
+          }
+          refused -X POST -H 'Origin: https://evil.example' -H 'Content-Type: text/plain' --data '{}' \
+            localhost:8090/__admin/config/presets/starter/apply
+          refused -H 'Host: evil.example:8090' localhost:8090/__admin/config
+          if curl -s -D - -o /dev/null -H 'Origin: https://evil.example' localhost:8090/__admin/config \
+            | grep -qi '^access-control-allow-origin'; then
+            echo 'a page on another site could read the config'; exit 1
+          fi
+
       - name: The skill is in there too
         run: curl -fsS localhost:8090/__admin/skill | grep -q 'antipode'
 

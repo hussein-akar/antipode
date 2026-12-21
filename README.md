@@ -371,6 +371,10 @@ Every console button calls an HTTP endpoint under `/__admin`, and the **Response
 one. <http://localhost:8090/__admin> lists them all, so a test suite can load a preset, reset the data
 or break a system between tests.
 
+A script or a test suite calls them freely. A page in your browser can change something only if it is
+served from this machine, like the console and designer themselves, so a website you happen to have
+open cannot.
+
 ### Environment variables
 
 | Variable | What it does |
@@ -380,6 +384,7 @@ or break a system between tests.
 | `ANTIPODE_CONFIG_DIR` | The config folder. Default `config/`, which is `/app/config` in Docker |
 | `ANTIPODE_DATA_DIR` | Where each system's data is written. Default `data/` |
 | `ANTIPODE_BEHAVIOR_DIR` | Where behaviour packs are loaded from. Default `behaviors/` |
+| `ANTIPODE_ALLOWED_HOSTS` | Other hostnames the console, designer and admin API answer on, comma-separated, such as a Codespaces URL. `.example.com` allows every name under it. `localhost`, IP addresses, one-word names like `antipode`, and names ending in `.localhost`, `.internal` or `.local` always work |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credentials for SQS and SNS transports that leave theirs empty |
 
 ### What Antipode is not
@@ -387,8 +392,9 @@ or break a system between tests.
 - It doesn't record and replay traffic, and it has no API for verifying calls. Tests check the data
   the world ended up with.
 - It doesn't speak gRPC.
-- It is a development and test tool. The designer and console have no login, so don't expose Antipode
-  to a network you don't control.
+- It is a development and test tool. The designer and console have no login. They answer only on this
+  machine's own names, and only pages served from this machine can change the world, but anyone who
+  can reach the port directly can. Don't expose Antipode to a network you don't control.
 
 ## Contributing
 

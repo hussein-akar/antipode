@@ -119,6 +119,7 @@ lib/varint.mjs        varints, zigzag and plain
 lib/behaviors.mjs     finding, loading and naming the packs
 lib/forward.mjs       proxy mode: sending a matched call on to the real system
 lib/redact.mjs        what the request log may keep of a real system's answers
+lib/guard.mjs         who may drive the admin API: this machine's names, and the pages it serves
 lib/assets.mjs        the files a delivery carries, in config/assets/
 lib/database.mjs      the connection string a behaviour pack reads off a database transport
 lib/store.mjs         the state files, re-read when they change on disk
@@ -233,7 +234,9 @@ answers an admin API with no authentication, executes an expression language ove
 who can reach the port can rewrite, and mints credentials that are not real. It is meant for a
 laptop, a compose file or a CI job, and it is not built to face a network you do not control. That
 is a documented posture, not a bug — but anything that lets a *config* or a *delivery* reach further
-than the process it runs in is one, and is very much worth reporting.
+than the process it runs in is one, and is very much worth reporting. So is any way for a web page to
+drive the admin API from somebody's browser: `lib/guard.mjs` is what stops that, and a way past it is
+a vulnerability.
 
 ## Licence
 

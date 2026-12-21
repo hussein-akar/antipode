@@ -44,6 +44,7 @@ import { collectionRoutes, sow } from './lib/collections.mjs';
 import { config, configFile, mode, onChange } from './lib/config.mjs';
 import { armPending, buildBehaviorAdmin, buildServices, forgetPending } from './lib/engine.mjs';
 import { empty, html, json, parseBody, passthrough, readBytes, setBoundPort, text, writeResult } from './lib/http.mjs';
+import { allowedHosts, askedBy, isOperatorPath, operatorCors, refusal } from './lib/guard.mjs';
 import { EMPTY_REGISTRY, REGISTRY_PATH, registryAdminRoutes, registryRoutes, syncSchemas } from './lib/registry.mjs';
 import { clear, entries, push, setWindow, stats } from './lib/log.mjs';
 import { FROM_CHANNEL } from './lib/wiring.mjs';
@@ -420,7 +421,23 @@ async function handle(req, res) {
   const method = req.method.toUpperCase();
   const started = Date.now();
 
-  if (method === 'OPTIONS') return writeResult(res, empty(204));
+  // The operator's half answers the operator, not whichever website the browser has open: see
+  // lib/guard.mjs. Before the body is read, because a request about to be refused has nothing in it
+  // worth waiting for. Every answer below carries this request's CORS headers, which for the
+  // operator's routes depend on who asked.
+  const asked = askedBy(req);
+  const operator = isOperatorPath(pathname);
+  const cors = operator ? operatorCors(asked, ALLOWED_HOSTS) : undefined;
+  const write = (result) => writeResult(res, result, cors);
+  if (operator) {
+    const why = refusal(asked, ALLOWED_HOSTS);
+    if (why) {
+      console.warn(`[antipode] refused ${method} ${pathname}: ${why.split('\n')[0]}`);
+      return write(text(403, why));
+    }
+  }
+
+  if (method === 'OPTIONS') return write(empty(204));
 
   // `PUT /__admin/assets/<name>` and `PUT /__admin/schemas/<name>` are the two requests in this
   // server whose body is not a document but a file: `curl -T order.pdf …`, `curl -T orders.proto …`.
@@ -463,8 +480,8 @@ async function handle(req, res) {
     },
   };
 
-  if (pathname === '/') return writeResult(res, html(200, readFileSync(pages.console, 'utf8')));
-  if (pathname === '/designer') return writeResult(res, html(200, readFileSync(pages.designer, 'utf8')));
+  if (pathname === '/') return write(html(200, readFileSync(pages.console, 'utf8')));
+  if (pathname === '/designer') return write(html(200, readFileSync(pages.designer, 'utf8')));
 
   // The schema registry, on its own mount rather than under `/__admin` — it is an API a *client*
   // speaks, not an operator one, and the app's `schema.registry.url` has to be able to point at it.
@@ -472,19 +489,19 @@ async function handle(req, res) {
   // what the request log is for: `GET /__registry/schemas/ids/1` next to the record that carried it.
   if (pathname.startsWith(REGISTRY_PATH)) {
     const matched = resolve(registryRoutes, method, pathname);
-    if (!matched) return writeResult(res, text(404, `No registry route for ${method} ${pathname}`));
+    if (!matched) return write(text(404, `No registry route for ${method} ${pathname}`));
     const result = await matched.route.handler({ ...ctx, params: matched.params });
-    const responseBody = writeResult(res, result);
+    const responseBody = write(result);
     record({ service: 'registry', method, pathname, idempotencyKey, body, contentType: req.headers['content-type'], result, responseBody, fault: null, started });
     return undefined;
   }
 
   if (pathname.startsWith('/__admin')) {
     const matched = resolve(adminRoutes, method, pathname);
-    if (!matched) return writeResult(res, text(404, `No admin route for ${method} ${pathname}\n\n${index()}`));
+    if (!matched) return write(text(404, `No admin route for ${method} ${pathname}\n\n${index()}`));
     // No inbound row here: a delivery is logged by the code that makes it, at the moment it makes
     // it, so that what the app does in answer cannot be logged ahead of it — see lib/log.mjs.
-    writeResult(res, await matched.route.handler({ ...ctx, params: matched.params }));
+    write(await matched.route.handler({ ...ctx, params: matched.params }));
     return undefined;
   }
 
@@ -499,7 +516,7 @@ async function handle(req, res) {
       ? { status: fault.status, body: fault.body ?? `Injected fault ${fault.id}`, contentType: fault.contentType ?? 'text/plain' }
       : await matched.route.handler({ ...ctx, params: matched.params });
 
-    const responseBody = writeResult(res, result);
+    const responseBody = write(result);
     // Who made this call. Absent for every call the app makes, which is the ordinary case and the
     // one the map's out-wire was drawn for; set when a channel sent the delivery straight here
     // instead of through the app — see `FROM_CHANNEL` in lib/wiring.mjs.
@@ -508,7 +525,7 @@ async function handle(req, res) {
   }
 
   console.warn(`[antipode] unmatched ${method} ${pathname} — no configured service claims this path`);
-  return writeResult(res, text(404, `No mock route for ${method} ${pathname}\nSee GET /__admin for what is configured, or /__admin/designer to configure it.`));
+  return write(text(404, `No mock route for ${method} ${pathname}\nSee GET /__admin for what is configured, or /__admin/designer to configure it.`));
 }
 
 function record({ service, method, pathname, idempotencyKey, body, contentType, result, responseBody, fault, started, via = null }) {
@@ -563,12 +580,18 @@ const tryParse = (value) => {
 // Boot
 // ---------------------------------------------------------------------------------------------
 
+/** The hostnames, besides this machine's own, that the operator's half answers on — see lib/guard.mjs. */
+const ALLOWED_HOSTS = allowedHosts();
+
 const server = createServer((req, res) => {
   handle(req, res).catch((e) => {
     console.error(`[antipode] ${req.method} ${req.url} blew up: ${e.stack}`);
     // A 500 is the honest answer, and it is also the one most adapters treat as retryable — a bug in
     // this mock should look like an outage, not like a business rejection.
-    if (!res.headersSent) writeResult(res, text(500, `Mock server error: ${e.message}`));
+    if (!res.headersSent) {
+      const pathname = String(req.url ?? '').split('?')[0];
+      writeResult(res, text(500, `Mock server error: ${e.message}`), isOperatorPath(pathname) ? operatorCors(askedBy(req), ALLOWED_HOSTS) : undefined);
+    }
   });
 });
 
@@ -626,6 +649,7 @@ function announce() {
   }
   console.log(`  state:   ${dataDir}${existsSync(dataDir) ? '' : ' (creating)'}  · stores: ${knownStores().join(', ') || 'none yet'}`);
   console.log(`  config:  ${configFile}`);
+  if (ALLOWED_HOSTS.length) console.log(`  hosts:   the console and admin API also answer on ${ALLOWED_HOSTS.join(', ')}`);
   console.log(`  admin:   GET /__admin  ·  console: http://localhost:${bound}/  ·  designer: http://localhost:${bound}/__admin/designer`);
 }
 
